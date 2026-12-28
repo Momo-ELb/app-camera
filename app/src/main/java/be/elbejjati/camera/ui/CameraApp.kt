@@ -16,7 +16,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import be.elbejjati.camera.ui.sheets.Welcome
 import be.elbejjati.camera.ui.sheets.WelcomeActions
@@ -60,7 +60,7 @@ fun CameraApp(model: CameraViewModel, activity: ComponentActivity) {
         when (state.stage) {
             Stage.LOADING -> Unit
             Stage.WELCOME -> {
-                val portrait = LocalConfiguration.current.let { it.screenHeightDp >= it.screenWidthDp }
+                val portrait = LocalWindowInfo.current.containerSize.let { it.height >= it.width }
                 val wanted = if (state.settings.position) arrayOf(CAMERA) + PLACE else arrayOf(CAMERA)
                 Welcome(WelcomeState(state.settings, state.crashReports, state.cameraRefused), portrait, welcomeActions(model) { camera.launch(wanted) })
             }

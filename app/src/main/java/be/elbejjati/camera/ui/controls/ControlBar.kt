@@ -62,7 +62,7 @@ private fun cell(state: ScreenState, panel: Panel, name: String, value: String, 
     Cell(TestTags.panel(panel), name, value, icon, usual, open = state.panel == panel) { onPanel(panel) }
 
 @Composable
-private fun BarCell(cell: Cell, lay: Lay, place: Modifier) {
+private fun BarCell(cell: Cell, lay: Lay, modifier: Modifier) {
     val ink = if (cell.usual && !cell.open) Tones.Ink else Tones.Mark
     val name = cell.name
     val value = cell.value
@@ -73,7 +73,7 @@ private fun BarCell(cell: Cell, lay: Lay, place: Modifier) {
         Side.LEFT -> RoundedCornerShape(14.dp, 0.dp, 0.dp, 14.dp)
     }
     Column(
-        place
+        modifier
             .testTag(cell.tag)
             .background(if (cell.open) Tones.Recess else Tones.Ground, shape)
             .clickable(role = Role.Button, onClick = cell.pick)

@@ -1,5 +1,6 @@
 package be.elbejjati.camera.ui
 
+import android.annotation.SuppressLint
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Immutable
@@ -30,6 +31,7 @@ data class Lay(val side: Side, val length: Dp, val depth: Dp) {
     val inward: Alignment get() = if (side == Side.LEFT) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft
 
     /** Place un élément dans la commande. */
+    @SuppressLint("ModifierFactoryExtensionFunction") // C'est la commande qui place, pas le Modifier.
     fun place(along: Dp, across: Dp, length: Dp, depth: Dp): Modifier = when (side) {
         Side.UPRIGHT -> Modifier.absoluteOffset(along, across).size(length, depth)
         Side.RIGHT -> Modifier.absoluteOffset(across, this.length - along - length).size(depth, length)

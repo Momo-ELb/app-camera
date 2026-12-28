@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Camera</string>
 
     <!-- Viseur et commandes -->
@@ -16,7 +16,7 @@
     <string name="macro_on">Automatic macro is on</string>
     <string name="macro_stop">turn it off</string>
     <string name="zoom">Zoom</string>
-    <string name="zoom_value">%1$d millimetres, %2$s</string>
+    <string name="zoom_value" tools:ignore="PluralsCandidate">%1$d millimetres, %2$s</string>
     <string name="millimetres">mm</string>
     <string name="lens_ultra_wide">Ultra-wide</string>
     <string name="lens_main">Main</string>
@@ -55,7 +55,7 @@
     <string name="shutter">Take a photo</string>
     <string name="shutter_burst">Take a one-second burst</string>
     <string name="shutter_cancels">Timer running: press to cancel</string>
-    <string name="per_second">%1$d per second</string>
+    <string name="per_second" tools:ignore="PluralsCandidate">%1$d per second</string>
     <string name="burst_photos">photos</string>
     <string name="gallery">See the last photo</string>
     <string name="gallery_empty">No photo yet</string>

@@ -2,3 +2,6 @@
 # Tout autre bug, vulnérabilité ou point de sécurité fait échouer la CI.
 
 kotlin:S6474 projet # Dépendances contrôlées par la vérification OSV de security.yml (sur main et chaque lundi) et par Dependabot.
+xml:S6358 AndroidManifest.xml # app : data_extraction_rules.xml ne laisse passer que settings.json, les réglages. Aucune photo ni donnée personnelle n'est sauvegardée.
+kotlin:S5322 PhoneWatch.kt # Récepteur non exporté (RECEIVER_NOT_EXPORTED), pour des diffusions que seul Android envoie : batterie et carte SD.
+kotlin:S5324 PhoneWatch.kt # Sert seulement à mesurer la place libre : rien n'est lu ni écrit à cet endroit. Les photos passent par MediaStore.

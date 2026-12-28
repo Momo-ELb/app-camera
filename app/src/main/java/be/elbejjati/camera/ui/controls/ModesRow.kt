@@ -44,9 +44,9 @@ fun ModesRow(pinned: Set<Extra>, lay: Lay, onExtra: (Extra) -> Unit, onMore: () 
 }
 
 @Composable
-private fun ModeName(mode: Mode, lay: Lay, place: Modifier) {
+private fun ModeName(mode: Mode, lay: Lay, modifier: Modifier) {
     Box(
-        place
+        modifier
             .testTag(mode.tag)
             .clickable(role = Role.Tab, onClick = mode.open)
             .semantics { selected = mode.current }

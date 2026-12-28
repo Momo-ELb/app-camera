@@ -16,6 +16,7 @@ import android.os.PersistableBundle
 import android.os.storage.StorageManager
 import android.provider.MediaStore
 import android.provider.Settings
+import androidx.core.net.toUri
 import be.elbejjati.camera.CameraTile
 import be.elbejjati.camera.R
 import be.elbejjati.camera.model.CodeContent
@@ -32,7 +33,7 @@ class Outside(private val activity: Activity) {
     fun open(effect: Effect): NoteKind? = when (effect) {
         is Effect.ShowPhoto -> start(photo(MediaStore.ACTION_REVIEW, effect.uri), photo(Intent.ACTION_VIEW, effect.uri))
         is Effect.OpenCode -> open(effect.code)
-        Effect.OpenLens -> start(Intent(Intent.ACTION_VIEW, Uri.parse("google://lens")).setPackage(GOOGLE))
+        Effect.OpenLens -> start(Intent(Intent.ACTION_VIEW, "google://lens".toUri()).setPackage(GOOGLE))
         Effect.ChooseLanguage -> start(Intent(Settings.ACTION_APP_LOCALE_SETTINGS, thisApp()))
         Effect.AppSettings -> start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, thisApp()))
         Effect.StorageSettings -> start(Intent(StorageManager.ACTION_MANAGE_STORAGE), Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))
@@ -41,12 +42,12 @@ class Outside(private val activity: Activity) {
     }
 
     private fun open(code: CodeContent): NoteKind? = when (code) {
-        is CodeContent.Link -> start(Intent(Intent.ACTION_VIEW, Uri.parse(code.url)).addCategory(Intent.CATEGORY_BROWSABLE))
+        is CodeContent.Link -> start(Intent(Intent.ACTION_VIEW, code.url.toUri()).addCategory(Intent.CATEGORY_BROWSABLE))
         is CodeContent.Wifi -> join(code)
-        is CodeContent.Matter -> start(Intent(Intent.ACTION_VIEW, Uri.parse(code.raw)).setPackage(GOOGLE_SERVICES))
+        is CodeContent.Matter -> start(Intent(Intent.ACTION_VIEW, code.raw.toUri()).setPackage(GOOGLE_SERVICES))
         is CodeContent.Phone -> start(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", code.number, null)))
-        is CodeContent.Mail -> start(Intent(Intent.ACTION_SENDTO, Uri.parse(code.raw)))
-        is CodeContent.Place -> start(Intent(Intent.ACTION_VIEW, Uri.parse(code.raw)))
+        is CodeContent.Mail -> start(Intent(Intent.ACTION_SENDTO, code.raw.toUri()))
+        is CodeContent.Place -> start(Intent(Intent.ACTION_VIEW, code.raw.toUri()))
         is CodeContent.Text -> copy(code.raw, secret = false)
     }
 
