@@ -132,6 +132,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.litert)
     implementation(libs.zxing.core)
+    constraints { implementation(libs.guava) }
 
     // MVVM + Hilt
     implementation(libs.hilt.android)
