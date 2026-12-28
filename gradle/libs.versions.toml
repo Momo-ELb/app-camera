@@ -11,6 +11,12 @@ activity = "1.13.1"
 lifecycle = "2.11.1"
 coroutines = "1.11.0"
 serialization = "1.13.0"
+datastore = "1.3.0"
+litert = "2.5.0"
+zxing = "3.5.4"
+firebaseBom = "35.3.0"
+crashlytics = "3.0.8"
+googleServices = "4.6.0"
 sonarqube = "7.6.0.18749"
 junit = "4.13.2"
 robolectric = "4.18.1"
@@ -24,6 +30,15 @@ androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx"
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
 androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
 androidx-lifecycle-viewmodel = { module = "androidx.lifecycle:lifecycle-viewmodel-ktx", version.ref = "lifecycle" }
+
+androidx-datastore = { module = "androidx.datastore:datastore", version.ref = "datastore" }
+
+# Visages et QR codes, reconnus dans le téléphone : aucune de ces deux bibliothèques n'accède à Internet.
+litert = { module = "com.google.ai.edge.litert:litert", version.ref = "litert" }
+zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+
+firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
+firebase-crashlytics = { module = "com.google.firebase:firebase-crashlytics" }
 
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-ui = { module = "androidx.compose.ui:ui" }
@@ -56,3 +71,5 @@ kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "ko
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
 sonarqube = { id = "org.sonarqube", version.ref = "sonarqube" }
+google-services = { id = "com.google.gms.google-services", version.ref = "googleServices" }
+firebase-crashlytics = { id = "com.google.firebase.crashlytics", version.ref = "crashlytics" }

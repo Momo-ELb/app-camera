@@ -8,9 +8,10 @@ build/
 __pycache__/
 *.apk
 *.aab
-# Secrets : jamais dans le dépôt. Seule la clé de test du diagnostic, sans valeur, y est gardée.
+# Secrets : jamais dans le dépôt. Seule la clé des versions de test, sans valeur, y est gardée.
 *.p12
 *.jks
 *.keystore
 !/diagnostic/debug.keystore
+!/app/debug.keystore
 google-services.json

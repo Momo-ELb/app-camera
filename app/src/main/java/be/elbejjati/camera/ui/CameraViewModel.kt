@@ -1,0 +1,352 @@
+package be.elbejjati.camera.ui
+
+import android.net.Uri
+import android.view.Surface
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import be.elbejjati.camera.data.Clock
+import be.elbejjati.camera.data.CrashReports
+import be.elbejjati.camera.data.Feedback
+import be.elbejjati.camera.data.MotionSource
+import be.elbejjati.camera.data.PhoneWatch
+import be.elbejjati.camera.data.PhotoKeeper
+import be.elbejjati.camera.data.PhotoStore
+import be.elbejjati.camera.data.PlaceSource
+import be.elbejjati.camera.data.SettingsFiles
+import be.elbejjati.camera.data.SettingsStore
+import be.elbejjati.camera.di.Lasting
+import be.elbejjati.camera.engine.CameraEngine
+import be.elbejjati.camera.engine.Cameras
+import be.elbejjati.camera.engine.Trouble
+import be.elbejjati.camera.model.BurstSpeed
+import be.elbejjati.camera.model.CameraInfo
+import be.elbejjati.camera.model.Extra
+import be.elbejjati.camera.model.Face
+import be.elbejjati.camera.model.Facing
+import be.elbejjati.camera.model.Flash
+import be.elbejjati.camera.model.Format
+import be.elbejjati.camera.model.SensorPoint
+import be.elbejjati.camera.model.SensorView
+import be.elbejjati.camera.model.Settings
+import be.elbejjati.camera.model.StripItem
+import be.elbejjati.camera.model.TapAction
+import be.elbejjati.camera.model.Tilt
+import be.elbejjati.camera.model.VolumeKeys
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/**
+ * L'écran de l'app. Il ne garde qu'un seul état ; la caméra, les sons et les messages en découlent. Chaque sujet a son
+ * morceau : [focus], [zoom], [shutter] et [notes].
+ */
+@HiltViewModel
+class CameraViewModel @Inject constructor(
+    private val engine: CameraEngine,
+    private val settings: SettingsStore,
+    private val photos: PhotoStore,
+    private val phone: PhoneWatch,
+    private val motion: MotionSource,
+    private val places: PlaceSource,
+    private val files: SettingsFiles,
+    private val crashReports: CrashReports,
+    feedback: Feedback,
+    private val clock: Clock,
+    @Lasting keeping: CoroutineScope,
+) : ViewModel() {
+    private val screen = ScreenStore(feedback)
+    val state: StateFlow<ScreenState> = screen.state
+
+    val notes = Notes(screen, viewModelScope)
+    val zoom = ZoomHandler(screen, engine, notes, clock, viewModelScope)
+    val focus = FocusHandler(screen, engine, motion, notes, viewModelScope) { zoom.tooClose(engine.state.value) }
+    val shutter = ShutterHandler(screen, engine, PhotoKeeper(photos, settings, phone), photos, notes, clock, viewModelScope, keeping)
+
+    private val _effects = Channel<Effect>(Channel.BUFFERED)
+    val effects: Flow<Effect> = _effects.receiveAsFlow()
+
+    private var cameras: Cameras? = null
+    private var allowed = false
+    private var stoppedAt: Long? = null
+    private var sleeping: Job? = null
+    private var turning: Job? = null
+
+    init {
+        screen.edit { copy(crashReports = this@CameraViewModel.crashReports.available) }
+        viewModelScope.launch { settings.settings.collect(::settingsChanged) }
+        viewModelScope.launch { phone.phone.collect { screen.edit { copy(phone = it) } } }
+        viewModelScope.launch { engine.cameras.filterNotNull().first().let(::camerasFound) }
+        viewModelScope.launch {
+            engine.state.collect {
+                screen.edit { copy(live = it.live) }
+                notes.trouble(it.trouble)
+                zoom.follow(it)
+            }
+        }
+        viewModelScope.launch {
+            engine.sight.collect { sight ->
+                screen.edit { copy(face = Face.follow(sight.faces, face), code = sight.code) }
+                notes.code(sight.code)
+            }
+        }
+        // La caméra découle de l'écran : aucun geste ne lui parle directement.
+        viewModelScope.launch { state.map { it.aim() }.distinctUntilChanged().filterNotNull().collect(engine::aim) }
+        viewModelScope.launch { state.map { it.controls(zoom.macroFocal) }.distinctUntilChanged().filterNotNull().collect(engine::control) }
+        viewModelScope.launch { state.map { it.lookout() }.distinctUntilChanged().collect(engine::look) }
+        viewModelScope.launch { state.map { it.aimed?.id to it.format }.distinctUntilChanged().collect { focus.release() } }
+        viewModelScope.launch { state.map { it.batteryLow && it.settings.flash != Flash.OFF && !it.flashAnyway }.distinctUntilChanged().collect(::batteryWarning) }
+        viewModelScope.launch {
+            state.map { it.settings.position && it.stage == Stage.CAMERA }.distinctUntilChanged().collectLatest { wanted ->
+                shutter.place = null
+                if (wanted && places.allowed) places.place.collect { shutter.place = it }
+            }
+        }
+    }
+
+    /** Le niveau bouge trente fois par seconde : il ne passe pas par l'état de l'écran. */
+    fun tilt(windowRotation: Int): Flow<Tilt?> = motion.gravity.map { Tilt.of(it.x, it.y, it.z, windowRotation) }.distinctUntilChanged()
+
+    private fun settingsChanged(new: Settings) {
+        val first = state.value.stage == Stage.LOADING
+        screen.edit { copy(settings = new, stage = if (first) (if (new.memory.welcomed) Stage.CAMERA else Stage.WELCOME) else stage) }
+        crashReports.allow(new.crashReports)
+        if (first) openIfReady()
+    }
+
+    private fun camerasFound(found: Cameras) {
+        cameras = found
+        screen.edit { copy(hasFront = found.front != null && found.back != null) }
+        (found.back ?: found.front)?.let(zoom::use) ?: notes.trouble(Trouble.FAILED)
+    }
+
+    private fun batteryWarning(low: Boolean) {
+        if (low) notes.show(Note(NoteKind.LOW_BATTERY, count = state.value.phone.battery))
+    }
+
+    // Ouverture et fermeture
+
+    /** @param allowed la caméra est autorisée. */
+    fun started(allowed: Boolean, locked: Boolean) {
+        val back = allowed && state.value.cameraRefused
+        this.allowed = allowed
+        val away = stoppedAt?.let { clock.elapsed - it } ?: 0
+        if (away > FORGET_MS) startFresh()
+        stoppedAt = null
+        // Téléphone verrouillé : qui le tient n'a pas à voir les photos d'avant.
+        screen.edit { copy(locked = locked, last = last.takeUnless { locked && !this.locked }) }
+        if (!locked && state.value.last == null) viewModelScope.launch { showLast() }
+        phone.refresh()
+        turning?.cancel()
+        turning = viewModelScope.launch { motion.turn.collect { screen.edit { copy(turn = SensorView.roundToQuarter(it)) } } }
+        when {
+            back -> permission(granted = true)
+            !allowed && state.value.stage == Stage.CAMERA -> notes.trouble(Trouble.DISABLED)
+            else -> openIfReady()
+        }
+        touched()
+    }
+
+    private suspend fun showLast() {
+        val found = photos.last() ?: return
+        screen.edit { if (locked) this else copy(last = last ?: found) }
+    }
+
+    fun stopped() {
+        stoppedAt = clock.elapsed
+        turning?.cancel()
+        sleeping?.cancel()
+        shutter.cancelTimer()
+        shutter.release()
+        screen.edit { copy(torch = null) }
+        engine.close()
+    }
+
+    /** Après un long moment, l'app rouvre prête à photographier, sans les réglages d'une autre scène. */
+    private fun startFresh() {
+        notes.restart()
+        screen.edit { copy(timer = Timer(), exposure = 0, mark = null, panel = null, sheet = null, flashAnyway = false) }
+        cameras?.back?.takeIf { it != state.value.camera }?.let(zoom::use)
+        zoom.restart()
+    }
+
+    private fun openIfReady() {
+        if (allowed && stoppedAt == null && state.value.stage in SHOWING) engine.open()
+    }
+
+    fun permission(granted: Boolean) {
+        allowed = granted
+        screen.edit { copy(cameraRefused = !granted, stage = if (granted && stage == Stage.WELCOME) Stage.TIPS else stage) }
+        if (!granted) {
+            if (state.value.stage == Stage.CAMERA) notes.trouble(Trouble.DISABLED)
+            return
+        }
+        notes.trouble(null)
+        openIfReady()
+        engine.retry()
+    }
+
+    fun tipsRead() {
+        screen.edit { copy(stage = Stage.CAMERA) }
+        change { copy(memory = memory.copy(welcomed = true)) }
+        openIfReady()
+    }
+
+    fun showTips() = screen.edit { copy(stage = Stage.TIPS, sheet = null) }
+
+    fun surface(surface: Surface?) = engine.show(surface)
+
+    /** Chaque geste repousse la mise en veille. */
+    fun touched() {
+        sleeping?.cancel()
+        val minutes = state.value.settings.sleep.minutes ?: return
+        sleeping = viewModelScope.launch {
+            delay(minutes * MINUTE_MS)
+            if (!state.value.busy) _effects.send(Effect.Close)
+        }
+    }
+
+    // Viseur
+
+    fun tap(at: SensorPoint) {
+        if (state.value.busy) return
+        val shoot = state.value.settings.tap == TapAction.FOCUS_AND_SHOOT
+        focus.tap(at) { if (shoot) shutter.press() }
+    }
+
+    fun flip() {
+        val now = state.value
+        if (now.busy) return
+        val next: CameraInfo? = if (now.camera?.facing == Facing.FRONT) cameras?.back else cameras?.front
+        next?.let(zoom::use)
+        screen.edit { copy(panel = null, note = note?.takeIf { it.kind.lasts == null }) }
+    }
+
+    fun open(panel: Panel) = screen.edit { copy(panel = panel.takeIf { it != this.panel }, mark = mark?.copy(shown = false)) }
+
+    fun closePanel() = screen.edit { copy(panel = null) }
+
+    fun open(sheet: Sheet) = screen.edit { copy(sheet = sheet, panel = null) }
+
+    fun closeSheet() = screen.edit { copy(sheet = null) }
+
+    fun flash(flash: Flash) {
+        screen.edit { copy(torch = flash.takeIf { it.isTorch }) }
+        if (!flash.isTorch) change { copy(flash = flash) }
+    }
+
+    fun flashAnyway() = screen.edit { copy(flashAnyway = true, note = null) }
+
+    fun timer(timer: Timer) = screen.edit { copy(timer = timer) }
+
+    fun format(format: Format) = change { copy(format = format) }
+
+    fun exposure(thirds: Int) {
+        val most = state.value.aimed?.exposureThirds ?: 0
+        screen.edit { copy(exposure = thirds.coerceIn(-most, most)) }
+    }
+
+    /** @return true si la touche a servi : Android ne change alors pas le volume. */
+    fun volume(up: Boolean, pressed: Boolean, repeated: Boolean): Boolean {
+        if (state.value.stage != Stage.CAMERA || state.value.sheet != null) return false
+        when (state.value.settings.volumeKeys) {
+            VolumeKeys.PHOTO -> if (!pressed) shutter.keyUp() else if (!repeated) shutter.keyDown()
+            VolumeKeys.ZOOM -> if (pressed && !repeated) zoom.step(up)
+            VolumeKeys.EXPOSURE -> if (pressed && !repeated) exposure(state.value.exposure + if (up) 1 else -1)
+            VolumeKeys.VOLUME -> return false
+        }
+        return true
+    }
+
+    // Réglages
+
+    fun change(change: Settings.() -> Settings) {
+        // L'écran répond tout de suite ; le fichier suit.
+        screen.edit { copy(settings = settings.change()) }
+        viewModelScope.launch { settings.update(change) }
+    }
+
+    fun position(wanted: Boolean) {
+        if (wanted && !places.allowed) _effects.trySend(Effect.AskLocation) else change { copy(position = wanted) }
+    }
+
+    fun locationAnswered(granted: Boolean) {
+        change { copy(position = granted) }
+        if (!granted) notes.show(Note(NoteKind.LOCATION_REFUSED))
+    }
+
+    fun strip(item: StripItem) = change { copy(strip = if (item in strip) strip - item else strip + item) }
+
+    fun pin(extra: Extra) = change { copy(pinned = if (extra in pinned) pinned - extra else pinned + extra) }
+
+    fun resetSettings() = change { reset() }
+
+    fun saveSettings(to: Uri) {
+        viewModelScope.launch {
+            notes.show(Note(if (files.save(to, state.value.settings)) NoteKind.SETTINGS_SAVED else NoteKind.SETTINGS_FAILED))
+        }
+    }
+
+    fun loadSettings(from: Uri) {
+        viewModelScope.launch {
+            val loaded = files.load(from)
+            // La position demande l'accord de ce téléphone-ci, et l'envoi des rapports celui de cette personne-ci.
+            if (loaded != null) change { loaded.copy(memory = memory, position = loaded.position && places.allowed, crashReports = crashReports) }
+            notes.show(Note(if (loaded != null) NoteKind.SETTINGS_LOADED else NoteKind.SETTINGS_UNREADABLE))
+        }
+    }
+
+    // Messages et actions vers Android
+
+    fun ask(effect: Effect) {
+        _effects.trySend(effect)
+    }
+
+    fun openLast() = state.value.last?.let { ask(Effect.ShowPhoto(it.uri)) }
+
+    /** Le bouton du message affiché. */
+    fun answer(note: Note) {
+        notes.expire(note)
+        when (note.kind) {
+            NoteKind.CODE -> note.code?.let {
+                notes.codeHandled(it)
+                ask(Effect.OpenCode(it))
+            }
+            NoteKind.TELE_DARK, NoteKind.TELE_CLOSE -> note.lens?.let(zoom::force)
+            NoteKind.TOO_CLOSE -> {
+                focus.release()
+                zoom.macroOn()
+            }
+            NoteKind.NOT_SHARP, NoteKind.STEP_BACK -> focus.release()
+            NoteKind.LOW_BATTERY -> flashAnyway()
+            NoteKind.BURST_DONE -> (note.uri ?: state.value.last?.uri)?.let { ask(Effect.ShowPhoto(it)) }
+            NoteKind.CARD_FULL -> open(Sheet.SETTINGS)
+            NoteKind.FULL -> ask(Effect.StorageSettings)
+            NoteKind.CAMERA_BUSY, NoteKind.CAMERA_FAILED -> engine.retry()
+            NoteKind.CAMERA_DISABLED -> ask(Effect.AskCamera)
+            NoteKind.LOCATION_REFUSED -> ask(Effect.AppSettings)
+            else -> Unit
+        }
+    }
+
+    override fun onCleared() = engine.close()
+
+    private companion object {
+        const val MINUTE_MS = 60_000L
+
+        /** Absence au bout de laquelle l'app repart de zéro. */
+        const val FORGET_MS = 10 * MINUTE_MS
+        val SHOWING = setOf(Stage.TIPS, Stage.CAMERA)
+    }
+}

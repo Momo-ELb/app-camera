@@ -15,4 +15,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "AppCamera"
+include(":app")
 include(":diagnostic")

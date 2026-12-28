@@ -1,0 +1,95 @@
+package be.elbejjati.camera.di
+
+import android.content.Context
+import android.hardware.camera2.CameraManager
+import android.os.Build
+import be.elbejjati.camera.BuildConfig
+import be.elbejjati.camera.data.AppCrashReports
+import be.elbejjati.camera.data.Clock
+import be.elbejjati.camera.data.ContentSettingsFiles
+import be.elbejjati.camera.data.CrashReports
+import be.elbejjati.camera.data.Feedback
+import be.elbejjati.camera.data.FileSettingsStore
+import be.elbejjati.camera.data.MediaPhotoStore
+import be.elbejjati.camera.data.MotionSource
+import be.elbejjati.camera.data.PhoneFeedback
+import be.elbejjati.camera.data.PhoneWatch
+import be.elbejjati.camera.data.PhotoStore
+import be.elbejjati.camera.data.PlaceSource
+import be.elbejjati.camera.data.SensorMotionSource
+import be.elbejjati.camera.data.SettingsFiles
+import be.elbejjati.camera.data.SettingsStore
+import be.elbejjati.camera.data.SystemPhoneWatch
+import be.elbejjati.camera.data.SystemPlaceSource
+import be.elbejjati.camera.data.SystemTime
+import be.elbejjati.camera.engine.BlazeFaceFinder
+import be.elbejjati.camera.engine.Camera2Engine
+import be.elbejjati.camera.engine.CameraEngine
+import be.elbejjati.camera.engine.Watchman
+import be.elbejjati.camera.engine.ZxingCodeFinder
+import be.elbejjati.camera.model.ExifWriter
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import javax.inject.Qualifier
+import javax.inject.Singleton
+
+/** Travaux qui vont au bout même si l'écran se ferme, comme l'enregistrement d'une photo. */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class Lasting
+
+/** Tout ce qui touche au téléphone. Les tests remplacent ce module d'un bloc. */
+@Module
+@InstallIn(SingletonComponent::class)
+object CameraModule {
+    @Provides
+    @Singleton
+    fun engine(@ApplicationContext context: Context): CameraEngine = Camera2Engine(
+        manager = context.getSystemService(CameraManager::class.java),
+        watchman = Watchman(BlazeFaceFinder(context), ZxingCodeFinder()),
+        exif = ExifWriter(Build.MANUFACTURER, Build.MODEL, "${context.applicationInfo.loadLabel(context.packageManager)} ${BuildConfig.VERSION_NAME}"),
+    )
+
+    @Provides
+    @Singleton
+    fun settings(@ApplicationContext context: Context): SettingsStore = FileSettingsStore(context)
+
+    @Provides
+    @Singleton
+    fun photos(@ApplicationContext context: Context): PhotoStore = MediaPhotoStore(context)
+
+    @Provides
+    @Singleton
+    fun phone(@ApplicationContext context: Context): PhoneWatch = SystemPhoneWatch(context)
+
+    @Provides
+    fun motion(@ApplicationContext context: Context): MotionSource = SensorMotionSource(context)
+
+    @Provides
+    fun places(@ApplicationContext context: Context): PlaceSource = SystemPlaceSource(context)
+
+    @Provides
+    fun files(@ApplicationContext context: Context): SettingsFiles = ContentSettingsFiles(context)
+
+    @Provides
+    @Singleton
+    fun crashReports(@ApplicationContext context: Context): CrashReports = AppCrashReports(context)
+
+    @Provides
+    @Singleton
+    fun feedback(@ApplicationContext context: Context): Feedback = PhoneFeedback(context)
+
+    @Provides
+    fun clock(): Clock = SystemTime
+
+    @Provides
+    @Singleton
+    @Lasting
+    fun lasting(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+}

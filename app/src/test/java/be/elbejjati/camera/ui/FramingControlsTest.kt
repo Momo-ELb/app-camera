@@ -1,0 +1,300 @@
+package be.elbejjati.camera.ui
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import be.elbejjati.camera.data.Cue
+import be.elbejjati.camera.engine.CameraState
+import be.elbejjati.camera.engine.FlashUse
+import be.elbejjati.camera.engine.Sharpness
+import be.elbejjati.camera.engine.Sight
+import be.elbejjati.camera.model.Face
+import be.elbejjati.camera.model.Facing
+import be.elbejjati.camera.model.Flash
+import be.elbejjati.camera.model.Format
+import be.elbejjati.camera.model.LensRole
+import be.elbejjati.camera.model.SensorBox
+import be.elbejjati.camera.model.SensorPoint
+import be.elbejjati.camera.support.FakeEngine
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Focus, exposition, zoom, objectifs et macro. */
+@RunWith(AndroidJUnit4::class)
+class FramingControlsTest {
+    private val point = SensorPoint(0.3f, 0.6f)
+
+    @Test
+    fun `toucher fait le focus là, et le cadre s'efface sans que le focus bouge`() = onBench {
+        open().model.tap(point)
+        wait(FakeEngine.FOCUS_MS)
+        assertEquals(listOf(point), engine.focused)
+        assertTrue(state.mark!!.shown && state.mark!!.settled)
+        assertTrue(Cue.FOCUS in feedback.cues)
+        wait(4_000)
+        assertFalse(state.mark!!.shown)
+        assertEquals("le focus reste", 0, engine.unfocused)
+    }
+
+    @Test
+    fun `viser ailleurs rend la main à l'automatique`() = onBench {
+        open().model.tap(point)
+        wait(1_000)
+        motion.aim(10.0)
+        settle()
+        assertTrue("un petit mouvement ne change rien", state.mark != null)
+        motion.aim(25.0)
+        settle()
+        assertNull(state.mark)
+        assertEquals(1, engine.unfocused)
+    }
+
+    @Test
+    fun `un point verrouillé suit partout, et chaque verrou s'ouvre seul`() = onBench {
+        open().model.focus.hold(point)
+        settle()
+        assertFalse("la lumière se règle avant d'être verrouillée", engine.controls.lockExposure)
+        wait(FakeEngine.FOCUS_MS)
+        assertTrue(engine.controls.lockExposure)
+        motion.aim(90.0)
+        wait(10_000)
+        assertEquals(Locks(focus = true, exposure = true), state.mark?.locks)
+        model.focus.toggleLock(focus = false)
+        settle()
+        assertFalse(engine.controls.lockExposure)
+        model.focus.toggleLock(focus = true)
+        settle()
+        assertNull("plus rien n'est verrouillé", state.mark)
+        assertTrue(engine.unfocused > 0)
+    }
+
+    @Test
+    fun `reverrouiller le focus le refait au même endroit`() = onBench {
+        open().model.focus.hold(point)
+        wait(1_000)
+        model.focus.toggleLock(focus = true)
+        settle()
+        assertEquals(1, engine.unfocused)
+        model.focus.toggleLock(focus = true)
+        wait(1_000)
+        assertEquals(listOf(point, point), engine.focused)
+    }
+
+    @Test
+    fun `le soleil éclaircit par tiers, et la lumière d'avant revient ensuite`() = onBench {
+        open().model.exposure(-1)
+        model.tap(point)
+        wait(500)
+        model.focus.brighten(FocusHandler.thirds(state.exposure, 70f))
+        settle()
+        assertEquals(2, state.exposure)
+        assertEquals("deux tiers d'EV font huit pas", 8, engine.controls.exposureSteps)
+        model.focus.brighten(99)
+        assertEquals(6, state.exposure)
+        model.focus.release()
+        assertEquals(-1, state.exposure)
+    }
+
+    @Test
+    fun `un focus raté propose une solution`() = onBench {
+        engine.sharp = false
+        open().model.tap(point)
+        wait(1_000)
+        assertEquals(NoteKind.NOT_SHARP, state.note?.kind)
+        model.answer(state.note!!)
+        assertNull(state.mark)
+        assertNull(state.note)
+    }
+
+    @Test
+    fun `trop près, l'app propose la macro au lieu de dire que c'est flou`() = onBench {
+        engine.sharp = false
+        open()
+        engine.state.value = engine.state.value.copy(distance = 10f, focus = Sharpness.BLURRED)
+        model.zoom.dragStart()
+        model.zoom.pinch(2f)
+        model.tap(point)
+        wait(1_000)
+        assertEquals(NoteKind.TOO_CLOSE, state.note?.kind)
+        model.answer(state.note!!)
+        settle()
+        assertTrue(state.zoom.macro)
+        assertEquals("la macro passe par l'ultra grand-angle", 0.99f, engine.controls.zoom, 0.001f)
+    }
+
+    @Test
+    fun `le premier cran de la touche photo fait le focus, et le relâcher l'enlève`() = onBench {
+        open().model.focus.halfPress()
+        wait(1_000)
+        assertEquals(SensorPoint(0.5f, 0.5f), engine.focused.single())
+        assertTrue(engine.controls.lockExposure)
+        model.focus.halfRelease()
+        settle()
+        assertNull(state.mark)
+        model.tap(point)
+        wait(1_000)
+        model.focus.halfPress()
+        model.focus.halfRelease()
+        assertEquals("un point touché au doigt n'est pas perdu", point, state.mark?.at)
+    }
+
+    @Test
+    fun `glisser la réglette zoome, avec un cran à chaque focale gravée`() = onBench {
+        open()
+        assertEquals(24f, state.zoom.mm, 0f)
+        model.zoom.dragStart()
+        repeat(40) { model.zoom.drag(0.01f) }
+        settle()
+        assertTrue("${state.zoom.mm}", state.zoom.mm > 80f)
+        assertTrue("cran à 35, 50 et 70", feedback.cues.count { it == Cue.NOTCH } >= 3)
+        assertEquals(state.zoom.mm / 24, engine.controls.zoom, 0.001f)
+    }
+
+    @Test
+    fun `toucher un nombre y va d'un mouvement`() = onBench {
+        open().model.zoom.touch(1f)
+        settle()
+        assertTrue("en route", state.zoom.mm < 400f)
+        wait(400)
+        assertEquals(431.7f, state.zoom.mm, 0.1f)
+        model.zoom.step(up = false)
+        wait(400)
+        assertEquals(300f, state.zoom.mm, 0f)
+    }
+
+    @Test
+    fun `l'objectif imposé s'ouvre seul, et sortir de sa plage le libère`() = onBench {
+        open()
+        assertEquals(LensRole.MAIN, state.zoom.lens?.role)
+        assertTrue(model.zoom.canForce)
+        model.zoom.toggleLens()
+        settle()
+        assertEquals("2", engine.aim?.camera?.id)
+        assertEquals(1f, engine.controls.zoom, 0.001f)
+        model.zoom.touch(1f)
+        wait(500)
+        assertNull(state.zoom.single)
+        assertEquals("0", engine.aim?.camera?.id)
+        model.zoom.toggleLens()
+        model.zoom.toggleLens()
+        assertNull(state.zoom.forced)
+    }
+
+    @Test
+    fun `quand le principal remplace le téléobjectif, l'app le dit et propose de l'imposer`() = onBench {
+        open().model.zoom.touch(0.5f)
+        wait(500)
+        engine.state.value = engine.state.value.copy(lens = "2", brightness = 2f)
+        settle()
+        assertNull("pas avant d'en être sûr", state.note)
+        wait(1_000)
+        engine.state.value = engine.state.value.copy(brightness = 2.5f)
+        settle()
+        assertEquals(NoteKind.TELE_DARK, state.note?.kind)
+        model.answer(state.note!!)
+        settle()
+        assertEquals("3", engine.aim?.camera?.id)
+        assertEquals(LensRole.TELE, state.zoom.forced?.role)
+    }
+
+    /** Laisse le temps à l'app de croire ce que dit la caméra. */
+    private fun Bench.camera(state: CameraState) {
+        engine.state.value = state
+        wait(600)
+        engine.state.value = state.copy(brightness = (state.brightness ?: 0f) + 0.5f)
+        settle()
+    }
+
+    @Test
+    fun `de près, la macro prend le relais puis s'en va`() = onBench {
+        open()
+        camera(CameraState(live = true, lens = "2", distance = 10f, focus = Sharpness.SEARCHING, brightness = 8f))
+        assertTrue(state.zoom.macro)
+        assertEquals("le cadrage affiché ne change pas", 24f, state.zoom.mm, 0f)
+        camera(CameraState(live = true, lens = "4", distance = 3f, focus = Sharpness.SHARP, brightness = 8f))
+        assertFalse(state.zoom.macro)
+    }
+
+    @Test
+    fun `la macro coupée ne revient pas tant que le même sujet est là`() = onBench {
+        val close = CameraState(live = true, lens = "2", distance = 10f, brightness = 8f)
+        open()
+        camera(close)
+        model.zoom.macroOff()
+        camera(close)
+        camera(close.copy(brightness = 9f))
+        assertFalse(state.zoom.macro)
+        camera(close.copy(distance = 2f))
+        camera(close)
+        assertTrue("un autre sujet proche", state.zoom.macro)
+    }
+
+    @Test
+    fun `la macro automatique se coupe dans les réglages`() = onBench(WELCOMED.copy(macro = false)) {
+        open()
+        camera(CameraState(live = true, lens = "2", distance = 10f, brightness = 8f))
+        assertFalse(state.zoom.macro)
+    }
+
+    @Test
+    fun `changer de caméra garde le cadrage de chacune`() = onBench {
+        open().model.zoom.touch(1f)
+        wait(500)
+        model.flip()
+        settle()
+        assertEquals(Facing.FRONT, engine.aim?.camera?.facing)
+        assertEquals(24f, state.zoom.mm, 0f)
+        model.flip()
+        settle()
+        assertEquals(431.7f, state.zoom.mm, 0.1f)
+    }
+
+    @Test
+    fun `le visage guide le focus tant que rien n'est touché`() = onBench {
+        val face = Face(SensorBox(0.4f, 0.3f, 0.6f, 0.6f), listOf(SensorPoint(0.45f, 0.4f), SensorPoint(0.55f, 0.4f)), 0.9f)
+        open()
+        engine.sight.value = Sight(listOf(face))
+        settle()
+        assertEquals(face.box, engine.controls.subject?.face)
+        assertTrue("le focus vise les yeux", engine.controls.subject!!.eyes.height < face.box.height)
+        model.tap(point)
+        wait(500)
+        assertNull(engine.controls.subject)
+    }
+
+    @Test
+    fun `un visage qui tremble ne fait pas trembler le focus`() = onBench {
+        val face = Face(SensorBox(0.4f, 0.3f, 0.6f, 0.6f), emptyList(), 0.9f)
+        val other = Face(SensorBox(0f, 0f, 0.3f, 0.4f), emptyList(), 0.9f)
+        open()
+        engine.sight.value = Sight(listOf(face))
+        settle()
+        engine.sight.value = Sight(listOf(face.copy(box = SensorBox(0.405f, 0.3f, 0.605f, 0.6f)), other))
+        settle()
+        assertEquals("même visage, à peine bougé", face, state.face)
+    }
+
+    @Test
+    fun `flash, lampe et format arrivent à la caméra`() = onBench {
+        open().model.flash(Flash.ON)
+        model.format(Format.SIXTEEN_NINTHS)
+        settle()
+        assertEquals(FlashUse.ON, engine.controls.flash)
+        assertEquals(Format.SIXTEEN_NINTHS, engine.aim?.format)
+        model.flash(Flash.TORCH_HIGH)
+        settle()
+        assertEquals(3, engine.controls.torch)
+        assertEquals("la lampe ne se retient pas", Flash.ON, settings.settings.value.flash)
+        model.stopped()
+        assertNull(state.torch)
+    }
+
+    @Test
+    fun `un format que la caméra n'a pas laisse la place au 4 tiers`() = onBench(WELCOMED.copy(format = Format.SQUARE), cameras = null) {
+        open()
+        assertEquals(Format.FOUR_THIRDS, state.format)
+        assertNull(engine.aim)
+    }
+}

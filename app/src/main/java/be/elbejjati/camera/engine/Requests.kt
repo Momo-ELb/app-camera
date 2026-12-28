@@ -1,0 +1,119 @@
+package be.elbejjati.camera.engine
+
+import android.graphics.Rect
+import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraMetadata
+import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.params.MeteringRectangle
+import android.view.Surface
+import be.elbejjati.camera.model.SensorBox
+import be.elbejjati.camera.model.SensorPoint
+import kotlin.math.roundToInt
+
+/**
+ * Transforme les choix de l'écran en demandes à la caméra. Chaque réglage est redit à chaque demande : le Xperia garde les
+ * anciens quand on cesse d'en parler.
+ */
+class Requests(private val spec: CameraSpec) {
+
+    /** Demande du viseur, répétée en boucle. */
+    fun preview(device: CameraDevice, controls: Controls, spot: SensorPoint?, targets: List<Surface>, more: CaptureRequest.Builder.() -> Unit = {}) =
+        device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+            targets.forEach(::addTarget)
+            common(controls, spot)
+            more()
+        }.build()
+
+    fun photo(device: CameraDevice, controls: Controls, spot: SensorPoint?, targets: List<Surface>, more: CaptureRequest.Builder.() -> Unit) =
+        device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
+            targets.forEach(::addTarget)
+            common(controls, spot)
+            if (spec.fineNoise) set(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY)
+            if (spec.fineEdges) set(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_HIGH_QUALITY)
+            more()
+        }.build()
+
+    /** Réglages fixés à l'ouverture de la session. */
+    fun session(device: CameraDevice): CaptureRequest? =
+        if (spec.rateInSession && spec.rate != null) device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply { rate() }.build() else null
+
+    private fun CaptureRequest.Builder.common(controls: Controls, spot: SensorPoint?) {
+        set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
+        if (spec.zoom.endInclusive > spec.zoom.start) {
+            set(CaptureRequest.CONTROL_ZOOM_RATIO, controls.zoom.coerceIn(spec.zoom.start, spec.zoom.endInclusive))
+        }
+        set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, controls.exposureSteps)
+        set(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE, CameraMetadata.CONTROL_AE_ANTIBANDING_MODE_AUTO)
+        set(CaptureRequest.CONTROL_AWB_MODE, CameraMetadata.CONTROL_AWB_MODE_AUTO)
+        if (spec.exposureLock) set(CaptureRequest.CONTROL_AE_LOCK, controls.lockExposure)
+        if (spec.steadyLens) set(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON)
+        rate()
+        light(controls)
+        focus(spot)
+        areas(controls.subject, spot)
+    }
+
+    private fun CaptureRequest.Builder.rate() {
+        spec.rate?.let { set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
+    }
+
+    private fun CaptureRequest.Builder.light(controls: Controls) {
+        val torch = controls.torch?.takeIf { spec.hasFlash }
+        val mode = when {
+            torch != null || !spec.hasFlash -> CameraMetadata.CONTROL_AE_MODE_ON
+            controls.flash == FlashUse.AUTO && spec.autoFlash -> CameraMetadata.CONTROL_AE_MODE_ON_AUTO_FLASH
+            controls.flash == FlashUse.ON && spec.fullFlash -> CameraMetadata.CONTROL_AE_MODE_ON_ALWAYS_FLASH
+            else -> CameraMetadata.CONTROL_AE_MODE_ON
+        }
+        set(CaptureRequest.CONTROL_AE_MODE, mode)
+        set(CaptureRequest.FLASH_MODE, if (torch != null) CameraMetadata.FLASH_MODE_TORCH else CameraMetadata.FLASH_MODE_OFF)
+        if (torch != null && spec.torchStrength) set(CaptureRequest.FLASH_STRENGTH_LEVEL, torch)
+    }
+
+    private fun CaptureRequest.Builder.focus(spot: SensorPoint?) {
+        val mode = when {
+            spot != null && spec.touchFocus -> CameraMetadata.CONTROL_AF_MODE_AUTO
+            spec.continuousFocus -> CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE
+            spec.touchFocus -> CameraMetadata.CONTROL_AF_MODE_AUTO
+            else -> CameraMetadata.CONTROL_AF_MODE_OFF
+        }
+        set(CaptureRequest.CONTROL_AF_MODE, mode)
+    }
+
+    /** Un point touché passe avant un visage. Sans l'un ni l'autre, la caméra juge l'image entière. */
+    private fun CaptureRequest.Builder.areas(subject: Subject?, spot: SensorPoint?) {
+        val focus = spot?.let { around(it, FOCUS_SIZE) } ?: subject?.eyes
+        val exposure = spot?.let { around(it, EXPOSURE_SIZE) } ?: subject?.face
+        if (spec.focusAreas) set(CaptureRequest.CONTROL_AF_REGIONS, areas(focus))
+        if (spec.exposureAreas) set(CaptureRequest.CONTROL_AE_REGIONS, areas(exposure))
+    }
+
+    private fun areas(box: SensorBox?): Array<MeteringRectangle> =
+        arrayOf(if (box == null) MeteringRectangle(spec.array.origin(), MeteringRectangle.METERING_WEIGHT_DONT_CARE) else area(box))
+
+    /** La zone suit déjà le zoom : ses coordonnées sont celles de l'image affichée. */
+    private fun area(box: SensorBox): MeteringRectangle {
+        val array = spec.array.origin()
+        val rect = Rect(
+            (box.left.coerceIn(0f, 1f) * array.width()).roundToInt(),
+            (box.top.coerceIn(0f, 1f) * array.height()).roundToInt(),
+            (box.right.coerceIn(0f, 1f) * array.width()).roundToInt(),
+            (box.bottom.coerceIn(0f, 1f) * array.height()).roundToInt(),
+        )
+        return MeteringRectangle(rect, MeteringRectangle.METERING_WEIGHT_MAX)
+    }
+
+    private fun Rect.origin() = Rect(0, 0, width(), height())
+
+    private fun around(point: SensorPoint, size: Float): SensorBox {
+        val x = point.x.coerceIn(size / 2, 1 - size / 2)
+        val y = point.y.coerceIn(size / 2, 1 - size / 2)
+        return SensorBox(x - size / 2, y - size / 2, x + size / 2, y + size / 2)
+    }
+
+    private companion object {
+        /** Taille de la zone de focus autour du doigt, en part de l'image : celle du cadre affiché. */
+        const val FOCUS_SIZE = 0.14f
+        const val EXPOSURE_SIZE = 0.2f
+    }
+}

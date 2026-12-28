@@ -3,7 +3,7 @@
 Installe l'app et la lance comme un utilisateur : passe les gestes, pose le téléphone, attend la fin du diagnostic et vérifie
 qu'aucune erreur n'a fermé l'app.
 
-Usage : python3 scripts/smoke_release.py out/Diagnostic-camera-x.y.z.apk
+Usage : python3 scripts/smoke_diagnostic.py out/diagnostic/Diagnostic-camera-x.y.z.apk
 """
 import re
 import subprocess

@@ -1,0 +1,188 @@
+package be.elbejjati.camera.ui.controls
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.dp
+import be.elbejjati.camera.R
+import be.elbejjati.camera.ui.Glyph
+import be.elbejjati.camera.ui.Glyphs
+import be.elbejjati.camera.ui.Lay
+import be.elbejjati.camera.ui.TestTags
+import be.elbejjati.camera.ui.exposureText
+import be.elbejjati.camera.ui.theme.Tones
+import be.elbejjati.camera.ui.theme.Type
+import kotlin.math.roundToInt
+
+/** @param say ce que lit TalkBack : « 3 secondes » plutôt que « 3 s ». */
+class Stop(val label: String, val say: String, val chosen: Boolean, val pick: () -> Unit)
+
+class Section(val title: String, val stops: List<Stop>)
+
+/**
+ * Un réglage à crans, à la place du zoom : le repère montre le choix, comme sur une molette d'appareil photo.
+ */
+@Composable
+fun Dial(sections: List<Section>, lay: Lay, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    val plan = DialPlan(lay, sections.map { it.stops.size })
+    val chosen = sections.mapIndexedNotNull { index, section ->
+        section.stops.indexOfFirst { it.chosen }.takeIf { it >= 0 }?.let { plan.stop(index, it) }
+    }
+    val needles = chosen.mapIndexed { index, along -> animateFloatAsState(along, label = "repère $index") }
+    Box(modifier.background(Tones.Recess).testTag(TestTags.DIAL)) {
+        RulerCanvas(lay, Modifier.fillMaxSize()) {
+            sections.forEachIndexed { index, section ->
+                section.stops.indices.forEach { tick(plan.stop(index, it)) }
+                if (index > 0) tick(plan.start(index) - plan.gap / 2, RulerDraw.NEEDLE_TOP, DIVIDER_END, Tones.Tick, 1.25f)
+            }
+            needles.forEach { needle(it.value) }
+        }
+        sections.forEachIndexed { index, section ->
+            DialTitle(section.title, plan.title(index), lay)
+            Box(Modifier.selectableGroup()) {
+                section.stops.forEachIndexed { place, stop -> DialStop(stop, plan.stop(index, place), plan.width, lay) }
+            }
+        }
+        CloseDial(lay, onClose)
+    }
+}
+
+/** Où va chaque cran. Couché, il faut en plus loger les titres au-dessus de leur groupe, et la croix tout en haut. */
+private class DialPlan(private val lay: Lay, private val counts: List<Int>) {
+    val gap = if (lay.upright) GAP else TITLE_SPACE
+    private val total = lay.length.value - 2 * EDGE - gap * (counts.size - 1) - if (lay.upright) 0f else TITLE_SPACE + CLOSE_SPACE
+    val width = total / counts.sum()
+
+    fun start(section: Int): Float = EDGE + counts.take(section).sum() * width + gap * section
+    fun stop(section: Int, index: Int): Float = start(section) + (index + HALF) * width
+    fun title(section: Int): Float = if (lay.upright) start(section) + TITLE_INSET else start(section) + counts[section] * width
+
+    private companion object {
+        const val EDGE = 8f
+        const val GAP = 22f
+        const val TITLE_SPACE = 26f
+        const val CLOSE_SPACE = 34f
+        const val TITLE_INSET = 12f
+        const val HALF = 0.5f
+    }
+}
+
+@Composable
+private fun DialTitle(title: String, along: Float, lay: Lay) {
+    val place = if (lay.upright) lay.place(along.dp, 2.dp, 150.dp, 20.dp) else lay.place(along.dp, 0.dp, 24.dp, lay.depth)
+    Box(place.padding(horizontal = if (lay.upright) 0.dp else 12.dp), contentAlignment = lay.inward) {
+        Text(title, style = Type.Pill, color = Tones.Ink, maxLines = 1, softWrap = false, modifier = Modifier.semantics { heading() })
+    }
+}
+
+@Composable
+private fun DialStop(stop: Stop, along: Float, width: Float, lay: Lay) {
+    val say = stop.say
+    val height = lay.depth.value - RulerDraw.NEEDLE_TOP
+    Box(
+        lay.place((along - width / 2).dp, RulerDraw.NEEDLE_TOP.dp, width.dp, height.dp)
+            .selectable(selected = stop.chosen, role = Role.RadioButton, onClick = stop.pick)
+            .semantics { contentDescription = say },
+        contentAlignment = if (lay.upright) Alignment.TopCenter else lay.inward,
+    ) {
+        Text(
+            stop.label,
+            Modifier.clearAndSetSemantics {}.then(if (lay.upright) Modifier.padding(top = LABEL_TOP.dp) else Modifier.padding(horizontal = LABEL_TOP.dp + 4.dp)),
+            style = if (stop.chosen) Type.ChoiceStrong else Type.Choice,
+            color = if (stop.chosen) Tones.Ink else Tones.Body,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+@Composable
+private fun CloseDial(lay: Lay, onClose: () -> Unit) {
+    val name = stringResource(R.string.back_to_zoom)
+    val place = if (lay.upright) lay.place(lay.length - 52.dp, (-12).dp, 48.dp, 44.dp) else lay.place(lay.length - 46.dp, lay.depth - 50.dp, 44.dp, 48.dp)
+    Box(place.clickable(role = Role.Button, onClick = onClose).semantics { contentDescription = name }, contentAlignment = Alignment.Center) {
+        Glyph(Glyphs.CLOSE, Tones.Ink, size = 17.dp, stroke = 2.4f)
+    }
+}
+
+/** L'exposition se règle au tiers d'EV, en glissant ou en touchant une graduation. */
+@Composable
+fun ExposureDial(thirds: Int, most: Int, lay: Lay, onChange: (Int) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    val spread = lay.length.value - 2 * EXPOSURE_EDGE
+    val middle = lay.length.value / 2
+    val step = spread / (2 * most.coerceAtLeast(1))
+    val needle = animateFloatAsState(middle + thirds * step, label = "exposition")
+    val name = stringResource(R.string.exposure)
+    val value = exposureText(thirds)
+    Box(modifier.background(Tones.Recess).testTag(TestTags.DIAL)) {
+        RulerCanvas(
+            lay,
+            Modifier.fillMaxSize().exposureGestures(lay, middle, step, onChange).clearAndSetSemantics {
+                contentDescription = name
+                stateDescription = value
+                progressBarRangeInfo = ProgressBarRangeInfo(thirds.toFloat(), -most.toFloat()..most.toFloat(), 2 * most - 1)
+                setProgress { target ->
+                    onChange(if (target > thirds) thirds + 1 else thirds - 1)
+                    true
+                }
+            },
+        ) {
+            for (third in -most..most) {
+                val along = middle + third * step
+                if (third % THIRDS != 0) small(along) else {
+                    tick(along)
+                    val style = if (third == thirds) Type.ChoiceStrong else Type.Choice
+                    label(exposureText(third), along, RulerDraw.NUMBERS, style, if (third == thirds) Tones.Ink else Tones.Body)
+                }
+            }
+            needle(needle.value)
+        }
+        DialTitle(name, if (lay.upright) TITLE_AT else lay.length.value - TITLE_AT - 8, lay)
+        CloseDial(lay, onClose)
+    }
+}
+
+private fun Modifier.exposureGestures(lay: Lay, middle: Float, step: Float, onChange: (Int) -> Unit) = pointerInput(lay, middle, step) {
+    awaitEachGesture {
+        fun read(along: Float) = onChange(((along - middle) / step).roundToInt())
+        val down = awaitFirstDown()
+        read(lay.along(down.position, density))
+        var pressed = true
+        while (pressed) {
+            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+            pressed = change.pressed
+            read(lay.along(change.position, density))
+            change.consume()
+        }
+    }
+}
+
+private const val DIVIDER_END = 60f
+private const val LABEL_TOP = 19f
+private const val EXPOSURE_EDGE = 46f
+private const val TITLE_AT = 20f
+private const val THIRDS = 3

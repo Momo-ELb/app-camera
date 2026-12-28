@@ -1,4 +1,4 @@
-// App caméra : un module par livrable. M0 livre « diagnostic » ; l'app elle-même arrivera avec M1.
+// App caméra : « app » est l'app elle-même, « diagnostic » l'outil de mesure de M0.
 
 buildscript {
     dependencies {
@@ -12,6 +12,8 @@ plugins {
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.ksp) apply false
     alias(libs.plugins.hilt) apply false
+    alias(libs.plugins.google.services) apply false
+    alias(libs.plugins.firebase.crashlytics) apply false
     alias(libs.plugins.sonarqube)
 }
 
@@ -22,6 +24,26 @@ sonar {
         property("sonar.projectKey", "app-camera")
         property("sonar.projectName", "App caméra")
         property("sonar.sourceEncoding", "UTF-8")
+    }
+}
+project(":app") {
+    sonar {
+        setAndroidVariant("debug")
+        properties {
+            property("sonar.coverage.jacoco.xmlReportPaths", "build/reports/coverage/test/debug/report.xml")
+            property("sonar.androidLint.reportPaths", "build/reports/lint-results-debug.xml")
+            // Ce qui pilote la vraie caméra et les vrais capteurs : le test end-to-end sur émulateur l'exécute en entier, ce
+            // que JaCoCo ne mesure pas ici. Tout le reste est couvert par les tests JVM.
+            property(
+                "sonar.coverage.exclusions",
+                listOf("Camera2Engine", "CameraOpener", "CameraCatalog", "CameraSpec", "Shooter", "Streams", "Requests", "Reading", "BurstRun", "Watchman", "Lookouts")
+                    .joinToString(",") { "src/main/java/**/engine/$it.kt" } +
+                    listOf("PhotoStore", "MotionSource", "PlaceSource", "Feedback").joinToString("") { ",src/main/java/**/data/$it.kt" } +
+                    ",src/androidTest/**",
+            )
+            // Le même texte dans plusieurs langues n'est pas du code dupliqué.
+            property("sonar.cpd.exclusions", "**/res/values*/**")
+        }
     }
 }
 project(":diagnostic") {
