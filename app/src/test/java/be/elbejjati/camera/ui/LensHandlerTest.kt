@@ -52,6 +52,7 @@ class LensHandlerTest {
     fun `pendant un retardateur ou en quittant l'app, Lens ne s'ouvre pas`() = onBench {
         open().model.timer(Timer(seconds = 3))
         model.shutter.press()
+        settle()
         model.lens.open()
         elapse(1_000)
         model.shutter.press()
