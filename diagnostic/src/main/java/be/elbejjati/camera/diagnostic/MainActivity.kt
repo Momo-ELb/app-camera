@@ -62,9 +62,13 @@ class MainActivity : ComponentActivity(), DiagnosticActions {
     }
 
     /** La touche photo n'arrive qu'à l'activité ; elle est transmise à l'étape qui l'attend. */
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = transmit(event) || super.onKeyDown(keyCode, event)
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean = transmit(event) || super.onKeyUp(keyCode, event)
+
+    private fun transmit(event: KeyEvent): Boolean {
         val press = KeyPress(event.keyCode, event.scanCode, event.action == KeyEvent.ACTION_DOWN, event.repeatCount, event.eventTime)
-        return model.onKey(press, external = event.device?.isExternal == true) || super.dispatchKeyEvent(event)
+        return model.onKey(press, external = event.device?.isExternal == true)
     }
 
     private fun hasCamera() = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED

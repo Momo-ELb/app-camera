@@ -7,7 +7,7 @@
     <string name="ready_title">%1$d questions à poser à ton téléphone</string>
     <string name="ready_tip_stand">Cale-le debout, objectifs vers une pièce bien éclairée.</string>
     <string name="ready_tip_space">Laisse au moins un mètre libre devant les objectifs.</string>
-    <string name="ready_tip_battery">Garde au moins 30 % de batterie.</string>
+    <string name="ready_tip_battery" formatted="false">Garde au moins 30 % de batterie.</string>
     <string name="ready_start">Lancer le diagnostic</string>
     <string name="ready_resume">Reprendre le diagnostic</string>
     <string name="ready_restart">Recommencer à zéro</string>

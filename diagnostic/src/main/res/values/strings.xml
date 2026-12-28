@@ -7,7 +7,7 @@
     <string name="ready_title">%1$d questions for your phone</string>
     <string name="ready_tip_stand">Stand it upright, lenses facing a well-lit room.</string>
     <string name="ready_tip_space">Leave at least one metre free in front of the lenses.</string>
-    <string name="ready_tip_battery">Keep at least 30% battery.</string>
+    <string name="ready_tip_battery" formatted="false">Keep at least 30% battery.</string>
     <string name="ready_start">Start the diagnostic</string>
     <string name="ready_resume">Resume the diagnostic</string>
     <string name="ready_restart">Start over</string>

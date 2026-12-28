@@ -7,7 +7,7 @@
     <string name="ready_title">%1$d vragen voor je telefoon</string>
     <string name="ready_tip_stand">Zet hem rechtop, met de lenzen naar een goed verlichte kamer.</string>
     <string name="ready_tip_space">Laat minstens één meter vrij voor de lenzen.</string>
-    <string name="ready_tip_battery">Zorg voor minstens 30% batterij.</string>
+    <string name="ready_tip_battery" formatted="false">Zorg voor minstens 30% batterij.</string>
     <string name="ready_start">Diagnose starten</string>
     <string name="ready_resume">Diagnose hervatten</string>
     <string name="ready_restart">Opnieuw beginnen</string>
