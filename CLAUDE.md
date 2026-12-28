@@ -45,8 +45,8 @@ ui/         écran unique, ViewModel
 
 ## Tests et CI
 
-- `build.yml`, à chaque push : lint, tests JVM, couverture, SonarQube (serveur jetable, sans jeton), APK. Sur `main` : test
-  end-to-end sur un émulateur Android 16, puis release.
+- `build.yml`, à chaque push : lint, tests JVM, couverture, SonarQube (serveur jetable, sans jeton), APK, puis test
+  end-to-end sur un émulateur Android 16, et essai de l'APK livré. Sur `main` : release.
 - `security.yml` : secrets (gitleaks) et vulnérabilités des dépendances (OSV), sur `main` et chaque lundi.
 - `camera/` et `probes/` sont exclus de la couverture JVM : le test end-to-end les exécute sur de vraies sessions caméra.
 - L'espace de Claude n'a pas accès aux dépôts Maven : la compilation complète se fait dans la CI.

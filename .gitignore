@@ -5,6 +5,7 @@
 /.idea/
 .DS_Store
 build/
+__pycache__/
 *.apk
 *.aab
 # Secrets : jamais dans le dépôt. Seule la clé de test du diagnostic, sans valeur, y est gardée.
