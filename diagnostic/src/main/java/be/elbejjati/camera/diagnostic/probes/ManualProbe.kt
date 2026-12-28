@@ -24,9 +24,6 @@ import be.elbejjati.camera.diagnostic.model.Lens
 import be.elbejjati.camera.diagnostic.model.flag
 import be.elbejjati.camera.diagnostic.model.number
 import be.elbejjati.camera.diagnostic.model.rounded
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -198,7 +195,12 @@ class ManualProbe(private val lab: CameraLab) {
     private suspend fun attempt(lens: Lens, nanos: Long, vendor: Boolean): JsonObject = buildJsonObject {
         put("askedNs", nanos)
         put("way", if (vendor) "vendor" else "android")
-        try {
+        tryOut(onFailure = { failure ->
+            put("honoured", false)
+            put("crash", ProbeRunner.describe(failure))
+            put("recoveryMs", lab.awaitRecovery(lens.id))
+            Unit
+        }) {
             onBench(lens) { camera, session, tap ->
                 val base = Bench(camera, session, tap).converge()
                 val result = if (vendor) {
@@ -209,13 +211,6 @@ class ManualProbe(private val lab: CameraLab) {
                 }
                 result.forEach { (name, value) -> put(name, value) }
             }
-        } catch (stop: CancellationException) {
-            throw stop
-        } catch (@Suppress("TooGenericExceptionCaught") failure: Exception) {
-            currentCoroutineContext().ensureActive()
-            put("honoured", false)
-            put("crash", ProbeRunner.describe(failure))
-            put("recoveryMs", lab.awaitRecovery(lens.id))
         }
     }
 
@@ -224,7 +219,7 @@ class ManualProbe(private val lab: CameraLab) {
         val request = camera.request(listOf(tap.surface), CameraDevice.TEMPLATE_STILL_CAPTURE) {
             tags.trySet(this, "control.usecase", 1.0)
             tags.trySet(this, "control.aeMode", SHUTTER_PRIORITY)
-            tags.trySet(this, "control.exposureTimeLimit", nanos.toDouble())
+            tags.trySet(this, "control.exposureTimeLimit", 0.0)
             tags.trySet(this, "sensor.exposureTimeHint", nanos.toDouble())
         }
         // Si la pose est tenue, chaque image du viseur la dure aussi : ses résultats suffisent. Sinon le viseur reste rapide
@@ -280,6 +275,6 @@ class ManualProbe(private val lab: CameraLab) {
         fun perSecond(value: Int) = 1_000_000_000L / value
 
         val LADDER_NS = listOf(perSecond(8000), perSecond(1000), perSecond(100), perSecond(10), perSecond(4), perSecond(2), perSecond(1), 4_000_000_000L)
-        val BEYOND_NS = listOf(4_000_000_000L, 15_000_000_000L)
+        val BEYOND_NS = listOf(4_000_000_000L, 15_000_000_000L, 30_000_000_000L)
     }
 }

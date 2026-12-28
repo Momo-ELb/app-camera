@@ -1,5 +1,18 @@
 # M0, Diagnostic
 
+## Déroulement
+
+1. Les gestes d'abord (touche photo, lancement, visage, accessoires) : l'utilisateur a encore le téléphone en main.
+2. Le téléphone posé, les tests automatiques s'enchaînent. Les plus risqués passent en dernier : 48 MP, poses au-delà de la
+   limite, ralenti.
+3. Le rapport.
+
+Après une mise à jour de l'app, les réponses encore valables sont gardées et seules les autres questions sont reposées. Pour
+faire redemander une réponse, augmenter la `revision` du test (`Probe`) ou du geste (`HandStep`).
+
+Si un test bloque la caméra, le diagnostic s'arrête : continuer donnerait une série de fausses réponses. Un redémarrage du
+téléphone la libère.
+
 ## Ce que chaque test mesure
 
 | Test | Mesure | Sert à |
@@ -15,12 +28,14 @@
 | `torch.<id>` | Lumière reçue à trois puissances de lampe | M1 |
 | `formats.<id>` | Ultra HDR (contenu de la gain map), HEIF, DNG | M3, M4 |
 | `stabilization.<id>`, `correction.<id>` | Niveaux acceptés, et effet sur l'image | M5, M7 |
-| `video…<id>` | Deux secondes vraiment encodées, viseur ouvert : 24 à 120 fps, HLG | M5, M6 |
+| `video…<id>` | Deux secondes vraiment encodées, viseur ouvert : 24 à 60 fps, HLG | M5 |
+| `highspeed.<id>` | Ralenti à 120 fps en Full HD puis en 4K, et à 240 fps si une caméra l'annonce | M6 |
 | `vendor.<id>` | Les commandes privées que le téléphone annonce, une par une | M1 à M8 |
 | `vendorphoto.<id>`, `vendorvideo.<id>` | Traitement photo et vidéo du téléphone, comparé à des prises ordinaires faites avant, entre et après ; LUT du viseur | M2, M5, M7 |
+| `night.<id>` | Mode nuit du téléphone par la voie officielle d'Android (CameraExtensionSession), et son délai | M3 |
 | `zoom` | Objectif réellement utilisé à chaque zoom | M1 |
 | `microphones` | Micros et directions que l'app peut choisir, stéréo | M5 |
-| `fullres.<id>` | 48 MP, puis trois secondes d'attente pour voir si la caméra survit | M3 |
+| `fullres.<id>` | 48 MP en JPEG puis en RAW, avec trois secondes d'attente pour voir si la caméra survit | M3 |
 | `beyond.<id>` | Poses plus longues que la limite, par les commandes privées puis par Android | M4 |
 
 ## Lire un rapport
@@ -40,3 +55,17 @@ sens, et s'il dépasse les variations naturelles de la scène.
 La CI lance le vrai diagnostic sur Android 16, du premier test au partage du rapport, puis essaie l'APK livré. Un petit
 enregistrement passe aussi par la caméra et l'encodeur (`VideoPathTest`), car l'émulateur n'encode pas la 4K. Les
 commandes privées, la session à 120 fps, le HLG et les 48 MP n'existent que sur le téléphone.
+
+## Ce que le Xperia 1 VIII a appris au diagnostic
+
+Constaté sur un XQ-GE74 sous Android 17, au premier passage :
+
+- La cadence est une clé de session. Demander 120 fps après l'ouverture fige le pilote, et la caméra reste bloquée pour
+  toutes les apps. Elle est donc donnée dans les paramètres de la session, comme toute clé de `availableSessionKeys`.
+- La tone curve et la white balance manuelles restent en place quand on cesse de les demander. Chaque essai a donc sa propre
+  session (`RenderProbes.isolated`).
+- Le modèle « photo » (TEMPLATE_STILL_CAPTURE) rend d'abord une image déjà en mémoire : un bracketing se fait avec le modèle
+  du viseur.
+- Les JPEG du téléphone sortent à 6 par seconde, le YUV pleine taille à 30.
+- Le RAW arrive déjà débarrassé de son niveau de noir, sur 10 bits. Le modèle de bruit et la carte d'ombrage annoncés sont
+  des valeurs par défaut : il faudra les mesurer.

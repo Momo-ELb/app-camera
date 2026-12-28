@@ -28,9 +28,6 @@ import be.elbejjati.camera.diagnostic.model.Sample
 import be.elbejjati.camera.diagnostic.model.VendorCommand
 import be.elbejjati.camera.diagnostic.model.VendorCommands
 import be.elbejjati.camera.diagnostic.model.flag
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -44,14 +41,22 @@ class VendorProbes(private val lab: CameraLab, private val files: MeasureFiles) 
     /**
      * Essaie une par une les commandes que le téléphone annonce. Si l'une fait tomber la caméra, elle est notée et on
      * reprend à la suivante. Passé le temps prévu, les dernières sont seulement listées.
+     *
+     * @param known commandes déjà essayées sur une autre caméra.
      */
-    suspend fun commands(lens: Lens, progress: ProbeProgress): JsonObject {
-        val names = VendorTags(lab.characteristics(lens.id)).announced
+    suspend fun commands(lens: Lens, progress: ProbeProgress, known: Set<String> = emptySet()): JsonObject {
+        val names = announced(lens) - known
         val waiting = ArrayDeque(names)
         val done = LinkedHashMap<String, JsonObject>()
         val end = SystemClock.elapsedRealtime() + BUDGET_MS
         while (waiting.isNotEmpty() && SystemClock.elapsedRealtime() < end) {
-            try {
+            tryOut(onFailure = { failure ->
+                val guilty = waiting.removeFirstOrNull() ?: throw failure
+                done[guilty] = crashed(failure)
+                progress.keep("commands", JsonObject(done.toMap()))
+                lab.awaitRecovery(lens.id) ?: throw failure
+                Unit
+            }) {
                 lab.withCamera(lens.id) { camera ->
                     onBench(camera) { bench, tags ->
                         while (waiting.isNotEmpty() && SystemClock.elapsedRealtime() < end) {
@@ -59,21 +64,18 @@ class VendorProbes(private val lab: CameraLab, private val files: MeasureFiles) 
                             val name = waiting.first()
                             done[name] = tryCommand(camera, bench, tags, name)
                             waiting.removeFirst()
+                            progress.keep("commands", JsonObject(done.toMap()))
                         }
                     }
                 }
-            } catch (stop: CancellationException) {
-                throw stop
-            } catch (@Suppress("TooGenericExceptionCaught") failure: Exception) {
-                currentCoroutineContext().ensureActive()
-                val guilty = waiting.removeFirstOrNull() ?: throw failure
-                done[guilty] = crashed(failure)
-                lab.awaitRecovery(lens.id) ?: throw failure
             }
         }
         waiting.forEach { done[it] = buildJsonObject { put("state", CommandState.LISTED.name) } }
         return buildJsonObject { put("commands", JsonObject(done)) }
     }
+
+    /** Commandes annoncées par cette caméra, celles du fabricant d'abord. */
+    fun announced(lens: Lens): List<String> = VendorTags(lab.characteristics(lens.id)).announced
 
     private fun crashed(failure: Exception) = buildJsonObject {
         put("state", CommandState.REFUSED.name)
@@ -248,18 +250,7 @@ class VendorProbes(private val lab: CameraLab, private val files: MeasureFiles) 
     private inner class VideoSessions(private val lens: Lens) {
         private var usual: List<Sample>? = null
 
-        suspend fun trial(name: String, value: Double): JsonObject = try {
-            val first = compare(name, value)
-            if (first.changes.isEmpty()) {
-                describe(name, value, first, emptyList())
-            } else {
-                val second = compare(name, value)
-                describe(name, value, second, Effect.confirmed(first.changes, second.changes))
-            }
-        } catch (stop: CancellationException) {
-            throw stop
-        } catch (@Suppress("TooGenericExceptionCaught") failure: Exception) {
-            currentCoroutineContext().ensureActive()
+        suspend fun trial(name: String, value: Double): JsonObject = tryOut(onFailure = { failure ->
             usual = null
             lab.awaitRecovery(lens.id)
             buildJsonObject {
@@ -267,6 +258,14 @@ class VendorProbes(private val lab: CameraLab, private val files: MeasureFiles) 
                 put("value", value)
                 put("honoured", false)
                 put("error", ProbeRunner.describe(failure))
+            }
+        }) {
+            val first = compare(name, value)
+            if (first.changes.isEmpty()) {
+                describe(name, value, first, emptyList())
+            } else {
+                val second = compare(name, value)
+                describe(name, value, second, Effect.confirmed(first.changes, second.changes))
             }
         }
 
@@ -317,7 +316,13 @@ class VendorProbes(private val lab: CameraLab, private val files: MeasureFiles) 
     private suspend fun lut(lens: Lens): JsonObject {
         val side = VendorTags(lab.characteristics(lens.id)).top("control.maxStreamLutSize")?.toInt() ?: 0
         if (side !in 2..LARGEST_LUT) return buildJsonObject { put("side", side) }
-        return try {
+        return tryOut(onFailure = { failure ->
+            lab.awaitRecovery(lens.id)
+            buildJsonObject {
+                put("side", side)
+                put("error", ProbeRunner.describe(failure))
+            }
+        }) {
             lab.withCamera(lens.id) { camera ->
                 onBench(camera) { bench, tags ->
                     bench.trial("lut", honoured = { tags.makerEcho(it, "control.previewStreamLutMode") == 1.0 }) {
@@ -325,15 +330,6 @@ class VendorProbes(private val lab: CameraLab, private val files: MeasureFiles) 
                         tags.trySet(this, "control.previewStreamLutData", *invertedColors(side))
                     }.toJson()
                 }
-            }
-        } catch (stop: CancellationException) {
-            throw stop
-        } catch (@Suppress("TooGenericExceptionCaught") failure: Exception) {
-            currentCoroutineContext().ensureActive()
-            lab.awaitRecovery(lens.id)
-            buildJsonObject {
-                put("side", side)
-                put("error", ProbeRunner.describe(failure))
             }
         }
     }

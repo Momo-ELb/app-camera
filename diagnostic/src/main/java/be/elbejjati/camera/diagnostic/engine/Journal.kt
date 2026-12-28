@@ -21,12 +21,18 @@ class Journal(private val file: File) {
     /** État relu sur le disque. [crashed] : test commencé, jamais fini ni interrompu. */
     data class State(val stamp: String, val records: Map<String, ProbeRecord>, val crashed: String?)
 
-    /** Commence un nouveau diagnostic. [stamp] identifie la version de l'app et du système. */
+    /**
+     * Commence un nouveau diagnostic.
+     *
+     * @param stamp version de l'app et du système.
+     * @param kept réponses d'une version précédente, encore valables.
+     */
     @Synchronized
-    fun begin(stamp: String) {
+    fun begin(stamp: String, kept: List<ProbeRecord> = emptyList()) {
         file.parentFile?.mkdirs()
         file.delete()
         append(event("begin") { put("stamp", stamp) })
+        kept.forEach(::finished)
     }
 
     fun started(id: String) = append(event("start") { put("id", id) })
@@ -48,9 +54,10 @@ class Journal(private val file: File) {
                 "begin" -> stamp = event.text("stamp")
                 "start" -> open = event.text("id")
                 "stop" -> open = null
-                "end" -> {
-                    open = null
-                    event.obj("record")?.let(ProbeRecord::fromJson)?.let { records[it.id] = it }
+                // Un geste noté entre-temps ne doit pas faire oublier le test qui a fait tomber l'app.
+                "end" -> event.obj("record")?.let(ProbeRecord::fromJson)?.let { record ->
+                    records[record.id] = record
+                    if (open == record.id) open = null
                 }
             }
         }

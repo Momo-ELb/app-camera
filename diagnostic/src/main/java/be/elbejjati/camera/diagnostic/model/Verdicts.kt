@@ -7,7 +7,8 @@ import kotlin.math.roundToInt
 
 /** Tout ce qui a été mesuré jusqu'ici, rangé par test. */
 class Evidence(private val records: Map<String, ProbeRecord>, val lenses: List<Lens>) {
-    fun data(id: String): JsonObject? = records[id]?.data?.takeIf { it.isNotEmpty() }
+    /** Mesures d'un test allé jusqu'au bout. Celles d'un test interrompu restent dans le rapport, sans donner de réponse. */
+    fun data(id: String): JsonObject? = records[id]?.takeIf { it.outcome == Outcome.DONE }?.data?.takeIf { it.isNotEmpty() }
 
     /** Résultat d'un test mené sur un objectif : « raw.2 ». */
     fun on(test: String, lens: Lens?): JsonObject? = lens?.let { data("$test.${it.id}") }
@@ -18,9 +19,9 @@ class Evidence(private val records: Map<String, ProbeRecord>, val lenses: List<L
 
     val back: List<Lens> get() = lenses.filter { it.role in BACK }
 
-    /** Le test a tourné sans rien rendre : on le dit, au lieu de laisser croire qu'il n'a pas eu lieu. */
+    /** Le test a échoué : on le dit, au lieu de laisser croire qu'il n'a pas eu lieu. */
     fun broke(test: String): Boolean =
-        records.any { (id, record) -> (id == test || id.startsWith("$test.")) && record.outcome != Outcome.DONE && record.data.isEmpty() }
+        records.any { (id, record) -> (id == test || id.startsWith("$test.")) && record.outcome != Outcome.DONE }
 
     private companion object {
         val BACK = setOf(LensRole.MAIN, LensRole.ULTRA_WIDE, LensRole.TELE)
@@ -121,10 +122,16 @@ object Verdicts {
         return Finding(Question.ZERO_LAG, status, Answer.Measure("$held RAW"))
     }
 
+    /** Quand le téléphone est lent à faire ses JPEG, l'app peut les faire elle-même à partir du YUV, s'il arrive assez vite. */
     private fun burstJpeg(evidence: Evidence): Finding {
-        val jpeg = evidence.on("burst", evidence.main)?.obj("jpeg") ?: return missing(Question.BURST_JPEG, evidence, "burst")
-        val fps = jpeg.number("fps") ?: 0.0
-        return Finding(Question.BURST_JPEG, speed(fps), if (fps > 0) fps(fps) else no())
+        val data = evidence.on("burst", evidence.main) ?: return missing(Question.BURST_JPEG, evidence, "burst")
+        val jpeg = data.obj("jpeg")?.number("fps") ?: 0.0
+        val yuv = data.obj("yuv")?.number("fps") ?: 0.0
+        return when {
+            jpeg < BURST_FPS && yuv >= BURST_FPS ->
+                Finding(Question.BURST_JPEG, Status.PARTIAL, Answer.Measure("${jpeg.roundToInt()} fps, YUV ${yuv.roundToInt()} fps"))
+            else -> Finding(Question.BURST_JPEG, speed(jpeg), if (jpeg > 0) fps(jpeg) else no())
+        }
     }
 
     private fun burstRaw(evidence: Evidence): Finding {
@@ -193,6 +200,8 @@ object Verdicts {
         val lens = evidence.lens(LensRole.ULTRA_WIDE) ?: return Finding.unknown(Question.LENS_CORRECTION)
         val modes = evidence.on("correction", lens)?.objects("modes") ?: return missing(Question.LENS_CORRECTION, evidence, "correction")
         val accepted = modes.count { it.flag("honoured") == true }
+        // Un seul mode : c'est « désactivée », il n'y a donc rien à régler.
+        if (modes.size < 2) return Finding(Question.LENS_CORRECTION, Status.CLOSED, no())
         val status = when {
             accepted >= 2 && modes.any { it.items("effect").isNotEmpty() } -> Status.OPEN
             accepted >= 2 -> Status.PARTIAL
@@ -286,12 +295,17 @@ object Verdicts {
         return Finding(Question.VENDOR_COMMANDS, status, if (states.isEmpty()) no() else Answer.Ratio(answering, states.size))
     }
 
-    /** Le traitement compte s'il répond sur l'objectif principal ou sur la caméra combinée. */
+    /**
+     * Le traitement compte s'il répond sur l'objectif principal ou sur la caméra combinée. À défaut, le mode nuit du
+     * téléphone peut être ouvert à toutes les apps par la voie officielle d'Android.
+     */
     private fun vendorProcessing(evidence: Evidence): Finding {
         val tries = listOfNotNull(evidence.on("vendorphoto", evidence.main), evidence.on("vendorphoto", evidence.lens(LensRole.LOGICAL)))
-        if (tries.isEmpty()) return missing(Question.VENDOR_PROCESSING, evidence, "vendorphoto")
+        val night = evidence.on("night", evidence.main)
+        if (tries.isEmpty() && night == null) return missing(Question.VENDOR_PROCESSING, evidence, "vendorphoto")
         return when {
             tries.any { it.flag("active") == true && it.flag("visible") == true } -> Finding(Question.VENDOR_PROCESSING, Status.OPEN, yes())
+            night?.flag("captured") == true -> Finding(Question.VENDOR_PROCESSING, Status.PARTIAL, Answer.Plain(Word.NIGHT_ONLY))
             tries.any { it.flag("active") == true || it.flag("visible") == true } -> Finding(Question.VENDOR_PROCESSING, Status.PARTIAL, yes())
             else -> Finding(Question.VENDOR_PROCESSING, Status.CLOSED, Answer.Plain(Word.IGNORED))
         }
@@ -307,12 +321,11 @@ object Verdicts {
     }
 
     private fun video120(evidence: Evidence): Finding {
-        val ultraHd = evidence.on("video4k120", evidence.main)
-        val fullHd = evidence.on("videohd120", evidence.main)
-        if (ultraHd == null && fullHd == null) return missing(Question.VIDEO_120, evidence, "video4k120")
+        val data = evidence.on("highspeed", evidence.main) ?: return missing(Question.VIDEO_120, evidence, "highspeed")
         return when {
-            isHighSpeed(ultraHd) -> Finding(Question.VIDEO_120, Status.OPEN, Answer.Measure("4K"))
-            isHighSpeed(fullHd) -> Finding(Question.VIDEO_120, Status.PARTIAL, Answer.Measure("Full HD"))
+            isHighSpeed(data.obj("uhd120")) -> Finding(Question.VIDEO_120, Status.OPEN, Answer.Measure("4K"))
+            isHighSpeed(data.obj("hd120")) -> Finding(Question.VIDEO_120, Status.PARTIAL, Answer.Measure("Full HD"))
+            data.text("hung") != null -> Finding(Question.VIDEO_120, Status.CLOSED, Answer.Plain(Word.BLOCKS_CAMERA))
             else -> Finding(Question.VIDEO_120, Status.CLOSED, no())
         }
     }

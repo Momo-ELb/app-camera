@@ -7,8 +7,10 @@ import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraExtensionSession
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.params.ExtensionSessionConfiguration
 import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.SessionConfiguration
 import android.media.Image
@@ -17,7 +19,10 @@ import android.os.HandlerThread
 import android.os.SystemClock
 import android.util.Size
 import android.view.Surface
+import be.elbejjati.camera.diagnostic.engine.CameraBlocked
+import be.elbejjati.camera.diagnostic.engine.ProbeRunner
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
@@ -54,7 +59,7 @@ class CameraLab @Inject constructor(@ApplicationContext context: Context) {
     fun characteristics(id: String): CameraCharacteristics = manager.getCameraCharacteristics(id)
 
     suspend fun <T> withCamera(id: String, block: suspend (LabCamera) -> T): T {
-        val camera = open(id)
+        val camera = openPatiently(id)
         try {
             return coroutineScope {
                 val guard = launch { throw camera.failure.await() }
@@ -63,6 +68,18 @@ class CameraLab @Inject constructor(@ApplicationContext context: Context) {
         } finally {
             withContext(NonCancellable) { camera.shutdown() }
         }
+    }
+
+    /** La caméra précédente met parfois un instant à se libérer : on insiste un peu avant de la dire bloquée. */
+    private suspend fun openPatiently(id: String): LabCamera {
+        repeat(OPEN_TRIES - 1) {
+            try {
+                return open(id)
+            } catch (_: CameraBlocked) {
+                delay(OPEN_AGAIN_MS)
+            }
+        }
+        return open(id)
     }
 
     /** Après un plantage du service caméra, attend qu'il accepte de nouveau d'ouvrir. Rend le délai, ou null. */
@@ -74,6 +91,8 @@ class CameraLab @Inject constructor(@ApplicationContext context: Context) {
                 return SystemClock.elapsedRealtime() - start
             } catch (_: CameraFailure) {
                 delay(RETRY_MS)
+            } catch (_: CameraBlocked) {
+                delay(RETRY_MS)
             } catch (_: CameraAccessException) {
                 delay(RETRY_MS)
             } catch (_: IllegalArgumentException) {
@@ -84,38 +103,65 @@ class CameraLab @Inject constructor(@ApplicationContext context: Context) {
         return null
     }
 
-    // L'autorisation est demandée par l'écran avant de lancer le moindre test.
-    @SuppressLint("MissingPermission")
+    /** Un pilote planté peut ne jamais répondre : passé ce délai, la caméra est dite bloquée. */
     private suspend fun open(id: String): LabCamera {
         val failure = CompletableDeferred<CameraFailure>()
         val closed = CompletableDeferred<Unit>()
-        val device = suspendCancellableCoroutine { waiting ->
-            manager.openCamera(id, executor, object : CameraDevice.StateCallback() {
-                override fun onOpened(camera: CameraDevice) {
-                    if (waiting.isActive) waiting.resume(camera) else camera.close()
-                }
-
-                override fun onDisconnected(camera: CameraDevice) = fail(camera, "déconnectée")
-
-                override fun onError(camera: CameraDevice, error: Int) = fail(camera, errorName(error))
-
-                override fun onClosed(camera: CameraDevice) {
-                    closed.complete(Unit)
-                }
-
-                private fun fail(camera: CameraDevice, detail: String) {
-                    val cause = CameraFailure("caméra $id", detail)
-                    if (waiting.isActive) waiting.resumeWithException(cause) else failure.complete(cause)
-                    camera.close()
-                }
-            })
-        }
+        val device = withTimeoutOrNull(OPEN_MS) {
+            suspendCancellableCoroutine<CameraDevice> { waiting -> connect(id, Opening(id, waiting, failure, closed)) }
+        } ?: throw CameraBlocked("caméra $id : pas de réponse en $OPEN_MS ms")
         return LabCamera(device, characteristics(id), executor, frameHandler, failure, closed)
+    }
+
+    // L'autorisation est demandée par l'écran avant de lancer le moindre test.
+    @SuppressLint("MissingPermission")
+    private fun connect(id: String, opening: Opening) = try {
+        manager.openCamera(id, executor, opening)
+    } catch (refused: CameraAccessException) {
+        throw if (refused.reason in REFUSED) CameraBlocked(ProbeRunner.describe(refused)) else refused
+    }
+
+    /** Suit une caméra de son ouverture à sa fermeture. */
+    private class Opening(
+        private val id: String,
+        private val waiting: CancellableContinuation<CameraDevice>,
+        private val failure: CompletableDeferred<CameraFailure>,
+        private val closed: CompletableDeferred<Unit>,
+    ) : CameraDevice.StateCallback() {
+        override fun onOpened(camera: CameraDevice) {
+            if (waiting.isActive) waiting.resume(camera) else camera.close()
+        }
+
+        override fun onDisconnected(camera: CameraDevice) = fail(camera, CameraFailure("caméra $id", "déconnectée"))
+
+        override fun onError(camera: CameraDevice, error: Int) {
+            if (error in TAKEN && waiting.isActive) waiting.resumeWithException(CameraBlocked("caméra $id : ${errorName(error)}"))
+            fail(camera, CameraFailure("caméra $id", errorName(error)))
+        }
+
+        override fun onClosed(camera: CameraDevice) {
+            closed.complete(Unit)
+        }
+
+        private fun fail(camera: CameraDevice, cause: CameraFailure) {
+            if (waiting.isActive) waiting.resumeWithException(cause) else failure.complete(cause)
+            camera.close()
+        }
     }
 
     companion object {
         private const val RECOVERY_MS = 20_000L
         private const val RETRY_MS = 400L
+        private const val OPEN_MS = 8_000L
+        private const val OPEN_TRIES = 4
+        private const val OPEN_AGAIN_MS = 800L
+
+        /** Une autre session, ou un test précédent, tient encore la caméra. */
+        private val TAKEN = setOf(
+            CameraDevice.StateCallback.ERROR_CAMERA_IN_USE,
+            CameraDevice.StateCallback.ERROR_MAX_CAMERAS_IN_USE,
+        )
+        private val REFUSED = setOf(CameraAccessException.CAMERA_IN_USE, CameraAccessException.MAX_CAMERAS_IN_USE)
 
         fun errorName(error: Int) = when (error) {
             CameraDevice.StateCallback.ERROR_CAMERA_IN_USE -> "déjà utilisée"
@@ -158,21 +204,42 @@ class LabCamera(
         parameters: CaptureRequest?,
         type: Int = SessionConfiguration.SESSION_REGULAR,
     ): LabSession {
-        val session = suspendCancellableCoroutine { waiting ->
-            val callback = object : CameraCaptureSession.StateCallback() {
-                override fun onConfigured(session: CameraCaptureSession) {
-                    if (waiting.isActive) waiting.resume(session) else session.close()
-                }
+        val session = withTimeoutOrNull(SESSION_MS) {
+            suspendCancellableCoroutine<CameraCaptureSession> { waiting ->
+                val callback = object : CameraCaptureSession.StateCallback() {
+                    override fun onConfigured(session: CameraCaptureSession) {
+                        if (waiting.isActive) waiting.resume(session) else session.close()
+                    }
 
-                override fun onConfigureFailed(session: CameraCaptureSession) {
-                    if (waiting.isActive) waiting.resumeWithException(CameraFailure("session", "combinaison de flux refusée"))
+                    override fun onConfigureFailed(session: CameraCaptureSession) {
+                        if (waiting.isActive) waiting.resumeWithException(CameraFailure("session", "combinaison de flux refusée"))
+                    }
                 }
+                val configuration = SessionConfiguration(type, outputs, executor, callback)
+                parameters?.let { configuration.sessionParameters = it }
+                device.createCaptureSession(configuration)
             }
-            val configuration = SessionConfiguration(type, outputs, executor, callback)
-            parameters?.let { configuration.sessionParameters = it }
-            device.createCaptureSession(configuration)
-        }
+        } ?: throw CameraFailure("session", "pas de réponse en $SESSION_MS ms")
         return LabSession(session, executor)
+    }
+
+    /** Session d'un traitement du fabricant qu'Android ouvre à toutes les apps, comme le mode nuit. */
+    suspend fun extension(type: Int, outputs: List<OutputConfiguration>): ExtensionSession {
+        val session = withTimeoutOrNull(SESSION_MS) {
+            suspendCancellableCoroutine<CameraExtensionSession> { waiting ->
+                val callback = object : CameraExtensionSession.StateCallback() {
+                    override fun onConfigured(session: CameraExtensionSession) {
+                        if (waiting.isActive) waiting.resume(session) else session.close()
+                    }
+
+                    override fun onConfigureFailed(session: CameraExtensionSession) {
+                        if (waiting.isActive) waiting.resumeWithException(CameraFailure("extension", "refusée"))
+                    }
+                }
+                device.createExtensionSession(ExtensionSessionConfiguration(type, outputs, executor, callback))
+            }
+        } ?: throw CameraFailure("extension", "pas de réponse en $SESSION_MS ms")
+        return ExtensionSession(session, executor)
     }
 
     fun request(
@@ -194,5 +261,6 @@ class LabCamera(
 
     private companion object {
         const val CLOSE_MS = 2_000L
+        const val SESSION_MS = 8_000L
     }
 }

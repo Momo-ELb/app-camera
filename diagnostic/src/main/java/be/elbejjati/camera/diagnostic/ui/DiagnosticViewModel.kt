@@ -82,6 +82,9 @@ class DiagnosticViewModel @Inject constructor(
     /** L'app est tombée pendant un test : il faut reprendre, et non recommencer, sinon elle retomberait au même endroit. */
     private var crashed = false
 
+    /** Étapes à la main de cette séance, dans l'ordre. */
+    private var steps: List<HandStep> = emptyList()
+
     init {
         viewModelScope.launch {
             restore()
@@ -89,42 +92,79 @@ class DiagnosticViewModel @Inject constructor(
         }
     }
 
-    /** Retrouve un diagnostic interrompu par un plantage, un appel ou une fermeture. */
+    /**
+     * Retrouve un diagnostic interrompu par un plantage, un appel ou une fermeture. Après une mise à jour de l'app, garde les
+     * réponses encore valables : seules les autres questions sont reposées.
+     */
     private suspend fun restore() {
         val saved = withContext(background) {
             lenses = plan.lenses()
             probes = plan.automatic(lenses)
-            journal.read()?.takeIf { it.stamp == phone.stamp }
+            journal.read()?.takeIf { phone.isSameSystem(it.stamp) }
         }
-        saved?.records?.let(records::putAll)
-        begun = saved != null
-        crashed = saved?.crashed != null
-        if (saved != null && remaining().isEmpty()) nextHandStep() else publish(ready())
+        begun = saved?.stamp == phone.stamp
+        crashed = begun && saved?.crashed != null
+        saved?.records?.filterValues { begun || isStillValid(it) }?.let(records::putAll)
+        publish(if (begun && missingSteps().isEmpty() && remaining().isEmpty()) Stage.Finished() else ready())
+    }
+
+    private fun isStillValid(record: ProbeRecord): Boolean {
+        val revision = probes.firstOrNull { it.id == record.id }?.revision
+            ?: HandStep.entries.firstOrNull { it.record == record.id }?.revision
+            ?: return false
+        return record.outcome == Outcome.DONE && record.data.isNotEmpty() && record.revision >= revision
     }
 
     private fun remaining() = probes.filter { it.id !in records }
 
+    private fun missingSteps() = HandStep.entries.filter { it.record !in records && isPossible(it) }
+
+    private fun minutes() = ceil(remaining().sumOf { it.expectedSeconds } / SECONDS_PER_MINUTE).toInt()
+
     private fun ready(cameraDenied: Boolean = false) = Stage.Ready(
         resumable = records.isNotEmpty() || crashed,
-        minutes = ceil(remaining().sumOf { it.expectedSeconds } / SECONDS_PER_MINUTE).toInt(),
+        minutes = minutes(),
+        missing = if (!begun && records.isNotEmpty()) missingQuestions() else null,
         cameraDenied = cameraDenied,
     )
 
-    /** Lance le diagnostic, ou le reprend là où il s'était arrêté. */
+    private fun missingQuestions(): Int {
+        val waiting = remaining().map { it.id } + missingSteps().map { it.record }
+        return Question.entries.count { question -> waiting.any(question::dependsOn) }
+    }
+
+    /** Lance le diagnostic, ou le reprend là où il s'était arrêté : d'abord les gestes, puis les tests automatiques. */
     fun start() {
         if (run?.isActive == true) return
         run = viewModelScope.launch {
             if (!begun) {
                 withContext(background) {
-                    files.clear()
-                    journal.begin(phone.stamp)
+                    if (records.isEmpty()) files.clear()
+                    journal.begin(phone.stamp, kept = records.values.toList())
                 }
                 begun = true
             }
-            runner.run(probes).flowOn(background).collect(::onStep)
+            steps = missingSteps()
+            next()
+        }
+    }
+
+    /** Le téléphone est posé : les tests automatiques s'enchaînent jusqu'au dernier. */
+    fun launchTests() {
+        if (run?.isActive == true) return
+        run = viewModelScope.launch {
+            var blocked = false
+            runner.run(probes, plan::cameraAnswers).flowOn(background).collect { step ->
+                blocked = step.blocked
+                onStep(step)
+            }
             // Un test tombé avec l'app est ajouté au carnet par le lanceur, sans passer par le flux.
             withContext(background) { journal.read() }?.records?.let(records::putAll)
-            nextHandStep()
+            when {
+                remaining().isEmpty() -> publish(Stage.Finished(blocked))
+                blocked -> publish(Stage.Blocked)
+                else -> next()
+            }
         }
     }
 
@@ -169,10 +209,17 @@ class DiagnosticViewModel @Inject constructor(
 
     // --- Étapes à la main ---
 
-    private fun nextHandStep() {
-        val step = HandStep.entries.firstOrNull { it.record !in records && isPossible(it) }
+    /** Prochaine étape à la main ; quand il n'y en a plus, on pose le téléphone pour les tests automatiques. */
+    private fun next() {
+        val step = missingSteps().firstOrNull()
         presses.clear()
-        publish(if (step == null) Stage.Finished else Stage.Hand(step))
+        publish(
+            when {
+                step != null -> Stage.Hand(step, number = steps.indexOf(step) + 1, total = steps.size)
+                remaining().isNotEmpty() -> Stage.Stand(minutes())
+                else -> Stage.Finished()
+            },
+        )
         updateOffer()
     }
 
@@ -199,11 +246,11 @@ class DiagnosticViewModel @Inject constructor(
 
     private fun answer(data: JsonObject) {
         val hand = current.value.stage as? Stage.Hand ?: return
-        val record = ProbeRecord(hand.step.record, Outcome.DONE, durationMs = 0, data = data)
+        val record = ProbeRecord(hand.step.record, Outcome.DONE, durationMs = 0, data = data, revision = hand.step.revision)
         records[record.id] = record
         viewModelScope.launch {
             withContext(background) { journal.finished(record) }
-            nextHandStep()
+            next()
         }
     }
 
@@ -253,7 +300,7 @@ class DiagnosticViewModel @Inject constructor(
         publish(hand.copy(busy = true))
         viewModelScope.launch {
             runner.run(listOf(probe)).flowOn(background).collect { step -> step.record?.let { records[it.id] = it } }
-            nextHandStep()
+            next()
         }
     }
 

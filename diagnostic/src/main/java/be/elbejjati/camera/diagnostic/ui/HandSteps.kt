@@ -37,7 +37,7 @@ fun HandContent(stage: Stage.Hand) {
         HandStep.SHUTTER_KEY -> ShutterKeyContent(stage.key)
         HandStep.KEY_LAUNCH -> Instruction(
             stringResource(R.string.question_key_launch),
-            stringResource(R.string.launch_step_lock),
+            stringResource(R.string.launch_step_home),
             stringResource(R.string.launch_step_hold),
             stringResource(R.string.launch_step_back),
         )
@@ -76,6 +76,10 @@ private fun ShutterKeyContent(key: ShutterKey) {
     Column(Modifier.padding(top = 20.dp)) {
         Received(stringResource(R.string.shutter_key_half), key.half)
         Received(stringResource(R.string.shutter_key_full), key.full)
+    }
+    // Au premier essai, seul le premier cran était arrivé : rien ne disait qu'il fallait appuyer plus fort.
+    if (key.half && !key.full) {
+        Column(Modifier.padding(top = 16.dp)) { Paragraph(stringResource(R.string.shutter_key_harder)) }
     }
 }
 

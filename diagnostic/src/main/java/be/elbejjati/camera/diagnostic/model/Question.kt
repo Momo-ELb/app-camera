@@ -30,10 +30,10 @@ enum class Question(val group: Group, vararg val tests: String) {
     TORCH(Group.SETTINGS, "torch"),
     ANTI_FLICKER(Group.SETTINGS, "render"),
     VENDOR_COMMANDS(Group.SETTINGS, "vendor"),
-    VENDOR_PROCESSING(Group.SETTINGS, "vendorphoto"),
+    VENDOR_PROCESSING(Group.SETTINGS, "vendorphoto", "night"),
 
     VIDEO_RATES(Group.VIDEO, "video4k24", "video4k25", "video4k30", "video4k50", "video4k60"),
-    VIDEO_120(Group.VIDEO, "video4k120", "videohd120"),
+    VIDEO_120(Group.VIDEO, "highspeed"),
     VIDEO_HLG(Group.VIDEO, "videohlg30", "videohlg60"),
     VIDEO_WIDE(Group.VIDEO, "vendorvideo"),
     STABILIZATION(Group.VIDEO, "stabilization", "vendorvideo"),
@@ -55,7 +55,10 @@ enum class Question(val group: Group, vararg val tests: String) {
 enum class Status { OPEN, PARTIAL, CLOSED, UNKNOWN }
 
 /** Mots courts affichés à la place d'une mesure ; l'écran les traduit. */
-enum class Word { YES, NO, BOTH, ISO_ONLY, SHUTTER_ONLY, IGNORED, EMPTY, CRASHES_AFTER, RESERVED, FREE, FORCED, FACE_ONLY, FACE_AND_EYES, USUAL_APP, NOTHING, OTHER_APP, NONE, NOT_TESTED, FAILED }
+enum class Word {
+    YES, NO, BOTH, ISO_ONLY, SHUTTER_ONLY, IGNORED, EMPTY, CRASHES_AFTER, BLOCKS_CAMERA, NIGHT_ONLY, RESERVED, FREE, FORCED,
+    FACE_ONLY, FACE_AND_EYES, USUAL_APP, NOTHING, OTHER_APP, NONE, NOT_TESTED, FAILED,
+}
 
 /** Valeur affichée à droite d'une réponse. */
 sealed interface Answer {

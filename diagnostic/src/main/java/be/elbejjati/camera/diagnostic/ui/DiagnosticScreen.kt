@@ -43,6 +43,7 @@ import be.elbejjati.camera.diagnostic.ui.theme.Tones
 /** Tout ce que l'utilisateur peut faire à l'écran. */
 interface DiagnosticActions {
     fun start()
+    fun launchTests()
     fun stop()
     fun restart()
     fun openSettings()
@@ -75,18 +76,22 @@ fun DiagnosticScreen(state: DiagnosticState, actions: DiagnosticActions) {
                 when (val stage = state.stage) {
                     Stage.Loading -> Unit
                     is Stage.Ready -> ReadyContent(state, stage)
-                    is Stage.Running -> RunningContent(state, stage)
                     is Stage.Hand -> HandContent(stage)
-                    Stage.Finished -> FinishedContent(state)
+                    is Stage.Stand -> StandContent(stage)
+                    is Stage.Running -> RunningContent(state, stage)
+                    Stage.Blocked -> BlockedContent()
+                    is Stage.Finished -> FinishedContent(state, stage)
                 }
             }
             Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when (val stage = state.stage) {
                     Stage.Loading -> Unit
                     is Stage.Ready -> ReadyButtons(stage, actions)
-                    is Stage.Running -> RunningButtons(actions)
                     is Stage.Hand -> HandButtons(stage, actions)
-                    Stage.Finished -> FinishedButtons(state, actions)
+                    is Stage.Stand -> StandButtons(actions)
+                    is Stage.Running -> RunningButtons(actions)
+                    Stage.Blocked -> BlockedButtons(state, actions)
+                    is Stage.Finished -> FinishedButtons(state, actions)
                 }
             }
         }
@@ -97,7 +102,7 @@ fun DiagnosticScreen(state: DiagnosticState, actions: DiagnosticActions) {
 private fun Header(state: DiagnosticState) {
     Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium)
     val line = when (state.stage) {
-        is Stage.Hand -> stringResource(R.string.hand_step, state.stage.number, HandStep.entries.size)
+        is Stage.Hand -> stringResource(R.string.hand_step, state.stage.number, state.stage.total)
         else -> state.phone
     }
     Text(line, style = MaterialTheme.typography.bodyMedium, color = Tones.Quiet)
@@ -113,6 +118,11 @@ private fun ReadyContent(state: DiagnosticState, stage: Stage.Ready) {
                 Title(stringResource(R.string.permission_title))
                 Paragraph(stringResource(R.string.permission_body))
             }
+            stage.missing != null -> {
+                Title(pluralStringResource(R.plurals.missing_title, stage.missing, stage.missing))
+                Paragraph(stringResource(R.string.missing_body))
+                Paragraph(pluralStringResource(R.plurals.ready_body, stage.minutes, stage.minutes))
+            }
             stage.resumable -> {
                 Title(stringResource(R.string.paused_title))
                 Paragraph(pluralStringResource(R.plurals.paused_body, stage.minutes, state.answered, stage.minutes))
@@ -124,11 +134,7 @@ private fun ReadyContent(state: DiagnosticState, stage: Stage.Ready) {
         }
     }
     if (stage.cameraDenied) return
-    Column(Modifier.padding(top = 26.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Tip(R.drawable.ic_stand, stringResource(R.string.ready_tip_stand))
-        Tip(R.drawable.ic_space, stringResource(R.string.ready_tip_space))
-        Tip(R.drawable.ic_battery, stringResource(R.string.ready_tip_battery))
-    }
+    Column(Modifier.padding(top = 26.dp)) { Tip(R.drawable.ic_battery, stringResource(R.string.ready_tip_battery)) }
 }
 
 @Composable
@@ -145,10 +151,45 @@ private fun ReadyButtons(stage: Stage.Ready, actions: DiagnosticActions) {
         MainButton(stringResource(R.string.permission_button), actions::openSettings)
         return
     }
-    val label = if (stage.resumable) R.string.ready_resume else R.string.ready_start
+    val label = if (stage.resumable && stage.missing == null) R.string.ready_resume else R.string.ready_start
     MainButton(stringResource(label), actions::start, Modifier.testTag(TestTags.START))
     if (stage.resumable) QuietButton(stringResource(R.string.ready_restart), actions::restart)
     Note(stringResource(R.string.ready_offline))
+}
+
+// --- Poser le téléphone ---
+
+@Composable
+private fun StandContent(stage: Stage.Stand) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Title(stringResource(R.string.stand_title))
+        Paragraph(pluralStringResource(R.plurals.stand_body, stage.minutes, stage.minutes))
+    }
+    Column(Modifier.padding(top = 26.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Tip(R.drawable.ic_stand, stringResource(R.string.ready_tip_stand))
+        Tip(R.drawable.ic_space, stringResource(R.string.ready_tip_space))
+    }
+}
+
+@Composable
+private fun StandButtons(actions: DiagnosticActions) {
+    MainButton(stringResource(R.string.stand_start), actions::launchTests, Modifier.testTag(TestTags.LAUNCH))
+}
+
+// --- Caméra bloquée ---
+
+@Composable
+private fun BlockedContent() {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Title(stringResource(R.string.blocked_title))
+        Paragraph(stringResource(R.string.blocked_body))
+    }
+}
+
+@Composable
+private fun BlockedButtons(state: DiagnosticState, actions: DiagnosticActions) {
+    MainButton(stringResource(R.string.blocked_retry), actions::launchTests, Modifier.testTag(TestTags.LAUNCH))
+    SecondButton(stringResource(R.string.share_report), actions::share, Modifier.testTag(TestTags.SHARE), enabled = !state.exporting)
 }
 
 // --- En cours ---
@@ -198,8 +239,12 @@ private fun RunningButtons(actions: DiagnosticActions) {
 // --- Réponses ---
 
 @Composable
-private fun FinishedContent(state: DiagnosticState) {
+private fun FinishedContent(state: DiagnosticState, stage: Stage.Finished) {
     Title(stringResource(R.string.finished_title))
+    if (stage.blocked) {
+        Spacer(Modifier.height(10.dp))
+        Paragraph(stringResource(R.string.finished_blocked))
+    }
     Counts(state.findings)
     Spacer(Modifier.height(28.dp))
     AnswerGroups(state.findings)

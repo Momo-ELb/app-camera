@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import be.elbejjati.camera.diagnostic.engine.Journal
 import be.elbejjati.camera.diagnostic.engine.MeasureFiles
 import be.elbejjati.camera.diagnostic.engine.Outcome
+import be.elbejjati.camera.diagnostic.engine.ProbeRecord
 import be.elbejjati.camera.diagnostic.engine.ProbeRunner
 import be.elbejjati.camera.diagnostic.model.Answer
 import be.elbejjati.camera.diagnostic.model.KeyPress
@@ -15,6 +16,7 @@ import be.elbejjati.camera.diagnostic.support.FakeExporter
 import be.elbejjati.camera.diagnostic.support.FakeLaunchWatch
 import be.elbejjati.camera.diagnostic.support.FakePlan
 import be.elbejjati.camera.diagnostic.support.TEST_PHONE
+import be.elbejjati.camera.diagnostic.support.json
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -36,6 +38,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.IOException
 
 /** Le déroulement du diagnostic, du lancement au partage, sur un téléphone imaginaire. */
 @RunWith(AndroidJUnit4::class)
@@ -71,13 +74,20 @@ class DiagnosticViewModelTest {
     }
 
     @Test
-    fun `un diagnostic complet répond aux questions puis passe aux étapes à la main`() = scope.runTest {
+    fun `les gestes d'abord, puis le téléphone posé répond au reste`() = scope.runTest {
         val plan = FakePlan()
         val model = model(plan)
         model.start()
         advanceUntilIdle()
-        assertEquals(listOf("device", "open.2", "open.3", "raw.2", "torch.2"), plan.launched)
         assertEquals(HandStep.SHUTTER_KEY, model.hand?.step)
+        assertEquals(1 to 4, model.hand?.let { it.number to it.total })
+        assertEquals(emptyList<String>(), plan.launched)
+        skipHands(model)
+        assertEquals(Stage.Stand(minutes = 3), model.stage)
+        model.launchTests()
+        advanceUntilIdle()
+        assertEquals(listOf("device", "open.2", "open.3", "raw.2", "torch.2"), plan.launched)
+        assertEquals(Stage.Finished(), model.stage)
         assertEquals(Status.OPEN, model.finding(Question.ZERO_LAG).status)
         assertEquals(Answer.Plain(Word.FAILED), model.finding(Question.TORCH).answer)
     }
@@ -85,8 +95,8 @@ class DiagnosticViewModelTest {
     @Test
     fun `une réponse n'apparaît que quand tous ses tests sont finis`() = scope.runTest {
         val gate = CompletableDeferred<Unit>()
-        val model = model(FakePlan(hold = { if (it == "open.3") gate.await() }))
-        model.start()
+        val model = standing(FakePlan(hold = { if (it == "open.3") gate.await() }))
+        model.launchTests()
         runCurrent()
         val running = model.stage as Stage.Running
         assertEquals(setOf(Question.CAMERAS, Question.LENS_CHOICE), running.questions)
@@ -101,8 +111,8 @@ class DiagnosticViewModelTest {
     fun `une pause garde les réponses et la reprise ne refait pas les tests finis`() = scope.runTest {
         val gate = CompletableDeferred<Unit>()
         val plan = FakePlan(hold = { if (it == "raw.2") gate.await() })
-        val model = model(plan)
-        model.start()
+        val model = standing(plan)
+        model.launchTests()
         runCurrent()
         model.pause()
         advanceUntilIdle()
@@ -110,8 +120,35 @@ class DiagnosticViewModelTest {
         gate.complete(Unit)
         model.start()
         advanceUntilIdle()
+        assertEquals("Les gestes déjà faits ne sont pas redemandés", Stage.Stand(minutes = 1), model.stage)
+        model.launchTests()
+        advanceUntilIdle()
         assertEquals(listOf("device", "open.2", "open.3", "raw.2", "raw.2", "torch.2"), plan.launched)
-        assertEquals(HandStep.SHUTTER_KEY, model.hand?.step)
+        assertEquals(Stage.Finished(), model.stage)
+    }
+
+    @Test
+    fun `une caméra bloquée arrête tout, et on peut réessayer`() = scope.runTest {
+        val plan = FakePlan(hold = { if (it == "open.3") throw IOException("figée") }).apply { answers = false }
+        val model = standing(plan)
+        model.launchTests()
+        advanceUntilIdle()
+        assertEquals(Stage.Blocked, model.stage)
+        assertEquals(listOf("device", "open.2", "open.3"), plan.launched)
+        plan.answers = true
+        model.launchTests()
+        advanceUntilIdle()
+        assertEquals(Stage.Finished(), model.stage)
+        assertEquals(listOf("device", "open.2", "open.3", "raw.2", "torch.2"), plan.launched)
+    }
+
+    @Test
+    fun `si le tout dernier test bloque la caméra, les réponses sont là et l'écran le dit`() = scope.runTest {
+        val plan = FakePlan(hold = { if (it == "torch.2") throw IOException("figée") }).apply { answers = false }
+        val model = standing(plan)
+        model.launchTests()
+        advanceUntilIdle()
+        assertEquals(Stage.Finished(blocked = true), model.stage)
     }
 
     @Test
@@ -123,15 +160,45 @@ class DiagnosticViewModelTest {
         assertTrue((model.stage as Stage.Ready).resumable)
         model.start()
         advanceUntilIdle()
+        skipHands(model)
+        model.launchTests()
+        advanceUntilIdle()
         assertFalse("device" in plan.launched)
         assertEquals(Outcome.CRASHED, journal.read()?.records?.get("device")?.outcome)
         assertEquals(Answer.Plain(Word.FAILED), model.finding(Question.GOOGLE_LENS).answer)
     }
 
     @Test
-    fun `un carnet d'une autre version repart de zéro`() = scope.runTest {
-        journal.begin("ancienne version")
-        assertEquals(false, (model().stage as Stage.Ready).resumable)
+    fun `après une mise à jour du téléphone, tout est redemandé`() = scope.runTest {
+        journal.begin("Diagnostic test · build 0")
+        journal.finished(ProbeRecord("device", Outcome.DONE, 1, json("""{"googleLens":true}""")))
+        assertEquals(Stage.Ready(resumable = false, minutes = 3), model().stage)
+    }
+
+    @Test
+    fun `après une mise à jour de l'app, seules les réponses manquantes ou mesurées autrement sont redemandées`() = scope.runTest {
+        journal.begin("Diagnostic 0.1.0 · build 1")
+        journal.finished(ProbeRecord("device", Outcome.DONE, 1, json("""{"googleLens":true}""")))
+        journal.finished(ProbeRecord("open.2", Outcome.DONE, 1, json("""{"opened":true}""")))
+        journal.finished(ProbeRecord("open.3", Outcome.FAILED, 1, error = "caméra bloquée"))
+        journal.finished(ProbeRecord("raw.2", Outcome.DONE, 1, json("""{"fps":12.0}""")))
+        journal.finished(ProbeRecord("disparu.2", Outcome.DONE, 1, json("""{"a":1}""")))
+        journal.finished(ProbeRecord("hand.shutterKey", Outcome.DONE, 0, json("""{"half":true,"full":false}""")))
+        journal.finished(ProbeRecord("hand.accessories", Outcome.DONE, 0, json("""{"none":true}""")))
+        val plan = FakePlan(rawRevision = 2)
+        val model = model(plan)
+        // Caméras, objectifs, RAW, zero shutter lag, lampe, touche photo, lancement et visage.
+        assertEquals(Stage.Ready(resumable = true, minutes = 2, missing = 8), model.stage)
+        assertEquals(Status.OPEN, model.finding(Question.GOOGLE_LENS).status)
+        model.start()
+        advanceUntilIdle()
+        assertEquals(1 to 3, model.hand?.let { it.number to it.total })
+        skipHands(model)
+        model.launchTests()
+        advanceUntilIdle()
+        assertEquals(listOf("open.3", "raw.2", "torch.2"), plan.launched)
+        assertEquals(setOf("device", "open.2", "open.3", "raw.2", "torch.2"), journal.read()?.records?.keys?.filterNot { it.startsWith("hand.") }?.toSet())
+        assertEquals(Answer.Measure("30 fps"), model.finding(Question.RAW_STREAM).answer)
     }
 
     @Test
@@ -154,7 +221,7 @@ class DiagnosticViewModelTest {
 
     @Test
     fun `les deux crans de la touche photo valident l'étape`() = scope.runTest {
-        val model = finishedRun()
+        val model = started()
         assertTrue(model.onKey(press(80, down = true), external = false))
         assertTrue(model.hand?.key?.half == true)
         assertFalse(model.onKey(press(24, down = true), external = false))
@@ -168,7 +235,7 @@ class DiagnosticViewModelTest {
 
     @Test
     fun `un seul cran reçu peut être gardé tel quel`() = scope.runTest {
-        val model = finishedRun()
+        val model = started()
         model.onKey(press(27, down = true), external = false)
         model.keepShutterKey()
         advanceUntilIdle()
@@ -177,7 +244,7 @@ class DiagnosticViewModelTest {
 
     @Test
     fun `l'app ouverte par la touche photo répond toute seule`() = scope.runTest {
-        val model = finishedRun()
+        val model = started()
         model.skip()
         advanceUntilIdle()
         watch.record("android.media.action.STILL_IMAGE_CAMERA_SECURE")
@@ -190,8 +257,8 @@ class DiagnosticViewModelTest {
     }
 
     @Test
-    fun `toutes les étapes à la main mènent au résultat`() = scope.runTest {
-        val model = finishedRun()
+    fun `chaque étape à la main donne sa réponse`() = scope.runTest {
+        val model = started()
         model.skip()
         advanceUntilIdle()
         model.answerLaunch(Word.USUAL_APP)
@@ -203,7 +270,7 @@ class DiagnosticViewModelTest {
         accessories.answer = """{"devices":1}"""
         assertTrue(model.onKey(press(96, down = true), external = true))
         advanceUntilIdle()
-        assertEquals(Stage.Finished, model.stage)
+        assertEquals(Stage.Stand(minutes = 3), model.stage)
         assertEquals(Answer.Plain(Word.NOT_TESTED), model.finding(Question.SHUTTER_KEY).answer)
         assertEquals(Answer.Plain(Word.USUAL_APP), model.finding(Question.KEY_LAUNCH).answer)
         assertEquals(Answer.Plain(Word.FACE_ONLY), model.finding(Question.FACE_AND_EYE).answer)
@@ -212,7 +279,8 @@ class DiagnosticViewModelTest {
 
     @Test
     fun `sans caméra frontale, l'étape du visage est sautée`() = scope.runTest {
-        val model = finishedRun(FakePlan(withFront = false))
+        val model = started(FakePlan(withFront = false))
+        assertEquals(3, model.hand?.total)
         model.skip()
         advanceUntilIdle()
         model.answerLaunch(Word.NOTHING)
@@ -220,17 +288,26 @@ class DiagnosticViewModelTest {
         assertEquals(HandStep.ACCESSORIES, model.hand?.step)
         model.noAccessories()
         advanceUntilIdle()
-        assertEquals(Stage.Finished, model.stage)
         assertEquals(Answer.Plain(Word.NONE), model.finding(Question.ACCESSORIES).answer)
     }
 
     @Test
-    fun `fermer l'app à la fin puis la rouvrir retrouve les réponses`() = scope.runTest {
-        val first = finishedRun(FakePlan(withFront = false))
+    fun `fermer l'app puis la rouvrir retrouve les réponses et l'étape en cours`() = scope.runTest {
+        val first = started()
         first.skip()
         advanceUntilIdle()
-        val second = model(FakePlan(withFront = false))
+        val second = model()
+        assertTrue((second.stage as Stage.Ready).resumable)
+        second.start()
+        advanceUntilIdle()
         assertEquals(HandStep.KEY_LAUNCH, second.hand?.step)
+    }
+
+    @Test
+    fun `rouvrir l'app après la fin montre le résultat`() = scope.runTest {
+        val first = finishedRun()
+        val second = model()
+        assertEquals(Stage.Finished(), second.stage)
         assertEquals(first.state.value.answered, second.state.value.answered)
     }
 
@@ -274,9 +351,24 @@ class DiagnosticViewModelTest {
         return model
     }
 
-    private fun TestScope.finishedRun(plan: FakePlan = FakePlan()) = model(plan).also {
+    private fun TestScope.started(plan: FakePlan = FakePlan()) = model(plan).also {
         it.start()
         advanceUntilIdle()
+    }
+
+    /** Les gestes sont passés, le téléphone est posé. */
+    private fun TestScope.standing(plan: FakePlan = FakePlan()) = started(plan).also(::skipHands)
+
+    private fun TestScope.finishedRun(plan: FakePlan = FakePlan()) = standing(plan).also {
+        it.launchTests()
+        advanceUntilIdle()
+    }
+
+    private fun skipHands(model: DiagnosticViewModel) {
+        while (model.hand != null) {
+            model.skip()
+            dispatcher.scheduler.advanceUntilIdle()
+        }
     }
 
     private val DiagnosticViewModel.stage get() = state.value.stage

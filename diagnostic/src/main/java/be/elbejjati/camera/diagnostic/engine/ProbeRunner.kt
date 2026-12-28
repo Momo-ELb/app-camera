@@ -7,10 +7,12 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
-/** Où en est le diagnostic. [record] est rempli quand un test vient de finir. */
+/** Où en est le diagnostic. [record] est rempli quand un test vient de finir, [blocked] s'il a rendu la caméra inutilisable. */
 data class RunStep(
     val probe: Probe,
     val index: Int,
@@ -19,15 +21,19 @@ data class RunStep(
     val done: Int = 0,
     val count: Int = 0,
     val record: ProbeRecord? = null,
+    val blocked: Boolean = false,
 )
 
 /**
  * Lance les tests l'un après l'autre. Un test qui échoue, dépasse son temps ou plante ne gêne jamais les suivants.
  * Relancé après une interruption, il reprend au premier test sans réponse.
+ *
+ * Seule exception : si la caméra ne s'ouvre plus, il s'arrête. Continuer donnerait une série de fausses réponses.
  */
 class ProbeRunner(private val journal: Journal, private val now: () -> Long) {
 
-    fun run(probes: List<Probe>): Flow<RunStep> = channelFlow {
+    /** @param cameraAnswers demandé après un test raté ou risqué. */
+    fun run(probes: List<Probe>, cameraAnswers: suspend () -> Boolean = { true }): Flow<RunStep> = channelFlow {
         recordCrash()
         val answered = journal.read()?.records?.keys.orEmpty()
         probes.forEachIndexed { index, probe ->
@@ -40,7 +46,9 @@ class ProbeRunner(private val journal: Journal, private val now: () -> Long) {
                 val left = later + (probe.expectedSeconds * (1 - share)).roundToInt()
                 trySend(step.copy(done = done, count = total, secondsLeft = left))
             }
-            send(step.copy(secondsLeft = later, record = record))
+            val blocked = (probe.risky || record.outcome != Outcome.DONE) && !cameraAnswers()
+            send(step.copy(secondsLeft = later, record = record, blocked = blocked))
+            if (blocked) return@channelFlow
         }
     }
 
@@ -49,11 +57,19 @@ class ProbeRunner(private val journal: Journal, private val now: () -> Long) {
         journal.finished(ProbeRecord(crashed, Outcome.CRASHED, durationMs = 0, error = "Le test a fait tomber l'app ou le téléphone."))
     }
 
-    private suspend fun execute(probe: Probe, progress: ProbeProgress): ProbeRecord {
+    private suspend fun execute(probe: Probe, onStep: (Int, Int) -> Unit): ProbeRecord {
         journal.started(probe.id)
         val start = now()
-        fun record(outcome: Outcome, data: JsonObject = JsonObject(emptyMap()), error: String? = null) =
-            ProbeRecord(probe.id, outcome, now() - start, data, error)
+        val kept = ConcurrentHashMap<String, JsonElement>()
+        val progress = object : ProbeProgress {
+            override fun step(done: Int, total: Int) = onStep(done, total)
+
+            override fun keep(name: String, value: JsonElement) {
+                kept[name] = value
+            }
+        }
+        fun record(outcome: Outcome, data: JsonObject = JsonObject(kept.toMap()), error: String? = null) =
+            ProbeRecord(probe.id, outcome, now() - start, data, error, probe.revision)
 
         val result = try {
             record(Outcome.DONE, withTimeout(probe.timeoutMs) { probe.measure(progress) })

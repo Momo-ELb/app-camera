@@ -16,11 +16,13 @@ data class ProbeRecord(
     val durationMs: Long,
     val data: JsonObject = JsonObject(emptyMap()),
     val error: String? = null,
+    val revision: Int = 1,
 ) {
     fun toJson(): JsonObject = buildJsonObject {
         put("id", id)
         put("outcome", outcome.name)
         put("durationMs", durationMs)
+        if (revision > 1) put("revision", revision)
         error?.let { put("error", it) }
         put("data", data)
     }
@@ -35,6 +37,7 @@ data class ProbeRecord(
                 durationMs = json.number("durationMs")?.toLong() ?: 0,
                 data = json.obj("data") ?: JsonObject(emptyMap()),
                 error = json.text("error"),
+                revision = json.number("revision")?.toInt() ?: 1,
             )
         }
     }

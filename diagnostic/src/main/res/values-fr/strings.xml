@@ -11,16 +11,23 @@
     <string name="ready_start">Lancer le diagnostic</string>
     <string name="ready_resume">Reprendre le diagnostic</string>
     <string name="ready_restart">Recommencer à zéro</string>
+    <string name="missing_body">Tes autres réponses sont gardées.</string>
     <string name="ready_offline">Rien ne quitte le téléphone : l’app n’a pas accès à Internet.</string>
     <string name="paused_title">Diagnostic en pause</string>
     <string name="permission_title">L’app a besoin de la caméra</string>
     <string name="permission_body">Sans elle, aucun test n’est possible. Autorise la caméra et le micro dans les réglages.</string>
     <string name="permission_button">Ouvrir les réglages</string>
+    <string name="stand_title">Pose le téléphone</string>
+    <string name="stand_start">Lancer les tests</string>
+    <string name="blocked_title">La caméra ne répond plus</string>
+    <string name="blocked_body">Un test l’a bloquée. Redémarre le téléphone, puis rouvre l’app : elle reprendra au test suivant.</string>
+    <string name="blocked_retry">Réessayer</string>
     <string name="running_minutes">encore %1$d min</string>
     <string name="running_last_minute">moins d’une minute</string>
     <string name="running_hint">Ne touche pas au téléphone, l’écran reste allumé.</string>
     <string name="running_stop">Arrêter</string>
     <string name="finished_title">Le diagnostic est complet</string>
+    <string name="finished_blocked">Le dernier test a bloqué la caméra. Redémarre le téléphone avant de t’en servir.</string>
     <string name="share_photos">Joindre les petites photos de la pièce</string>
     <string name="share_report">Partager le rapport</string>
     <string name="share_summary">Copier le résumé</string>
@@ -30,14 +37,15 @@
     <string name="hand_skip">Passer cette étape</string>
     <string name="hand_continue">Continuer</string>
     <string name="shutter_key_picture">Téléphone tenu en paysage, la touche photo est sur la tranche du haut, à droite</string>
-    <string name="shutter_key_body">Appuie doucement jusqu’au premier cran, puis à fond, puis relâche.</string>
+    <string name="shutter_key_body">Appuie doucement jusqu’au premier cran, puis bien à fond, comme pour prendre une photo.</string>
     <string name="shutter_key_half">Premier cran</string>
     <string name="shutter_key_full">À fond</string>
     <string name="shutter_key_received">Reçu</string>
     <string name="shutter_key_waiting">En attente</string>
-    <string name="launch_step_lock">1. Verrouille le téléphone.</string>
+    <string name="shutter_key_harder">Seul le premier cran est arrivé. Appuie plus fort. Si rien ne change, touche Continuer.</string>
+    <string name="launch_step_home">1. Va sur l’écran d’accueil, sans verrouiller le téléphone.</string>
     <string name="launch_step_hold">2. Garde la touche photo enfoncée deux secondes.</string>
-    <string name="launch_step_back">3. Reviens ici et dis ce qui s’est ouvert.</string>
+    <string name="launch_step_back">3. Si le téléphone demande quelle app ouvrir, choisis Diagnostic caméra. Reviens ensuite ici et dis ce qui s’est ouvert.</string>
     <string name="launch_answer_usual">L’app photo habituelle</string>
     <string name="launch_answer_nothing">Rien</string>
     <string name="launch_answer_other">Une autre app, ou un choix d’apps</string>
@@ -95,6 +103,7 @@
     <string name="probe_formats">Formats de photo</string>
     <string name="probe_video">Vidéo</string>
     <string name="probe_vendor_video">Traitement vidéo du téléphone</string>
+    <string name="probe_night">Mode nuit du téléphone</string>
     <string name="probe_long_exposure">Pose au-delà de la limite</string>
     <string name="lens_logical">Caméra combinée</string>
     <string name="lens_main">Objectif principal</string>
@@ -114,6 +123,8 @@
     <string name="word_ignored">Ignoré</string>
     <string name="word_empty">Vide</string>
     <string name="word_crashes_after">Plante après</string>
+    <string name="word_blocks_camera">Bloque la caméra</string>
+    <string name="word_night_only">Nuit seulement</string>
     <string name="word_reserved">Réservé</string>
     <string name="word_free">Libre</string>
     <string name="word_forced">Imposé</string>
@@ -126,9 +137,19 @@
     <string name="word_not_tested">Non testé</string>
     <string name="word_failed">Échec</string>
     <plurals name="ready_body">
-        <item quantity="one">Le test dure environ %1$d minute. Une fois lancé, ne touche plus au téléphone.</item>
-        <item quantity="many">Le test dure environ %1$d minutes. Une fois lancé, ne touche plus au téléphone.</item>
-        <item quantity="other">Le test dure environ %1$d minutes. Une fois lancé, ne touche plus au téléphone.</item>
+        <item quantity="one">Quelques gestes pour commencer, puis environ %1$d minute sans toucher au téléphone.</item>
+        <item quantity="many">Quelques gestes pour commencer, puis environ %1$d minutes sans toucher au téléphone.</item>
+        <item quantity="other">Quelques gestes pour commencer, puis environ %1$d minutes sans toucher au téléphone.</item>
+    </plurals>
+    <plurals name="missing_title">
+        <item quantity="one">Il reste %1$d question</item>
+        <item quantity="many">Il reste %1$d questions</item>
+        <item quantity="other">Il reste %1$d questions</item>
+    </plurals>
+    <plurals name="stand_body">
+        <item quantity="one">Les tests durent environ %1$d minute. N’y touche plus avant la fin.</item>
+        <item quantity="many">Les tests durent environ %1$d minutes. N’y touche plus avant la fin.</item>
+        <item quantity="other">Les tests durent environ %1$d minutes. N’y touche plus avant la fin.</item>
     </plurals>
     <plurals name="paused_body">
         <item quantity="one">Réponses gardées : %1$d. Il reste environ %2$d minute.</item>

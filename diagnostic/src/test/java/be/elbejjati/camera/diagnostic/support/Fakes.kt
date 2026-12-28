@@ -25,8 +25,14 @@ val TEST_PHONE = PhoneIdentity(name = "Sony XQ-GE74 · Android 16", stamp = "Dia
 /** Un téléphone imaginaire : trois objectifs, des réponses connues d'avance. */
 class FakePlan(
     private val withFront: Boolean = true,
+    private val rawRevision: Int = 1,
     private val hold: (suspend (String) -> Unit)? = null,
 ) : ProbePlan {
+    /** Vrai tant que la caméra s'ouvre encore après un test raté. */
+    var answers = true
+
+    override suspend fun cameraAnswers() = answers
+
     /** Tests réellement lancés, dans l'ordre. */
     val launched = mutableListOf<String>()
 
@@ -40,7 +46,7 @@ class FakePlan(
         probe("device", ProbeTitle.PHONE, """{"shutterSoundForced":false,"googleLens":true,"endurance":{"found":true,"open":false}}"""),
         probe("open.2", ProbeTitle.OPENING, """{"opened":true}""", lens = "2"),
         probe("open.3", ProbeTitle.OPENING, """{"opened":true}""", lens = "3"),
-        probe("raw.2", ProbeTitle.RAW_STREAM, """{"fps":30.0,"frames":75,"lost":0,"ring":{"held":10,"fps":30}}""", lens = "2"),
+        probe("raw.2", ProbeTitle.RAW_STREAM, """{"fps":30.0,"frames":75,"lost":0,"ring":{"held":10,"fps":30}}""", lens = "2", revision = rawRevision),
         Probe("torch.2", ProbeTitle.TORCH, "2", expectedSeconds = 30) { progress: ProbeProgress ->
             launched += "torch.2"
             progress.step(1, 2)
@@ -52,8 +58,8 @@ class FakePlan(
     override fun face(lenses: List<Lens>) =
         if (withFront) probe("hand.face", ProbeTitle.FACE, """{"face":true,"eyes":false}""", lens = "1") else null
 
-    private fun probe(id: String, title: ProbeTitle, answer: String, lens: String? = null) =
-        Probe(id, title, lens, expectedSeconds = 30) {
+    private fun probe(id: String, title: ProbeTitle, answer: String, lens: String? = null, revision: Int = 1) =
+        Probe(id, title, lens, expectedSeconds = 30, revision = revision) {
             launched += id
             hold?.invoke(id)
             json(answer)

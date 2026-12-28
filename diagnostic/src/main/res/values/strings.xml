@@ -11,16 +11,23 @@
     <string name="ready_start">Start the diagnostic</string>
     <string name="ready_resume">Resume the diagnostic</string>
     <string name="ready_restart">Start over</string>
+    <string name="missing_body">Your other answers are kept.</string>
     <string name="ready_offline">Nothing leaves the phone: this app has no internet access.</string>
     <string name="paused_title">Diagnostic paused</string>
     <string name="permission_title">The app needs the camera</string>
     <string name="permission_body">Without it, no test can run. Allow the camera and the microphone in the settings.</string>
     <string name="permission_button">Open settings</string>
+    <string name="stand_title">Set the phone down</string>
+    <string name="stand_start">Start the tests</string>
+    <string name="blocked_title">The camera has stopped responding</string>
+    <string name="blocked_body">A test has blocked it. Restart the phone, then reopen the app: it will carry on with the next test.</string>
+    <string name="blocked_retry">Try again</string>
     <string name="running_minutes">about %1$d min left</string>
     <string name="running_last_minute">less than a minute left</string>
     <string name="running_hint">Don’t touch the phone, the screen stays on.</string>
     <string name="running_stop">Stop</string>
     <string name="finished_title">The diagnostic is complete</string>
+    <string name="finished_blocked">The last test blocked the camera. Restart the phone before using it.</string>
     <string name="share_photos">Include the small photos of the room</string>
     <string name="share_report">Share the report</string>
     <string name="share_summary">Copy the summary</string>
@@ -30,14 +37,15 @@
     <string name="hand_skip">Skip this step</string>
     <string name="hand_continue">Continue</string>
     <string name="shutter_key_picture">Phone held sideways, the shutter key is on the top edge, on the right</string>
-    <string name="shutter_key_body">Press gently to the first stop, then all the way down, then release.</string>
+    <string name="shutter_key_body">Press gently to the first stop, then all the way down, as if taking a photo.</string>
     <string name="shutter_key_half">First stop</string>
     <string name="shutter_key_full">All the way</string>
     <string name="shutter_key_received">Received</string>
     <string name="shutter_key_waiting">Waiting</string>
-    <string name="launch_step_lock">1. Lock the phone.</string>
-    <string name="launch_step_hold">2. Hold the shutter key for two seconds.</string>
-    <string name="launch_step_back">3. Come back here and say what opened.</string>
+    <string name="shutter_key_harder">Only the first stop has arrived. Press harder. If nothing changes, tap Continue.</string>
+    <string name="launch_step_home">1. Go to the home screen, without locking the phone.</string>
+    <string name="launch_step_hold">2. Hold the shutter key down for two seconds.</string>
+    <string name="launch_step_back">3. If the phone asks which app to open, pick Camera diagnostic. Then come back here and say what opened.</string>
     <string name="launch_answer_usual">The usual camera app</string>
     <string name="launch_answer_nothing">Nothing</string>
     <string name="launch_answer_other">Another app, or a choice of apps</string>
@@ -95,6 +103,7 @@
     <string name="probe_formats">Photo formats</string>
     <string name="probe_video">Video</string>
     <string name="probe_vendor_video">Phone’s own video processing</string>
+    <string name="probe_night">Night mode of the phone</string>
     <string name="probe_long_exposure">Exposure beyond the limit</string>
     <string name="lens_logical">Combined camera</string>
     <string name="lens_main">Main lens</string>
@@ -114,6 +123,8 @@
     <string name="word_ignored">Ignored</string>
     <string name="word_empty">Empty</string>
     <string name="word_crashes_after">Crashes after</string>
+    <string name="word_blocks_camera">Blocks the camera</string>
+    <string name="word_night_only">Night only</string>
     <string name="word_reserved">Reserved</string>
     <string name="word_free">Free</string>
     <string name="word_forced">Forced</string>
@@ -126,8 +137,16 @@
     <string name="word_not_tested">Not tested</string>
     <string name="word_failed">Failed</string>
     <plurals name="ready_body">
-        <item quantity="one">The test takes about %1$d minute. Once started, leave the phone alone.</item>
-        <item quantity="other">The test takes about %1$d minutes. Once started, leave the phone alone.</item>
+        <item quantity="one">A few gestures to start with, then about %1$d minute without touching the phone.</item>
+        <item quantity="other">A few gestures to start with, then about %1$d minutes without touching the phone.</item>
+    </plurals>
+    <plurals name="missing_title">
+        <item quantity="one">%1$d question left</item>
+        <item quantity="other">%1$d questions left</item>
+    </plurals>
+    <plurals name="stand_body">
+        <item quantity="one">The tests take about %1$d minute. Do not touch the phone until they are done.</item>
+        <item quantity="other">The tests take about %1$d minutes. Do not touch the phone until they are done.</item>
     </plurals>
     <plurals name="paused_body">
         <item quantity="one">Answers kept: %1$d. About %2$d minute left.</item>

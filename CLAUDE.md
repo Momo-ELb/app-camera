@@ -38,7 +38,10 @@ ui/         écran unique, ViewModel
   mesures donnent toujours la même réponse, on peut donc la recalculer à partir d'un rapport reçu.
 - Le carnet (`Journal`) est écrit avant et après chaque test. Un test commencé et jamais fini a fait tomber l'app ou le
   téléphone : il est noté CRASHED et sauté à la reprise.
-- Ordre : les tests qui peuvent faire tomber le service caméra (48 MP, poses au-delà de la limite) passent en dernier.
+- Ordre : les gestes de l'utilisateur, puis les tests automatiques. Ceux qui peuvent bloquer la caméra (48 MP, poses au-delà
+  de la limite, ralenti) passent en dernier (`risky`) ; si elle ne s'ouvre plus, le diagnostic s'arrête.
+- Une façon de mesurer qui change augmente la `revision` du test : l'app mise à jour ne redemande que ces réponses-là.
+- Ce que le téléphone a déjà appris (clés de session, réglages qui restent en place, etc.) : `docs/M0-DIAGNOSTIC.md`.
 - `Bench` change un seul réglage à la fois et revient à la normale après chaque essai. Un effet n'est retenu que s'il
   dépasse les variations naturelles de la scène et se répète au second essai.
 - Une réponse du téléphone ne suffit pas : les expositions sont vérifiées sur les pixels, les poses longues au chronomètre.

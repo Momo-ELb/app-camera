@@ -50,6 +50,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /** La vraie app, du premier écran au partage, avec un téléphone imaginaire à la place des caméras. */
@@ -67,8 +68,10 @@ class DiagnosticAppTest {
     private val fakeAccessories = FakeAccessories()
     private val fakeExporter = FakeExporter()
 
+    private val fakePlan = FakePlan(hold = { if (it == "torch.2") gate.await() })
+
     @BindValue
-    val plan: ProbePlan = FakePlan(hold = { if (it == "torch.2") gate.await() })
+    val plan: ProbePlan = fakePlan
 
     @BindValue
     val phone: PhoneIdentity = TEST_PHONE
@@ -101,7 +104,7 @@ class DiagnosticAppTest {
 
     @Test
     fun `pendant le test, l'écran reste allumé et montre les réponses déjà obtenues`() {
-        start()
+        launchTests()
         compose.onNodeWithText(text(R.string.question_torch)).assertIsDisplayed()
         compose.onNodeWithText("${text(R.string.lens_main)}, ${text(R.string.answer_ratio, 1, 2)}").assertIsDisplayed()
         compose.onNodeWithText(text(R.string.running_last_minute)).assertIsDisplayed()
@@ -110,7 +113,7 @@ class DiagnosticAppTest {
 
     @Test
     fun `quitter l'app met en pause, et on peut reprendre ou recommencer`() {
-        start()
+        launchTests()
         compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         compose.onNodeWithText(text(R.string.paused_title)).assertIsDisplayed()
@@ -121,31 +124,36 @@ class DiagnosticAppTest {
 
     @Test
     fun `le bouton arrêter met aussi en pause`() {
-        start()
+        launchTests()
         compose.onNodeWithTag(TestTags.STOP).performClick()
         compose.onNodeWithText(text(R.string.paused_title)).assertIsDisplayed()
     }
 
     @Test
     fun `la touche photo est transmise à l'étape qui l'attend`() {
-        finishAutomatic()
+        start()
+        compose.onNodeWithText(text(R.string.hand_step, 1, 4)).assertIsDisplayed()
         key(KeyEvent.KEYCODE_FOCUS, KeyEvent.ACTION_DOWN)
         compose.onAllNodesWithText(text(R.string.shutter_key_received)).fetchSemanticsNodes().let { assertEquals(1, it.size) }
+        compose.onNodeWithText(text(R.string.shutter_key_harder)).assertExists()
         key(KeyEvent.KEYCODE_CAMERA, KeyEvent.ACTION_DOWN)
         key(KeyEvent.KEYCODE_CAMERA, KeyEvent.ACTION_UP)
         shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS)
-        compose.onNodeWithText(text(R.string.launch_step_lock)).assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.launch_step_home)).assertIsDisplayed()
     }
 
     @Test
     fun `du lancement au partage, sans rien sauter d'important`() {
-        finishAutomatic()
+        gate.complete(Unit)
+        start()
         compose.onNodeWithTag(TestTags.SKIP).performClick()
         compose.onNodeWithText(text(R.string.launch_answer_usual)).performClick()
         compose.onNodeWithText(text(R.string.face_start)).performClick()
         compose.onNodeWithText(text(R.string.accessories_done)).performClick()
         compose.onNodeWithText(text(R.string.accessories_not_found)).assertIsDisplayed()
         compose.onNodeWithText(text(R.string.accessories_none)).performClick()
+        compose.onNodeWithText(text(R.string.stand_title)).assertIsDisplayed()
+        compose.onNodeWithTag(TestTags.LAUNCH).performClick()
 
         compose.onNodeWithText(text(R.string.finished_title)).assertIsDisplayed()
         Question.entries.forEach { question ->
@@ -169,14 +177,20 @@ class DiagnosticAppTest {
 
     @Test
     fun `un partage impossible est expliqué`() {
-        finishAutomatic()
-        compose.onNodeWithTag(TestTags.SKIP).performClick()
-        compose.onNodeWithTag(TestTags.SKIP).performClick()
-        compose.onNodeWithTag(TestTags.SKIP).performClick()
-        compose.onNodeWithText(text(R.string.accessories_none)).performClick()
+        gate.complete(Unit)
+        launchTests()
         fakeExporter.broken = true
         compose.onNodeWithTag(TestTags.SHARE).performClick()
         compose.onNodeWithText(text(R.string.share_failed)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `une caméra bloquée est expliquée, et le rapport reste partageable`() {
+        fakePlan.answers = false
+        gate.completeExceptionally(IOException("figée"))
+        launchTests()
+        compose.onNodeWithText(text(R.string.finished_blocked)).assertIsDisplayed()
+        compose.onNodeWithTag(TestTags.SHARE).assertIsDisplayed()
     }
 
     private fun start() {
@@ -184,10 +198,13 @@ class DiagnosticAppTest {
         compose.waitForIdle()
     }
 
-    private fun finishAutomatic() {
-        gate.complete(Unit)
+    /** Passe les gestes, pose le téléphone et lance les tests automatiques. */
+    private fun launchTests() {
         start()
-        compose.onNodeWithText(text(R.string.shutter_key_body)).assertExists()
+        repeat(3) { compose.onNodeWithTag(TestTags.SKIP).performClick() }
+        compose.onNodeWithText(text(R.string.accessories_none)).performClick()
+        compose.onNodeWithTag(TestTags.LAUNCH).performClick()
+        compose.waitForIdle()
     }
 
     private fun key(code: Int, action: Int) {

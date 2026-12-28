@@ -55,29 +55,33 @@ class FullDiagnosticTest {
     fun leDiagnosticVaJusquAuPartageDuRapport() {
         compose.waitUntilAtLeastOneExists(hasTestTag(TestTags.START), SHORT_MS)
         compose.onNodeWithTag(TestTags.START).performClick()
-        compose.waitUntilAtLeastOneExists(hasText(app.getString(R.string.shutter_key_body)), AUTOMATIC_MS)
+        handSteps()
+        compose.waitUntilAtLeastOneExists(hasTestTag(TestTags.LAUNCH), SHORT_MS)
+        compose.onNodeWithTag(TestTags.LAUNCH).performClick()
+        compose.waitUntilAtLeastOneExists(hasText(app.getString(R.string.finished_title)), AUTOMATIC_MS)
 
         val records = journal()
-        listOf("device", "cameras", "open.", "raw.", "manual.", "burst.", "render.", "video4k30.", "vendor.", "microphones", "fullres.", "beyond.").forEach { test ->
-            assertTrue("Test absent : $test", records.any { it.id.startsWith(test) })
-        }
+        AUTOMATIC.forEach { test -> assertTrue("Test absent : $test", records.any { it.id.startsWith(test) }) }
         assertEquals("Tests plantés", emptyList<String>(), records.filter { it.outcome == Outcome.CRASHED }.map { it.id })
         val opened = records.filter { it.id.startsWith("open.") }
         assertTrue("Aucune caméra ouverte : $opened", opened.any { it.data.flag("opened") == true })
-
-        pressShutterKey()
-        compose.waitUntilAtLeastOneExists(hasText(app.getString(R.string.launch_step_lock)), SHORT_MS)
-        openAsCameraApp()
-        compose.waitUntilAtLeastOneExists(hasText(app.getString(R.string.face_start)), SHORT_MS)
-        compose.onNodeWithText(app.getString(R.string.face_start)).performClick()
-        compose.waitUntilAtLeastOneExists(hasText(app.getString(R.string.accessories_none)), FACE_MS)
-        compose.onNodeWithText(app.getString(R.string.accessories_none)).performClick()
 
         compose.waitUntilAtLeastOneExists(hasTestTag(TestTags.SHARE), SHORT_MS)
         compose.onNodeWithTag(TestTags.SHARE).performClick()
         checkReport(waitForReport())
         // La fenêtre de partage du système est ouverte : on la referme pour laisser l'émulateur propre.
         UiDevice.getInstance(instrumentation).pressBack()
+    }
+
+    private fun handSteps() {
+        compose.waitUntilAtLeastOneExists(hasText(app.getString(R.string.shutter_key_body)), SHORT_MS)
+        pressShutterKey()
+        compose.waitUntilAtLeastOneExists(hasText(app.getString(R.string.launch_step_home)), SHORT_MS)
+        openAsCameraApp()
+        compose.waitUntilAtLeastOneExists(hasText(app.getString(R.string.face_start)), SHORT_MS)
+        compose.onNodeWithText(app.getString(R.string.face_start)).performClick()
+        compose.waitUntilAtLeastOneExists(hasText(app.getString(R.string.accessories_none)), FACE_MS)
+        compose.onNodeWithText(app.getString(R.string.accessories_none)).performClick()
     }
 
     private fun pressShutterKey() {
@@ -120,5 +124,9 @@ class FullDiagnosticTest {
         const val SHORT_MS = 20_000L
         const val FACE_MS = 60_000L
         const val AUTOMATIC_MS = 25 * 60_000L
+        val AUTOMATIC = listOf(
+            "device", "cameras", "open.", "raw.", "manual.", "burst.", "render.", "video4k30.", "vendor.", "night.", "microphones",
+            "fullres.", "beyond.", "highspeed.",
+        )
     }
 }

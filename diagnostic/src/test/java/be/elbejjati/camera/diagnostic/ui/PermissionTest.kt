@@ -42,6 +42,24 @@ class PermissionTest {
     }
 
     @Test
+    fun `après une mise à jour, l'écran dit combien de questions restent`() {
+        show(Stage.Ready(resumable = true, minutes = 7, missing = 12))
+        compose.onNodeWithText(app.resources.getQuantityString(R.plurals.missing_title, 12, 12)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.missing_body)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.ready_start)).performClick()
+        assertEquals(listOf("start"), calls)
+    }
+
+    @Test
+    fun `caméra bloquée, l'écran dit de redémarrer et laisse partager`() {
+        show(Stage.Blocked)
+        compose.onNodeWithText(app.getString(R.string.blocked_body)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.blocked_retry)).performClick()
+        compose.onNodeWithText(app.getString(R.string.share_report)).performClick()
+        assertEquals(listOf("launchTests", "share"), calls)
+    }
+
+    @Test
     fun `le chargement n'affiche ni titre ni bouton`() {
         show(Stage.Loading)
         compose.onNodeWithText(app.getString(R.string.ready_start)).assertDoesNotExist()
@@ -50,6 +68,7 @@ class PermissionTest {
     private fun show(stage: Stage) {
         val actions = object : DiagnosticActions {
             override fun start() = note("start")
+            override fun launchTests() = note("launchTests")
             override fun stop() = note("stop")
             override fun restart() = note("restart")
             override fun openSettings() = note("openSettings")

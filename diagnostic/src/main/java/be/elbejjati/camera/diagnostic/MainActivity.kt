@@ -93,6 +93,8 @@ class MainActivity : ComponentActivity(), DiagnosticActions {
 
     override fun start() = permissions.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
 
+    override fun launchTests() = model.launchTests()
+
     override fun stop() = model.pause()
 
     override fun restart() = model.restart()

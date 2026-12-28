@@ -2,6 +2,7 @@ package be.elbejjati.camera.diagnostic.camera
 
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraConstrainedHighSpeedCaptureSession
+import android.hardware.camera2.CameraExtensionSession
 import android.hardware.camera2.CaptureFailure
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
@@ -58,6 +59,24 @@ class LabSession(val session: CameraCaptureSession, private val executor: Execut
 
     companion object {
         const val SHOT_MS = 6_000L
+    }
+}
+
+/** Session d'un traitement du fabricant : le téléphone enchaîne lui-même les poses et rend une seule photo. */
+class ExtensionSession(private val session: CameraExtensionSession, private val executor: Executor) {
+    private val silent = object : CameraExtensionSession.ExtensionCaptureCallback() {}
+
+    fun repeat(request: CaptureRequest) {
+        session.setRepeatingRequest(request, executor, silent)
+    }
+
+    fun capture(request: CaptureRequest) {
+        session.capture(request, executor, silent)
+    }
+
+    fun stop() {
+        session.stopRepeating()
+        session.close()
     }
 }
 

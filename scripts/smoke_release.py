@@ -1,7 +1,7 @@
 """Essaie l'APK livré, optimisé par R8, sur l'émulateur : le test end-to-end ne couvre que la version de débogage.
 
-Installe l'app, lance le diagnostic comme un utilisateur (en touchant le bouton), attend la première étape à la main et
-vérifie qu'aucune erreur n'a fermé l'app.
+Installe l'app et la lance comme un utilisateur : passe les gestes, pose le téléphone, attend la fin du diagnostic et vérifie
+qu'aucune erreur n'a fermé l'app.
 
 Usage : python3 scripts/smoke_release.py out/Diagnostic-camera-x.y.z.apk
 """
@@ -11,9 +11,7 @@ import sys
 import time
 
 PACKAGE = "be.elbejjati.camera.diagnostic"
-START = "Start the diagnostic"
-FIRST_HAND_STEP = "Press gently to the first stop"
-LIMIT_SECONDS = 20 * 60
+LIMIT_SECONDS = 25 * 60
 
 
 def adb(*arguments):
@@ -27,7 +25,7 @@ def screen():
     return adb("shell", "cat", "/sdcard/screen.xml")
 
 
-def wait_for(text, seconds):
+def wait_for(text, seconds=60):
     end = time.time() + seconds
     while time.time() < end:
         found = re.search(rf'text="{re.escape(text)}[^"]*"[^>]*bounds="\[(\d+),(\d+)]\[(\d+),(\d+)]"', screen())
@@ -36,8 +34,13 @@ def wait_for(text, seconds):
         crash = adb("logcat", "-d", "-s", "AndroidRuntime:E")
         if PACKAGE in crash:
             sys.exit(f"::error::L'app livrée s'est fermée :\n{crash[-3000:]}")
-        time.sleep(5)
+        time.sleep(3)
     sys.exit(f"::error::« {text} » n'est pas apparu en {seconds} s. Écran : {screen()[:1500]}")
+
+
+def tap(text):
+    left, top, right, bottom = wait_for(text)
+    adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
 
 
 def main():
@@ -47,11 +50,15 @@ def main():
         adb("shell", "pm", "grant", PACKAGE, f"android.permission.{permission}")
     adb("logcat", "-c")
     adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
-    left, top, right, bottom = wait_for(START, 60)
-    adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+    tap("Start the diagnostic")
+    for step in ("Press gently to the first stop", "1. Go to the home screen", "Hold the phone at arm"):
+        wait_for(step)
+        tap("Skip this step")
+    tap("I don")
+    tap("Start the tests")
     begun = time.time()
-    wait_for(FIRST_HAND_STEP, LIMIT_SECONDS)
-    print(f"APK livré : diagnostic automatique terminé en {time.time() - begun:.0f} s, sans erreur.")
+    wait_for("The diagnostic is complete", LIMIT_SECONDS)
+    print(f"APK livré : diagnostic terminé en {time.time() - begun:.0f} s, sans erreur.")
 
 
 if __name__ == "__main__":

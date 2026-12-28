@@ -11,16 +11,23 @@
     <string name="ready_start">Diagnose starten</string>
     <string name="ready_resume">Diagnose hervatten</string>
     <string name="ready_restart">Opnieuw beginnen</string>
+    <string name="missing_body">Je andere antwoorden zijn bewaard.</string>
     <string name="ready_offline">Niets verlaat de telefoon: deze app heeft geen toegang tot internet.</string>
     <string name="paused_title">Diagnose gepauzeerd</string>
     <string name="permission_title">De app heeft de camera nodig</string>
     <string name="permission_body">Zonder camera kan geen enkele test draaien. Sta de camera en de microfoon toe in de instellingen.</string>
     <string name="permission_button">Instellingen openen</string>
+    <string name="stand_title">Zet de telefoon neer</string>
+    <string name="stand_start">Tests starten</string>
+    <string name="blocked_title">De camera reageert niet meer</string>
+    <string name="blocked_body">Een test heeft hem geblokkeerd. Start de telefoon opnieuw op en open de app weer: hij gaat verder met de volgende test.</string>
+    <string name="blocked_retry">Opnieuw proberen</string>
     <string name="running_minutes">nog %1$d min</string>
     <string name="running_last_minute">nog minder dan een minuut</string>
     <string name="running_hint">Raak de telefoon niet aan, het scherm blijft aan.</string>
     <string name="running_stop">Stoppen</string>
     <string name="finished_title">De diagnose is klaar</string>
+    <string name="finished_blocked">De laatste test heeft de camera geblokkeerd. Start de telefoon opnieuw op voor je hem gebruikt.</string>
     <string name="share_photos">De kleine foto’s van de kamer meesturen</string>
     <string name="share_report">Rapport delen</string>
     <string name="share_summary">Samenvatting kopiëren</string>
@@ -30,14 +37,15 @@
     <string name="hand_skip">Deze stap overslaan</string>
     <string name="hand_continue">Doorgaan</string>
     <string name="shutter_key_picture">Telefoon liggend, de cameraknop zit rechts op de bovenrand</string>
-    <string name="shutter_key_body">Druk zacht tot de eerste stop, dan helemaal door, en laat los.</string>
+    <string name="shutter_key_body">Druk zacht tot de eerste stop, dan helemaal door, alsof je een foto maakt.</string>
     <string name="shutter_key_half">Eerste stop</string>
     <string name="shutter_key_full">Helemaal</string>
     <string name="shutter_key_received">Ontvangen</string>
     <string name="shutter_key_waiting">Wachten</string>
-    <string name="launch_step_lock">1. Vergrendel de telefoon.</string>
+    <string name="shutter_key_harder">Alleen de eerste stop is ontvangen. Druk harder. Verandert er niets, tik dan op Doorgaan.</string>
+    <string name="launch_step_home">1. Ga naar het startscherm, zonder de telefoon te vergrendelen.</string>
     <string name="launch_step_hold">2. Houd de cameraknop twee seconden ingedrukt.</string>
-    <string name="launch_step_back">3. Kom hier terug en zeg wat er openging.</string>
+    <string name="launch_step_back">3. Vraagt de telefoon welke app hij moet openen, kies dan Cameradiagnose. Kom daarna hier terug en zeg wat er openging.</string>
     <string name="launch_answer_usual">De gewone camera-app</string>
     <string name="launch_answer_nothing">Niets</string>
     <string name="launch_answer_other">Een andere app, of een keuze</string>
@@ -95,6 +103,7 @@
     <string name="probe_formats">Fotoformaten</string>
     <string name="probe_video">Video</string>
     <string name="probe_vendor_video">Eigen videoverwerking</string>
+    <string name="probe_night">Nachtmodus van de telefoon</string>
     <string name="probe_long_exposure">Sluitertijd voorbij de limiet</string>
     <string name="lens_logical">Gecombineerde camera</string>
     <string name="lens_main">Hoofdlens</string>
@@ -114,6 +123,8 @@
     <string name="word_ignored">Genegeerd</string>
     <string name="word_empty">Leeg</string>
     <string name="word_crashes_after">Crasht daarna</string>
+    <string name="word_blocks_camera">Blokkeert de camera</string>
+    <string name="word_night_only">Alleen nacht</string>
     <string name="word_reserved">Voorbehouden</string>
     <string name="word_free">Vrij</string>
     <string name="word_forced">Verplicht</string>
@@ -126,8 +137,16 @@
     <string name="word_not_tested">Niet getest</string>
     <string name="word_failed">Mislukt</string>
     <plurals name="ready_body">
-        <item quantity="one">De test duurt ongeveer %1$d minuut. Raak de telefoon daarna niet meer aan.</item>
-        <item quantity="other">De test duurt ongeveer %1$d minuten. Raak de telefoon daarna niet meer aan.</item>
+        <item quantity="one">Eerst een paar handelingen, daarna ongeveer %1$d minuut zonder de telefoon aan te raken.</item>
+        <item quantity="other">Eerst een paar handelingen, daarna ongeveer %1$d minuten zonder de telefoon aan te raken.</item>
+    </plurals>
+    <plurals name="missing_title">
+        <item quantity="one">Nog %1$d vraag</item>
+        <item quantity="other">Nog %1$d vragen</item>
+    </plurals>
+    <plurals name="stand_body">
+        <item quantity="one">De tests duren ongeveer %1$d minuut. Raak de telefoon niet aan tot ze klaar zijn.</item>
+        <item quantity="other">De tests duren ongeveer %1$d minuten. Raak de telefoon niet aan tot ze klaar zijn.</item>
     </plurals>
     <plurals name="paused_body">
         <item quantity="one">Bewaarde antwoorden: %1$d. Nog ongeveer %2$d minuut.</item>

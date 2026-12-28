@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -56,6 +57,42 @@ class ProbeRunnerTest {
     }
 
     @Test
+    fun `ce qu'un test a déjà mesuré reste dans le rapport même s'il échoue ensuite`() = runBlocking {
+        val half = probe("a") { progress ->
+            progress.keep("first", JsonPrimitive(1))
+            throw IllegalStateException("panne")
+        }
+        val record = runner().run(listOf(half)).toList().firstNotNullOf { it.record }
+        assertEquals(Outcome.FAILED, record.outcome)
+        assertEquals("""{"first":1}""", record.data.toString())
+    }
+
+    @Test
+    fun `une caméra bloquée arrête le diagnostic au lieu de donner de fausses réponses`() = runBlocking {
+        val broken = probe("a") { throw IllegalStateException("figée") }
+        val steps = runner().run(listOf(broken, probe("b"))) { false }.toList()
+        assertTrue(steps.last().blocked)
+        assertEquals(setOf("a"), journal.read()?.records?.keys)
+    }
+
+    @Test
+    fun `après un test risqué, on vérifie la caméra même s'il a réussi`() = runBlocking {
+        var asked = 0
+        val risky = Probe("a", ProbeTitle.HIGH_SPEED, expectedSeconds = 5, risky = true) { empty() }
+        val steps = runner().run(listOf(probe("z"), risky, probe("b"))) { asked++; true }.toList()
+        assertEquals(1, asked)
+        assertEquals(listOf("z", "a", "b"), steps.mapNotNull { it.record }.map { it.id })
+    }
+
+    @Test
+    fun `un nouveau carnet peut reprendre les réponses encore valables de l'ancien`() {
+        journal.begin("nouvelle version", kept = listOf(ProbeRecord("a", Outcome.DONE, 3, revision = 2)))
+        val state = journal.read()
+        assertEquals("nouvelle version", state?.stamp)
+        assertEquals(2, state?.records?.get("a")?.revision)
+    }
+
+    @Test
     fun `un test qui a fait tomber l'app est noté, puis sauté`() = runBlocking {
         journal.finished(ProbeRecord("a", Outcome.DONE, 1))
         journal.started("b")
@@ -64,6 +101,13 @@ class ProbeRunnerTest {
         assertEquals(listOf("c"), records.map { it.id })
         assertEquals(0, again)
         assertEquals(Outcome.CRASHED, journal.read()?.records?.get("b")?.outcome)
+    }
+
+    @Test
+    fun `un geste noté après un plantage ne le fait pas oublier`() {
+        journal.started("b")
+        journal.finished(ProbeRecord("hand.shutterKey", Outcome.DONE, 0))
+        assertEquals("b", journal.read()?.crashed)
     }
 
     @Test

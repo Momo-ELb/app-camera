@@ -22,11 +22,9 @@ import be.elbejjati.camera.diagnostic.engine.ProbeProgress
 import be.elbejjati.camera.diagnostic.engine.ProbeRunner
 import be.elbejjati.camera.diagnostic.model.Cadence
 import be.elbejjati.camera.diagnostic.model.Lens
+import be.elbejjati.camera.diagnostic.model.flag
 import be.elbejjati.camera.diagnostic.model.rounded
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
@@ -102,17 +100,12 @@ class StillProbes(private val lab: CameraLab, private val files: MeasureFiles) {
     /** Un format qui échoue n'empêche pas d'essayer les autres. */
     private suspend fun attempt(offered: Boolean, block: suspend () -> JsonObject): JsonObject {
         if (!offered) return buildJsonObject { put("captured", false) }
-        return try {
-            block()
-        } catch (stop: CancellationException) {
-            throw stop
-        } catch (@Suppress("TooGenericExceptionCaught") failure: Exception) {
-            currentCoroutineContext().ensureActive()
+        return tryOut(onFailure = { failure ->
             buildJsonObject {
                 put("captured", false)
                 put("error", ProbeRunner.describe(failure))
             }
-        }
+        }, block)
     }
 
     private suspend fun ultraHdr(lens: Lens): JsonObject {
@@ -173,45 +166,59 @@ class StillProbes(private val lab: CameraLab, private val files: MeasureFiles) {
     }
 
     /**
-     * Pleine résolution du capteur. Sur le modèle précédent, la photo réussissait puis le service caméra tombait une
-     * seconde plus tard : on attend donc après la photo, puis on vérifie que la caméra répond.
+     * Pleine résolution du capteur, en JPEG puis en RAW. Sur le modèle précédent, la photo réussissait puis le service
+     * caméra tombait une seconde plus tard : on attend donc après la photo, puis on vérifie que la caméra répond.
      */
-    suspend fun fullResolution(lens: Lens): JsonObject {
-        val info = lab.characteristics(lens.id)
-        val map = info.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP_MAXIMUM_RESOLUTION)
-        val size = map?.getOutputSizes(ImageFormat.JPEG).orEmpty().maxByOrNull { it.width.toLong() * it.height }
-            ?: return buildJsonObject {
-                put("captured", false)
-                put("offered", false)
-            }
-        var captured = false
+    suspend fun fullResolution(lens: Lens, progress: ProbeProgress): JsonObject {
+        val map = lab.characteristics(lens.id).get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP_MAXIMUM_RESOLUTION)
+        fun largest(format: Int) = map?.getOutputSizes(format).orEmpty().maxByOrNull { it.width.toLong() * it.height }
+        val size = largest(ImageFormat.JPEG) ?: return buildJsonObject {
+            put("captured", false)
+            put("offered", false)
+        }
+        val jpeg = fullPhoto(lens, size, ImageFormat.JPEG)
+        progress.keep("jpeg", jpeg)
+        // Inutile d'insister si le JPEG a déjà fait tomber la caméra.
+        val rawSize = largest(ImageFormat.RAW_SENSOR)?.takeIf { jpeg.flag("survived") == true }
+        val raw = rawSize?.let { fullPhoto(lens, it, ImageFormat.RAW_SENSOR) }
         return buildJsonObject {
             put("offered", true)
-            put("size", "$size")
             put("megapixels", (size.width.toLong() * size.height / MEGAPIXEL).rounded(1))
-            try {
-                lab.withCamera(lens.id) { camera ->
-                    val jpeg = fullPhoto(camera, size)
-                    captured = jpeg != null
-                    photoDetails(lens, jpeg)
-                    delay(WATCH_MS)
-                }
-                put("survived", captured)
-            } catch (stop: CancellationException) {
-                throw stop
-            } catch (@Suppress("TooGenericExceptionCaught") failure: Exception) {
-                currentCoroutineContext().ensureActive()
-                put("survived", false)
-                put("crash", ProbeRunner.describe(failure))
-                put("recoveryMs", lab.awaitRecovery(lens.id))
-            }
-            put("captured", captured)
+            jpeg.forEach { (name, value) -> put(name, value) }
+            put("raw", raw ?: JsonObject(emptyMap()))
         }
     }
 
-    private suspend fun fullPhoto(camera: LabCamera, size: Size): ByteArray? {
+    private suspend fun fullPhoto(lens: Lens, size: Size, format: Int): JsonObject {
+        var bytes: Int? = null
+        fun result(survived: Boolean, more: JsonObjectBuilder.() -> Unit = {}) = buildJsonObject {
+            put("size", "$size")
+            put("captured", bytes != null)
+            put("bytes", bytes)
+            put("survived", survived)
+            more()
+        }
+        return tryOut(onFailure = { failure ->
+            val recovery = lab.awaitRecovery(lens.id)
+            result(survived = false) {
+                put("crash", ProbeRunner.describe(failure))
+                put("recoveryMs", recovery)
+            }
+        }) {
+            lab.withCamera(lens.id) { camera ->
+                bytes = capture(camera, size, format)?.also { keepCrop(lens, format, it) }?.size
+                delay(WATCH_MS)
+            }
+            result(survived = bytes != null)
+        }
+    }
+
+    private suspend fun capture(camera: LabCamera, size: Size, format: Int): ByteArray? {
         val preview = camera.previewTap()
-        val photo = camera.tap(ImageFormat.JPEG, size, maxImages = 1, measure = ImageMath::compressed)
+        val photo = camera.tap(format, size, maxImages = 1) { image ->
+            // Un RAW de 48 MP pèse 96 Mo : seule sa taille est retenue.
+            if (format == ImageFormat.JPEG) ImageMath.compressed(image) else ByteArray(1)
+        }
         val output = OutputConfiguration(photo.surface).apply {
             addSensorPixelModeUsed(CameraMetadata.SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION)
         }
@@ -226,9 +233,8 @@ class StillProbes(private val lab: CameraLab, private val files: MeasureFiles) {
         return photo.frames.take(1, FULL_PHOTO_MS).firstOrNull()?.value
     }
 
-    private fun JsonObjectBuilder.photoDetails(lens: Lens, jpeg: ByteArray?) {
-        put("bytes", jpeg?.size)
-        jpeg?.let { files.save("full-${lens.id}-crop${MeasureFiles.PHOTO}", JpegMath.crop(it)) }
+    private fun keepCrop(lens: Lens, format: Int, photo: ByteArray) {
+        if (format == ImageFormat.JPEG) files.save("full-${lens.id}-crop${MeasureFiles.PHOTO}", JpegMath.crop(photo))
     }
 
     private class CountingStream : OutputStream() {

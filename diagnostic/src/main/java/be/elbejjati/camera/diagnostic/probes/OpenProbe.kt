@@ -23,9 +23,6 @@ import be.elbejjati.camera.diagnostic.model.Cadence
 import be.elbejjati.camera.diagnostic.model.Lens
 import be.elbejjati.camera.diagnostic.model.LensRole
 import be.elbejjati.camera.diagnostic.model.rounded
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -40,17 +37,15 @@ class OpenProbe(private val lab: CameraLab, private val files: MeasureFiles) {
         put("role", lens.role.name)
         var opened = false
         val start = SystemClock.elapsedRealtime()
-        try {
+        tryOut(onFailure = { failure ->
+            put("error", ProbeRunner.describe(failure))
+            Unit
+        }) {
             lab.withCamera(lens.id) { camera ->
                 opened = true
                 put("openMs", SystemClock.elapsedRealtime() - start)
                 viewfinder(camera, lens, start)
             }
-        } catch (stop: CancellationException) {
-            throw stop
-        } catch (@Suppress("TooGenericExceptionCaught") failure: Exception) {
-            currentCoroutineContext().ensureActive()
-            put("error", ProbeRunner.describe(failure))
         }
         put("opened", opened)
     }

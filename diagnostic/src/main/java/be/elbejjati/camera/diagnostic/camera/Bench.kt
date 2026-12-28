@@ -25,7 +25,20 @@ class Trial(val label: String, val honoured: Boolean, val effect: List<String>, 
         put("sample", sample.toJson())
         put("usual", usual.toJson())
     }
+
+    companion object {
+        /** Refait l'essai s'il a changé quelque chose : un effet vu une seule fois peut venir de la scène. */
+        suspend fun confirmed(label: String, compare: suspend () -> Comparison): Trial {
+            val first = compare()
+            if (first.changes.isEmpty()) return Trial(label, first.honoured, emptyList(), first.sample, first.usual)
+            val second = compare()
+            return Trial(label, second.honoured, Effect.confirmed(first.changes, second.changes), second.sample, second.usual)
+        }
+    }
 }
+
+/** Un essai face à la situation ordinaire. */
+class Comparison(val sample: Sample, val usual: Sample, val honoured: Boolean, val changes: List<Change>)
 
 /**
  * Banc d'essai : un viseur fixe sur lequel on change un seul réglage à la fois. Chaque essai est suivi d'un retour à la
@@ -124,24 +137,22 @@ class Bench(
         settle: Int = SETTLE,
         honoured: (TotalCaptureResult) -> Boolean,
         configure: CaptureRequest.Builder.() -> Unit,
-    ): Trial {
-        val first = compare(settle, honoured, configure)
-        if (first.changes.isEmpty()) return Trial(label, first.honoured, emptyList(), first.sample, references.last())
-        val second = compare(settle, honoured, configure)
-        return Trial(label, second.honoured, Effect.confirmed(first.changes, second.changes), second.sample, references.last())
-    }
-
-    private class Comparison(val sample: Sample, val honoured: Boolean, val changes: List<Change>)
-
-    private suspend fun compare(
-        settle: Int,
-        honoured: (TotalCaptureResult) -> Boolean,
-        configure: CaptureRequest.Builder.() -> Unit,
-    ): Comparison {
+    ): Trial = Trial.confirmed(label) {
         val sample = sample(settle, configure)
         val accepted = last?.let(honoured) ?: false
         val before = references.toList()
-        return Comparison(sample, accepted, Effect.detect(before + reference(), sample))
+        val after = reference()
+        Comparison(sample, after, accepted, Effect.detect(before + after, sample))
+    }
+
+    /**
+     * Applique un réglage et le compare seulement à ce qui le précède. Pour les réglages que le téléphone garde après coup :
+     * la session ne sert ensuite plus à rien.
+     */
+    suspend fun oneWay(honoured: (TotalCaptureResult) -> Boolean, configure: CaptureRequest.Builder.() -> Unit): Comparison {
+        val sample = sample(SETTLE_EXPOSURE, configure)
+        val accepted = last?.let(honoured) ?: false
+        return Comparison(sample, references.last(), accepted, Effect.detect(references.toList(), sample))
     }
 
     companion object {

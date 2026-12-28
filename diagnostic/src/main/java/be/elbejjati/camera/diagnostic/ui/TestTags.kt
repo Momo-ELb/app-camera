@@ -4,6 +4,7 @@ package be.elbejjati.camera.diagnostic.ui
 object TestTags {
     const val GRID = "grid"
     const val START = "start"
+    const val LAUNCH = "launch"
     const val STOP = "stop"
     const val SKIP = "skip"
     const val SHARE = "share"

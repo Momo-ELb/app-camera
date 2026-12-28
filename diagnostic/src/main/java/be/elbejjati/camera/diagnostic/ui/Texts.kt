@@ -79,6 +79,8 @@ val Word.label: Int
         Word.IGNORED -> R.string.word_ignored
         Word.EMPTY -> R.string.word_empty
         Word.CRASHES_AFTER -> R.string.word_crashes_after
+        Word.BLOCKS_CAMERA -> R.string.word_blocks_camera
+        Word.NIGHT_ONLY -> R.string.word_night_only
         Word.RESERVED -> R.string.word_reserved
         Word.FREE -> R.string.word_free
         Word.FORCED -> R.string.word_forced
@@ -116,11 +118,13 @@ val ProbeTitle.label: Int
         ProbeTitle.TORCH -> R.string.question_torch
         ProbeTitle.FORMATS -> R.string.probe_formats
         ProbeTitle.VIDEO -> R.string.probe_video
+        ProbeTitle.HIGH_SPEED -> R.string.question_video_120
         ProbeTitle.STABILIZATION -> R.string.question_stabilization
         ProbeTitle.MICROPHONES -> R.string.question_microphones
         ProbeTitle.VENDOR_COMMANDS -> R.string.question_vendor_commands
         ProbeTitle.VENDOR_PHOTO -> R.string.question_vendor_processing
         ProbeTitle.VENDOR_VIDEO -> R.string.probe_vendor_video
+        ProbeTitle.NIGHT -> R.string.probe_night
         ProbeTitle.FULL_RESOLUTION -> R.string.question_full_resolution
         ProbeTitle.LONG_EXPOSURE -> R.string.probe_long_exposure
         ProbeTitle.FACE -> R.string.question_face_and_eye

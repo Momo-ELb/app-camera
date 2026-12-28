@@ -65,6 +65,22 @@ class VerdictsTest {
     }
 
     @Test
+    fun `un JPEG lent n'est qu'à moitié fermé si le YUV suit, comme sur le Xperia 1 VIII`() {
+        assertFinding(
+            Question.BURST_JPEG, Status.PARTIAL, Answer.Measure("6 fps, YUV 30 fps"),
+            "burst.2" to """{"jpeg":{"fps":5.5},"yuv":{"fps":30.0}}""",
+        )
+        assertFinding(Question.BURST_JPEG, Status.OPEN, Answer.Measure("30 fps"), "burst.2" to """{"jpeg":{"fps":30},"yuv":{"fps":30}}""")
+    }
+
+    @Test
+    fun `une mesure interrompue ne donne pas de réponse, même si elle a déjà rendu quelque chose`() {
+        val half = ProbeRecord("vendor.2", Outcome.FAILED, 0, Json.parseToJsonElement("""{"commands":{"a":{"state":"IGNORED"}}}""") as JsonObject)
+        val finding = Verdicts.of(Question.VENDOR_COMMANDS, Evidence(mapOf("vendor.2" to half), lenses))
+        assertEquals(Finding.unknown(Question.VENDOR_COMMANDS, Word.FAILED), finding)
+    }
+
+    @Test
     fun `le 48 MP qui plante après la photo est partiel`() {
         assertFinding(Question.FULL_RESOLUTION, Status.OPEN, Answer.Measure("48 MP"), "fullres.2" to """{"captured":true,"survived":true,"megapixels":48.0}""")
         assertFinding(Question.FULL_RESOLUTION, Status.PARTIAL, Answer.Plain(Word.CRASHES_AFTER), "fullres.2" to """{"captured":true,"survived":false}""")
@@ -90,7 +106,8 @@ class VerdictsTest {
     fun `la correction de l'ultra grand-angle doit changer l'image`() {
         assertFinding(Question.LENS_CORRECTION, Status.OPEN, Answer.Levels(2), "correction.4" to """{"modes":[{"honoured":true,"effect":["luma"]},{"honoured":true}]}""")
         assertFinding(Question.LENS_CORRECTION, Status.PARTIAL, Answer.Levels(2), "correction.4" to """{"modes":[{"honoured":true},{"honoured":true}]}""")
-        assertFinding(Question.LENS_CORRECTION, Status.CLOSED, Answer.Levels(1), "correction.4" to """{"modes":[{"honoured":true}]}""")
+        assertFinding(Question.LENS_CORRECTION, Status.CLOSED, Answer.Levels(1), "correction.4" to """{"modes":[{"honoured":true},{"honoured":false}]}""")
+        assertFinding(Question.LENS_CORRECTION, Status.CLOSED, Answer.Plain(Word.NO), "correction.4" to """{"modes":[{"honoured":true}]}""")
     }
 
     @Test
@@ -150,6 +167,11 @@ class VerdictsTest {
     fun `le traitement photo du téléphone doit s'activer et se voir`() {
         assertFinding(Question.VENDOR_PROCESSING, Status.OPEN, Answer.Plain(Word.YES), "vendorphoto.2" to """{"active":true,"visible":true}""")
         assertFinding(Question.VENDOR_PROCESSING, Status.PARTIAL, Answer.Plain(Word.YES), "vendorphoto.2" to """{"active":true,"visible":false}""")
+        assertFinding(
+            Question.VENDOR_PROCESSING, Status.PARTIAL, Answer.Plain(Word.NIGHT_ONLY),
+            "vendorphoto.2" to """{"active":false,"visible":false}""",
+            "night.2" to """{"offered":true,"captured":true}""",
+        )
         assertFinding(Question.VENDOR_PROCESSING, Status.CLOSED, Answer.Plain(Word.IGNORED), "vendorphoto.2" to """{"active":false}""")
         assertFinding(
             Question.VENDOR_PROCESSING, Status.OPEN, Answer.Plain(Word.YES),
@@ -166,9 +188,10 @@ class VerdictsTest {
         val no = """{"reached":false}"""
         assertFinding(Question.VIDEO_RATES, Status.PARTIAL, Answer.Measure("24 30 60"), "video4k24.2" to yes, "video4k25.2" to no, "video4k30.2" to yes, "video4k60.2" to yes)
         assertFinding(Question.VIDEO_RATES, Status.CLOSED, Answer.Plain(Word.NO), "video4k30.2" to no)
-        assertFinding(Question.VIDEO_120, Status.OPEN, Answer.Measure("4K"), "video4k120.2" to """{"fps":119.9}""")
-        assertFinding(Question.VIDEO_120, Status.PARTIAL, Answer.Measure("Full HD"), "video4k120.2" to """{"fps":60}""", "videohd120.2" to """{"fps":120}""")
-        assertFinding(Question.VIDEO_120, Status.CLOSED, Answer.Plain(Word.NO), "videohd120.2" to """{"fps":60}""")
+        assertFinding(Question.VIDEO_120, Status.OPEN, Answer.Measure("4K"), "highspeed.2" to """{"hd120":{"fps":119.9},"uhd120":{"fps":119.9}}""")
+        assertFinding(Question.VIDEO_120, Status.PARTIAL, Answer.Measure("Full HD"), "highspeed.2" to """{"hd120":{"fps":119.9},"uhd120":{"fps":60}}""")
+        assertFinding(Question.VIDEO_120, Status.CLOSED, Answer.Plain(Word.NO), "highspeed.2" to """{"hd120":{"fps":60}}""")
+        assertFinding(Question.VIDEO_120, Status.CLOSED, Answer.Plain(Word.BLOCKS_CAMERA), "highspeed.2" to """{"hd120":{"hung":true},"hung":"hd120"}""")
         assertFinding(Question.VIDEO_HLG, Status.OPEN, Answer.Measure("4K 60 fps"), "videohlg60.2" to """{"reached":true,"hlg":true}""")
         assertFinding(Question.VIDEO_HLG, Status.PARTIAL, Answer.Measure("4K 30 fps"), "videohlg60.2" to """{"reached":true,"hlg":false}""", "videohlg30.2" to """{"reached":true,"hlg":true}""")
         assertFinding(Question.VIDEO_HLG, Status.CLOSED, Answer.Plain(Word.NO), "videohlg30.2" to no)

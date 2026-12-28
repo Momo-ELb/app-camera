@@ -9,26 +9,36 @@ import android.os.Handler
 import android.util.Size
 import android.view.Surface
 import be.elbejjati.camera.diagnostic.model.Cadence
+import be.elbejjati.camera.diagnostic.model.rounded
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.isActive
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlin.math.abs
 
 /** Un réglage vidéo à essayer. */
-data class VideoCase(
-    val size: Size,
-    val fps: Int,
-    val hlg: Boolean = false,
-    val highSpeed: Boolean = false,
-    val bitrate: Int,
-)
+data class VideoCase(val size: Size, val fps: Int, val hlg: Boolean = false, val bitrate: Int) {
+    override fun toString() = "$size @ $fps${if (hlg) " HLG" else ""}"
+}
 
 /** Ce que l'encodeur a réellement produit. */
 class Encoded(val cadence: Cadence, val bytes: Long, val transfer: Int?, val seconds: Double) {
     val megabits: Double get() = if (seconds > 0) bytes * BITS / seconds / MEGA else 0.0
 
+    /** @param asked images par seconde demandées ; « reached » dit si l'enregistrement les a tenues. */
+    fun toJson(asked: Int): JsonObject = buildJsonObject {
+        cadence.toJson().forEach { (name, value) -> put(name, value) }
+        put("reached", abs(cadence.fps - asked) <= asked * TOLERANCE && cadence.lost <= cadence.frames * LOST_SHARE)
+        put("megabits", megabits.rounded(1))
+    }
+
     private companion object {
+        const val TOLERANCE = 0.04
+        const val LOST_SHARE = 0.05
         const val BITS = 8
         const val MEGA = 1e6
     }
