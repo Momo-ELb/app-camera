@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Instrumentation
 import android.content.Intent
 import android.provider.MediaStore
+import android.util.JsonReader
 import android.view.KeyEvent
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
@@ -107,7 +108,10 @@ class FullDiagnosticTest {
 
     private fun checkReport(file: File) = ZipFile(file).use { zip ->
         assertNotNull(zip.getEntry("resume.txt"))
-        val report = Json.parseToJsonElement(zip.getInputStream(zip.getEntry("rapport.json")).reader().readText()) as JsonObject
+        val text = zip.getInputStream(zip.getEntry("rapport.json")).reader().readText()
+        // Ce lecteur est strict : il refuse ce que d'autres outils ne sauraient pas relire.
+        JsonReader(text.reader()).use { it.skipValue() }
+        val report = Json.parseToJsonElement(text) as JsonObject
         assertEquals(32, report.objects("findings").size)
         assertEquals("OPEN", report.objects("findings").first { it.text("question") == "SHUTTER_KEY" }.text("status"))
         assertEquals("OPEN", report.objects("findings").first { it.text("question") == "KEY_LAUNCH" }.text("status"))

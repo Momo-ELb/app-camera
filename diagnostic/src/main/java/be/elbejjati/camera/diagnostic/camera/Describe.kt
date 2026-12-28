@@ -42,11 +42,12 @@ object Describe {
         is Boolean -> JsonPrimitive(value)
         is Float -> number(value.toDouble())
         is Double -> number(value)
+        // Avant Number, dont Rational hérite : écrit comme un nombre, « 1/3 » rendrait tout le rapport illisible.
+        is Rational -> JsonPrimitive("${value.numerator}/${value.denominator}")
         is Number -> JsonPrimitive(value)
         is String -> JsonPrimitive(value)
         is Size -> JsonPrimitive("${value.width}x${value.height}")
         is SizeF -> JsonPrimitive("${value.width}x${value.height}")
-        is Rational -> JsonPrimitive("${value.numerator}/${value.denominator}")
         is Range<*> -> buildJsonArray {
             add(value(value.lower))
             add(value(value.upper))
