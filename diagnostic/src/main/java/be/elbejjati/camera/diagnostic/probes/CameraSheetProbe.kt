@@ -38,6 +38,7 @@ class CameraSheetProbe(private val manager: CameraManager) {
             focalMm = info.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.minOrNull()?.toDouble(),
             sensorWidthMm = size?.width?.toDouble(),
             sensorHeightMm = size?.height?.toDouble(),
+            listed = id in manager.cameraIdList,
         )
     }
 

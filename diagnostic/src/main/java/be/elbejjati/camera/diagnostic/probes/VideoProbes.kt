@@ -28,6 +28,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -71,8 +72,12 @@ class VideoProbes(private val lab: CameraLab) {
         else -> listOf(Way.MANUAL)
     }
 
-    private fun isDeclared(info: CameraCharacteristics, case: VideoCase): Boolean {
+    /** Cette caméra annonce-t-elle ce réglage ? */
+    fun isDeclared(info: CameraCharacteristics, case: VideoCase): Boolean {
         val map = Outputs.map(info)
+        if (case.hlg && info.get(CameraCharacteristics.REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES)?.supportedProfiles.orEmpty().none { it == DynamicRangeProfiles.HLG10 }) {
+            return false
+        }
         if (!case.highSpeed) return Outputs.rate(info, case.fps) != null
         return case.size in map.highSpeedVideoSizes && map.getHighSpeedVideoFpsRangesFor(case.size).any { it.upper == case.fps }
     }
@@ -92,7 +97,7 @@ class VideoProbes(private val lab: CameraLab) {
         session.session.stopRepeating()
         if (shots.tryReceive().isFailure) throw CameraFailure("vidéo", "aucune image")
         encoder.finish()
-        encoded.await()
+        withTimeoutOrNull(FINISH_MS) { encoded.await() } ?: throw CameraFailure("vidéo", "l'encodeur n'a pas fini")
     }
 
     private fun outputs(surfaces: List<Surface>, case: VideoCase) = surfaces.map { surface ->
@@ -137,6 +142,7 @@ class VideoProbes(private val lab: CameraLab) {
 
     companion object {
         private const val RECORD_MS = 2_200L
+        private const val FINISH_MS = 5_000L
         private const val NANOS = 1_000_000_000L
         private const val MANUAL_ISO = 200
         private const val TOLERANCE = 0.04

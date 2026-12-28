@@ -32,6 +32,13 @@ class PhoneFactsTest {
     }
 
     @Test
+    fun `un objectif qu'une app ne peut pas ouvrir n'est jamais l'objectif principal`() {
+        val lenses = Lenses.assign(listOf(camera("0", logical = true, focal = 5.7), camera("2", focal = 5.7).copy(listed = false)))
+        assertEquals(listOf(LensRole.MAIN, LensRole.OTHER), lenses.map { it.role })
+        assertEquals(listOf(true, false), lenses.map { it.listed })
+    }
+
+    @Test
     fun `une focale inconnue ne fait pas échouer le classement`() {
         val lenses = Lenses.assign(listOf(camera("0", focal = 5.7), camera("9", focal = null)))
         assertEquals(LensRole.OTHER, lenses.last().role)

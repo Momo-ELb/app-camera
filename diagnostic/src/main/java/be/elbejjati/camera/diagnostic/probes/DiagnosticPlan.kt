@@ -1,7 +1,10 @@
 package be.elbejjati.camera.diagnostic.probes
 
 import android.content.Context
+import android.graphics.ImageFormat
+import android.hardware.camera2.CameraCharacteristics
 import be.elbejjati.camera.diagnostic.camera.CameraLab
+import be.elbejjati.camera.diagnostic.camera.Outputs
 import be.elbejjati.camera.diagnostic.engine.MeasureFiles
 import be.elbejjati.camera.diagnostic.engine.Probe
 import be.elbejjati.camera.diagnostic.engine.ProbePlan
@@ -10,6 +13,7 @@ import be.elbejjati.camera.diagnostic.engine.ProbeTitle
 import be.elbejjati.camera.diagnostic.model.Lens
 import be.elbejjati.camera.diagnostic.model.LensRole
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Liste des tests, dans l'ordre. Les plus sûrs d'abord : ceux qui peuvent faire tomber le service caméra (48 MP, poses
@@ -30,50 +34,78 @@ class DiagnosticPlan(context: Context, private val lab: CameraLab, files: Measur
     override fun lenses(): List<Lens> = sheets.lenses()
 
     override fun automatic(lenses: List<Lens>): List<Probe> {
+        val usable = lenses.filter { it.listed }
         val main = lenses.firstOrNull { it.role == LensRole.MAIN }
-        val real = lenses.filter { it.role != LensRole.LOGICAL }
+        val logical = usable.firstOrNull { it.role == LensRole.LOGICAL }
         return buildList {
             add(Probe("device", ProbeTitle.PHONE, expectedSeconds = 2) { phone.measure() })
             add(Probe("cameras", ProbeTitle.CAMERAS, expectedSeconds = 3) { sheets.measure() })
             lenses.forEach { lens -> add(Probe("open.${lens.id}", ProbeTitle.OPENING, lens.id, expectedSeconds = 5) { opening.measure(lens) }) }
-            real.forEach { lens -> add(Probe("raw.${lens.id}", ProbeTitle.RAW_STREAM, lens.id, expectedSeconds = 8) { raw.stream(lens) }) }
-            real.forEach { lens -> add(Probe("manual.${lens.id}", ProbeTitle.MANUAL, lens.id, expectedSeconds = 14) { manual.measure(lens, it) }) }
-            main?.let { addAll(onMain(it)) }
-            zoomable(lenses)?.let { lens -> add(Probe("zoom", ProbeTitle.LENS_SWITCH, lens.id, expectedSeconds = 14) { opening.lensSwitch(lens) }) }
-            lenses.firstOrNull { it.role == LensRole.ULTRA_WIDE }?.let { lens ->
+            usable.forEach { lens -> add(Probe("raw.${lens.id}", ProbeTitle.RAW_STREAM, lens.id, expectedSeconds = 8) { raw.stream(lens) }) }
+            usable.filter { it != logical }.forEach { lens ->
+                add(Probe("manual.${lens.id}", ProbeTitle.MANUAL, lens.id, expectedSeconds = 14) { manual.measure(lens, it) })
+            }
+            main?.let { addAll(MainTests(it, logical).all()) }
+            (logical ?: main)?.let { lens -> add(Probe("zoom", ProbeTitle.LENS_SWITCH, lens.id, expectedSeconds = 14) { opening.lensSwitch(lens) }) }
+            usable.firstOrNull { it.role == LensRole.ULTRA_WIDE }?.let { lens ->
                 add(Probe("correction.${lens.id}", ProbeTitle.LENS_CORRECTION, lens.id, expectedSeconds = 5) { render.lensCorrection(lens) })
             }
             // Les traitements du téléphone peuvent être réservés à la caméra combinée, qui réunit les trois objectifs.
-            lenses.firstOrNull { it.role == LensRole.LOGICAL }?.let { lens ->
-                add(Probe("vendorphoto.${lens.id}", ProbeTitle.VENDOR_PHOTO, lens.id, expectedSeconds = 14) { vendor.photo(lens) })
-            }
+            logical?.let { lens -> add(Probe("vendorphoto.${lens.id}", ProbeTitle.VENDOR_PHOTO, lens.id, expectedSeconds = 14) { vendor.photo(lens) }) }
             add(Probe("microphones", ProbeTitle.MICROPHONES, expectedSeconds = 5) { sound.measure() })
-            main?.let { addAll(risky(it)) }
+            main?.let { addAll(MainTests(it, logical).risky()) }
         }
     }
 
-    private fun zoomable(lenses: List<Lens>) = lenses.firstOrNull { it.role == LensRole.LOGICAL } ?: lenses.firstOrNull { it.role == LensRole.MAIN }
+    /**
+     * Tests menés une seule fois, sur l'objectif principal. Si celui-ci n'annonce pas une fonction mais que la caméra
+     * combinée l'annonce, le test passe sur elle : sinon on conclurait à tort que la fonction est fermée.
+     */
+    private inner class MainTests(private val main: Lens, private val logical: Lens?) {
 
-    private fun onMain(lens: Lens): List<Probe> = buildList {
-        fun on(id: String, title: ProbeTitle, seconds: Int, measure: suspend (ProbeProgress) -> JsonObject) =
-            add(Probe("$id.${lens.id}", title, lens.id, seconds, measure = measure))
+        fun all(): List<Probe> = buildList {
+            add(test("bracket", ProbeTitle.BRACKETING, seconds = 8) { lens, progress -> raw.bracket(lens, progress) })
+            add(test("burst", ProbeTitle.BURST, seconds = 10) { lens, progress -> still.burst(lens, progress) })
+            add(test("render", ProbeTitle.RENDERING, seconds = 24) { lens, progress -> render.render(lens, progress) })
+            add(test("torch", ProbeTitle.TORCH, seconds = 5, ::hasTorchLevels) { lens, _ -> render.torch(lens) })
+            add(test("formats", ProbeTitle.FORMATS, seconds = 14, ::hasUltraHdr) { lens, _ -> still.formats(lens) })
+            add(test("stabilization", ProbeTitle.STABILIZATION, seconds = 5, ::hasStabilization) { lens, _ -> render.stabilization(lens) })
+            VideoProbes.CASES.forEach { (id, case) ->
+                add(test(id, ProbeTitle.VIDEO, seconds = 6, { video.isDeclared(it, case) }) { lens, _ -> video.record(lens, case) })
+            }
+            add(test("vendor", ProbeTitle.VENDOR_COMMANDS, seconds = 100) { lens, progress -> vendor.commands(lens, progress) })
+            add(test("vendorphoto", ProbeTitle.VENDOR_PHOTO, seconds = 14) { lens, _ -> vendor.photo(lens) })
+            add(test("vendorvideo", ProbeTitle.VENDOR_VIDEO, seconds = 20) { lens, _ -> vendor.video(lens) })
+        }
 
-        on("bracket", ProbeTitle.BRACKETING, seconds = 8) { raw.bracket(lens, it) }
-        on("burst", ProbeTitle.BURST, seconds = 10) { still.burst(lens, it) }
-        on("render", ProbeTitle.RENDERING, seconds = 24) { render.render(lens, it) }
-        on("torch", ProbeTitle.TORCH, seconds = 5) { render.torch(lens) }
-        on("formats", ProbeTitle.FORMATS, seconds = 14) { still.formats(lens) }
-        on("stabilization", ProbeTitle.STABILIZATION, seconds = 5) { render.stabilization(lens) }
-        VideoProbes.CASES.forEach { (id, case) -> on(id, ProbeTitle.VIDEO, seconds = 6) { video.record(lens, case) } }
-        on("vendor", ProbeTitle.VENDOR_COMMANDS, seconds = 100) { vendor.commands(lens, it) }
-        on("vendorphoto", ProbeTitle.VENDOR_PHOTO, seconds = 14) { vendor.photo(lens) }
-        on("vendorvideo", ProbeTitle.VENDOR_VIDEO, seconds = 20) { vendor.video(lens) }
+        fun risky(): List<Probe> = listOf(
+            test("fullres", ProbeTitle.FULL_RESOLUTION, seconds = 14, ::hasFullResolution) { lens, _ -> still.fullResolution(lens) },
+            test("beyond", ProbeTitle.LONG_EXPOSURE, seconds = 40) { lens, _ -> manual.beyond(lens) },
+        )
+
+        private fun test(
+            id: String,
+            title: ProbeTitle,
+            seconds: Int,
+            offers: (CameraCharacteristics) -> Boolean = { true },
+            measure: suspend (Lens, ProbeProgress) -> JsonObject,
+        ): Probe {
+            val lens = listOfNotNull(main, logical).firstOrNull { offers(lab.characteristics(it.id)) } ?: main
+            return Probe("$id.${main.id}", title, lens.id, seconds) { progress ->
+                JsonObject(measure(lens, progress) + ("camera" to JsonPrimitive(lens.id)))
+            }
+        }
+
+        private fun hasTorchLevels(info: CameraCharacteristics) = (info.get(CameraCharacteristics.FLASH_TORCH_STRENGTH_MAX_LEVEL) ?: 0) > 1
+
+        private fun hasUltraHdr(info: CameraCharacteristics) = ImageFormat.JPEG_R in Outputs.map(info).outputFormats
+
+        private fun hasStabilization(info: CameraCharacteristics) =
+            Outputs.modes(info, CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES).size > 1
+
+        private fun hasFullResolution(info: CameraCharacteristics) =
+            info.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP_MAXIMUM_RESOLUTION)?.getOutputSizes(ImageFormat.JPEG).orEmpty().isNotEmpty()
     }
-
-    private fun risky(lens: Lens): List<Probe> = listOf(
-        Probe("fullres.${lens.id}", ProbeTitle.FULL_RESOLUTION, lens.id, expectedSeconds = 14) { still.fullResolution(lens) },
-        Probe("beyond.${lens.id}", ProbeTitle.LONG_EXPOSURE, lens.id, expectedSeconds = 40) { manual.beyond(lens) },
-    )
 
     override fun face(lenses: List<Lens>): Probe? = lenses.firstOrNull { it.role == LensRole.FRONT }?.let { lens ->
         Probe("hand.face", ProbeTitle.FACE, lens.id, expectedSeconds = 6) { opening.face(lens) }
