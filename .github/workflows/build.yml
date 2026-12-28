@@ -1,0 +1,156 @@
+name: CI – tests, SonarQube et APK
+
+# À chaque push et pull request : lint, tests (unitaires, spécification, intégration), couverture, analyse SonarQube
+# (serveur Community jetable sur le runner, sans compte ni jeton) et APK. Sur main : test end-to-end sur émulateur, puis
+# release de l'APK.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # SonarQube a besoin de l'historique complet
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Lint, tests et couverture
+        run: ./gradlew --no-daemon lintDebug testDebugUnitTest createDebugUnitTestCoverageReport || (python3 scripts/print_test_failures.py diagnostic/build/test-results && exit 1)
+
+      - name: Détail des erreurs de lint
+        if: failure()
+        run: python3 scripts/print_lint_errors.py diagnostic/build
+
+      - name: Couverture par fichier
+        if: always()
+        run: |
+          f=diagnostic/build/reports/coverage/test/debug/report.xml
+          if [ -f "$f" ]; then
+            { echo '```'; python3 scripts/coverage_summary.py "$f" 60; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Bloquant : tout bug, vulnérabilité ou point de sécurité absent de .github/sonar-accept.txt,
+      # ou une couverture des tests JVM sous SONAR_COVERAGE_MIN. Rapport dans le résumé du run.
+      - name: SonarQube
+        env:
+          SONAR_HOST_URL: http://127.0.0.1:9000
+          SONAR_COVERAGE_MIN: "80"
+        run: |
+          token=$(.github/scripts/sonar_server.sh)
+          echo "::add-mask::$token"
+          export SONAR_TOKEN="$token"
+          ./gradlew --no-daemon sonar -Dsonar.qualitygate.wait=true
+          python3 .github/scripts/sonar_report.py sonarqube.md
+
+      - name: Résumé SonarQube
+        if: always()
+        run: if [ -f sonarqube.md ]; then cat sonarqube.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: APK
+        run: ./gradlew --no-daemon assembleDebug assembleRelease compileDebugAndroidTestKotlin
+
+      - name: Rapports de tests
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: rapports
+          path: |
+            sonarqube.md
+            diagnostic/build/reports/
+            diagnostic/build/test-results/
+
+      - name: Renommer les APK
+        run: |
+          version=$(grep -oP 'versionName = "\K[^"]+' diagnostic/build.gradle.kts)
+          mkdir -p out
+          cp diagnostic/build/outputs/apk/release/diagnostic-release.apk "out/Diagnostic-camera-${version}.apk"
+          cp diagnostic/build/outputs/apk/debug/diagnostic-debug.apk "out/Diagnostic-camera-${version}-debug.apk"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apk
+          path: out/*.apk
+
+  e2e:
+    # Le vrai diagnostic, du début au partage du rapport, sur les caméras de l'émulateur.
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Activer KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Test end-to-end (émulateur Android 16)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          ram-size: 4096M
+          disk-size: 6000M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
+          script: scripts/e2e.sh
+
+      - name: Rapports end-to-end
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: rapports-e2e
+          path: |
+            diagnostic/build/reports/androidTests/
+            e2e/
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [build, e2e]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: apk
+          path: out
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(basename out/*-debug.apk | sed -E 's/Diagnostic-camera-(.*)-debug.apk/\1/')
+          gh release create "diagnostic-v${version}-build${{ github.run_number }}" out/*.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Diagnostic caméra ${version} (build ${{ github.run_number }})" \
+            --notes "Milestone M0. À installer sur le téléphone : Diagnostic-camera-${version}.apk. La version -debug sert au dépannage."
