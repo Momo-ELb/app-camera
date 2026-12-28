@@ -127,7 +127,7 @@ class AppLifeTest {
     }
 
     @Test
-    fun `sans geste, l'app se ferme ; chaque geste la garde ouverte`() = onBench {
+    fun `sans geste l'app se ferme, et chaque geste la garde ouverte`() = onBench {
         open()
         wait(2 * 60_000)
         model.touched()

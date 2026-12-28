@@ -40,7 +40,7 @@ class ShootingTest {
     @Test
     fun `la photo est tournée comme le téléphone, pas comme l'écran`() = onBench {
         open()
-        motion.turn.emit(272)
+        motion.turn.tryEmit(272)
         settle()
         model.shutter.press()
         settle()

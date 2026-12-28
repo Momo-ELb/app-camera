@@ -193,7 +193,7 @@ class FakePhoneWatch(first: PhoneState = PhoneState(battery = 82, phoneFree = 10
 class FakeMotion : MotionSource {
     override val gravity = MutableStateFlow(Gravity(0f, 9.81f, 0f))
     override val pose = MutableStateFlow(aimed(0.0))
-    override val turn = MutableSharedFlow<Int>(replay = 1)
+    override val turn = MutableSharedFlow<Int>(replay = 1, extraBufferCapacity = 8)
 
     /** Tourne le téléphone de [degrees] vers la droite. */
     fun aim(degrees: Double) {
