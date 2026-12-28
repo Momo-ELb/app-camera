@@ -9,6 +9,7 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.net.wifi.WifiNetworkSuggestion
@@ -33,12 +34,26 @@ class Outside(private val activity: Activity) {
     fun open(effect: Effect): NoteKind? = when (effect) {
         is Effect.ShowPhoto -> start(photo(MediaStore.ACTION_REVIEW, effect.uri), photo(Intent.ACTION_VIEW, effect.uri))
         is Effect.OpenCode -> open(effect.code)
-        Effect.OpenLens -> start(Intent(Intent.ACTION_VIEW, "google://lens".toUri()).setPackage(GOOGLE))
+        is Effect.OpenLens -> lens(effect.photo)
         Effect.ChooseLanguage -> start(Intent(Settings.ACTION_APP_LOCALE_SETTINGS, thisApp()))
         Effect.AppSettings -> start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, thisApp()))
         Effect.StorageSettings -> start(Intent(StorageManager.ACTION_MANAGE_STORAGE), Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))
         Effect.AddTile -> addTile()
         else -> null
+    }
+
+    /** L'écran de Google qui reçoit les images change de nom d'une version à l'autre : c'est le téléphone qui le donne. */
+    private fun lens(photo: Uri): NoteKind? {
+        val send = Intent(Intent.ACTION_SEND).setType(JPEG).putExtra(Intent.EXTRA_STREAM, photo).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        send.clipData = ClipData.newUri(activity.contentResolver, null, photo)
+        val flags = PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong())
+        val doors = listOf(GOOGLE, LENS)
+            .flatMap { activity.packageManager.queryIntentActivities(Intent(send).setPackage(it), flags) }
+            .map { it.activityInfo }
+            .filter { it.exported && (it.packageName == LENS || it.name.contains("lens", ignoreCase = true)) }
+            .map { Intent(send).setClassName(it.packageName, it.name) }
+        // Sans écran de ce nom, l'app Google montre elle-même où elle accepte l'image.
+        return start(*doors.toTypedArray(), Intent(send).setPackage(GOOGLE))
     }
 
     private fun open(code: CodeContent): NoteKind? = when (code) {
@@ -78,7 +93,7 @@ class Outside(private val activity: Activity) {
         return NoteKind.COPIED
     }
 
-    private fun photo(action: String, uri: Uri) = Intent(action).setDataAndType(uri, "image/jpeg").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    private fun photo(action: String, uri: Uri) = Intent(action).setDataAndType(uri, JPEG).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 
     private fun thisApp() = Uri.fromParts("package", activity.packageName, null)
 
@@ -120,7 +135,9 @@ class Outside(private val activity: Activity) {
     }
 
     private companion object {
+        const val JPEG = "image/jpeg"
         const val GOOGLE = "com.google.android.googlequicksearchbox"
+        const val LENS = "com.google.ar.lens"
         const val GOOGLE_SERVICES = "com.google.android.gms"
     }
 }

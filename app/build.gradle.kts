@@ -30,8 +30,8 @@ android {
         // Le téléphone visé est sorti sous Android 16. La publication ouvrira l'app à d'autres versions (M9).
         minSdk = 36
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // LiteRT pèse lourd : seulement les processeurs des téléphones actuels et de l'émulateur.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }

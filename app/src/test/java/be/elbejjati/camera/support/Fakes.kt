@@ -6,7 +6,6 @@ import be.elbejjati.camera.data.Clock
 import be.elbejjati.camera.data.CrashReports
 import be.elbejjati.camera.data.Cue
 import be.elbejjati.camera.data.Feedback
-import be.elbejjati.camera.data.Gravity
 import be.elbejjati.camera.data.LastPhoto
 import be.elbejjati.camera.data.MotionSource
 import be.elbejjati.camera.data.PhoneWatch
@@ -30,6 +29,7 @@ import be.elbejjati.camera.engine.Trouble
 import be.elbejjati.camera.model.BurstSpeed
 import be.elbejjati.camera.model.CameraInfo
 import be.elbejjati.camera.model.GeoPoint
+import be.elbejjati.camera.model.Gravity
 import be.elbejjati.camera.model.Lens
 import be.elbejjati.camera.model.PhoneState
 import be.elbejjati.camera.model.SensorPoint
@@ -176,7 +176,11 @@ class FakePhotoStore : PhotoStore {
 
     override suspend fun last() = before
 
+    override suspend fun lend(photo: Taken): Uri = if (full) throw IOException("plein") else LENT
+
     companion object {
+        val LENT: Uri = uri("pretee.jpg")
+
         fun uri(name: String): Uri = Uri.parse("content://photos/$name")
     }
 }
@@ -194,6 +198,11 @@ class FakeMotion : MotionSource {
     override val gravity = MutableStateFlow(Gravity(0f, 9.81f, 0f))
     override val pose = MutableStateFlow(aimed(0.0))
     override val turn = MutableSharedFlow<Int>(replay = 1, extraBufferCapacity = 8)
+
+    /** Penche le téléphone de [degrees] dans le sens des aiguilles d'une montre. */
+    fun lean(degrees: Double) {
+        gravity.value = Math.toRadians(degrees).let { Gravity(-9.81f * sin(it).toFloat(), 9.81f * cos(it).toFloat(), 0f) }
+    }
 
     /** Tourne le téléphone de [degrees] vers la droite. */
     fun aim(degrees: Double) {

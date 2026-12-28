@@ -62,21 +62,28 @@ data class BurstState(val speed: BurstSpeed, val taken: Int = 0)
 /** Ce que l'app a à dire. Chaque message porte sa solution, sur un bouton. */
 data class Note(val kind: NoteKind, val count: Int = 0, val lens: Lens? = null, val code: CodeContent? = null, val uri: Uri? = null)
 
-/** @param lasts durée d'affichage, ou null quand le message reste jusqu'à ce que ce soit réglé. */
+/**
+ * @param rank importance : 0 pour un code, 1 pour un conseil, 2 pour la réponse à un geste, 3 pour la place, 4 pour une panne.
+ * @param lasts durée d'affichage, ou null quand le message reste jusqu'à ce que ce soit réglé.
+ */
 enum class NoteKind(val rank: Int, val lasts: Long?) {
     CODE(0, null),
     TELE_DARK(1, 7_000), TELE_CLOSE(1, 7_000), TOO_CLOSE(1, 6_000), STEP_BACK(1, 5_000), NOT_SHARP(1, 6_000), LOW_BATTERY(1, 8_000),
     BURST_DONE(2, 5_000), SETTINGS_SAVED(2, 4_000), SETTINGS_LOADED(2, 4_000), SETTINGS_FAILED(2, 6_000), SETTINGS_UNREADABLE(2, 6_000),
     NO_APP(2, 5_000), COPIED(2, 3_000), LOCATION_REFUSED(2, 8_000), PHOTO_FAILED(2, 6_000),
+    LEVEL_WAIT(2, null), LEVEL_SET(2, 4_000), LEVEL_FAILED(2, 7_000),
     CARD_FULL(3, 10_000), FULL(3, 10_000),
-    CAMERA_BUSY(4, null), CAMERA_DISABLED(4, null), CAMERA_FAILED(4, null),
+    CAMERA_BUSY(4, null), CAMERA_DISABLED(4, null), CAMERA_FAILED(4, null);
+
+    /** Répond à un geste : si ce geste vient d'un volet, la réponse s'y affiche. */
+    val answers: Boolean get() = rank == 2
 }
 
 /** Ce que l'écran demande à Android. */
 sealed interface Effect {
     data class ShowPhoto(val uri: Uri) : Effect
     data class OpenCode(val code: CodeContent) : Effect
-    data object OpenLens : Effect
+    data class OpenLens(val photo: Uri) : Effect
     data object AskCamera : Effect
     data object AskLocation : Effect
     data object AddTile : Effect

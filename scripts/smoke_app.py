@@ -1,8 +1,8 @@
 """Essaie l'APK livré, optimisé par R8, sur l'émulateur : le test end-to-end ne couvre que la version de débogage.
 
-Installe l'app en français et s'en sert comme un utilisateur : accueil, aides, photo, téléphone couché, réglages. Vérifie que
-les photos sont dans la galerie, dans le bon sens, et qu'aucune erreur n'a fermé l'app. Garde une capture de chaque écran dans
-e2e/.
+Installe l'app en français et s'en sert comme un utilisateur : accueil, aides, photo, téléphone couché, réglages, Google Lens.
+Vérifie que les photos sont dans la galerie, dans le bon sens, et qu'aucune erreur n'a fermé l'app. Garde une capture de chaque
+écran dans e2e/.
 
 Usage : python3 scripts/smoke_app.py out/app/Camera-x.y.z.apk
 """
@@ -14,6 +14,7 @@ import time
 
 PACKAGE = "be.elbejjati.camera"
 PICTURES = "content://media/external/images/media"
+GOOGLE = ("com.google.android.googlequicksearchbox", "com.google.ar.lens")
 
 
 def adb(*arguments, binary=False):
@@ -94,6 +95,42 @@ def lean(acceleration, wide):
     time.sleep(2)
 
 
+def shown():
+    """L'écran affiché : app/écran."""
+    found = re.search(r"topResumedActivity=ActivityRecord\{\S+ \S+ (\S+)", adb("shell", "dumpsys", "activity", "activities"))
+    return found.group(1) if found else ""
+
+
+def lens():
+    """Envoie l'image visée à la vraie app Google. Une app sans droit d'entrer chez Lens y verrait l'écran se refermer aussitôt."""
+    doors = adb("shell", "cmd", "package", "query-activities", "--brief", "-a", "android.intent.action.SEND", "-t", "image/jpeg")
+    google = [line for line in doors.split() if line.startswith(GOOGLE)]
+    print(f"Écrans de Google qui acceptent une image : {', '.join(google) or 'aucun'}")
+    before = photos()
+    tap("Plus")
+    time.sleep(1)
+    capture("plus")
+    tap("Google Lens")
+    if google:
+        end = time.time() + 20
+        while not shown().startswith(GOOGLE):
+            if time.time() > end:
+                fail(f"Google Lens ne s'est pas ouvert : {shown()}")
+            time.sleep(1)
+        time.sleep(8)
+        capture("lens")
+        words = re.findall(r'(?:text|content-desc)="([^"]+)"', screen())
+        print(f"Google Lens affiche {shown()} : {words[:40]}")
+        if not shown().startswith(GOOGLE):
+            fail(f"Google Lens s'est refermé : {shown()}")
+    else:
+        wait_for("Aucune app de ce téléphone")
+    if photos() != before:
+        fail("L'image envoyée à Google Lens est dans la galerie")
+    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+    wait_for("Prendre une photo")
+
+
 def main():
     adb("uninstall", PACKAGE)
     print(adb("install", sys.argv[1]).strip())
@@ -128,6 +165,7 @@ def main():
     time.sleep(3)
     drawn = re.search(r"Fully drawn " + re.escape(PACKAGE) + r"\S*: (\S+)", adb("logcat", "-d", "-s", "ActivityTaskManager:I"))
     print(start.strip())
+    lens()
     print(f"APK livré : photos prises debout et couché, sans erreur. Première image de la caméra : {drawn.group(1) if drawn else 'non mesurée'} (émulateur).")
 
 

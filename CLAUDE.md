@@ -48,6 +48,8 @@ ui/         état de l'écran, ViewModel et ses morceaux (focus, zoom, déclench
 - Une commande se dessine une fois, dans le repère de `Lay` : `along`, de gauche à droite, et `across`, du viseur vers le bas.
   Couchée, elle tourne avec le téléphone. Ne pas écrire de version paysage à part.
 - Un réglage de la barre se change au toucher, ou d'un seul geste (`Glide`). Les gestes sont comptés : `docs/M1-GESTES.md`.
+- Google Lens reçoit une photo prêtée (`PhotoStore.lend`) : `google://lens` est réservé aux apps des fabricants.
+- La réponse à un geste s'affiche là où il a été fait : sur l'image, ou sur le volet ouvert (`NoteKind.answers`).
 - L'app n'a pas accès à Internet. Crashlytics n'est compilé que si `app/google-services.json` existe.
 - Le modèle de visages (BlazeFace) et ses licences sont dans `app/src/main/assets`.
 - Essais à faire sur le téléphone, et choix de M1 : `docs/M1-PHOTO.md`.

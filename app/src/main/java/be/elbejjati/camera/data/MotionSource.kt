@@ -6,15 +6,13 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.view.OrientationEventListener
+import be.elbejjati.camera.model.Gravity
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlin.math.abs
 import kotlin.math.acos
-
-/** Direction du haut, dans les axes du téléphone. */
-data class Gravity(val x: Float, val y: Float, val z: Float)
 
 /** Où vise le téléphone, sous forme de quaternion. */
 class Pose(private val x: Float, private val y: Float, private val z: Float, private val w: Float) {

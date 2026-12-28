@@ -59,9 +59,14 @@ code caméra : plusieurs demandes acceptées ailleurs bloquent ce téléphone.
 - Le mode nuit répond par la voie officielle (`EXTENSION_NIGHT`, caméras 0 et 2) : utile comme repère en M3.
 - Téléphone en veille, la touche photo ouvre l'app du fabricant ; son réglage n'en propose pas d'autre.
 
+## Autres apps
+
+- Google Lens est installé et répond à `google://lens`, mais se referme devant une app qui n'est pas celle du fabricant. Il
+  accepte une image par `ACTION_SEND`.
+
 ## À vérifier en M1
 
 - L'appui à fond sur la touche photo (`KEYCODE_CAMERA`) : seul le premier cran (`KEYCODE_FOCUS`) est arrivé pendant les
-  deux passages.
+  deux passages du diagnostic.
 - La première image avec les paramètres de session donnés dès l'ouverture.
 - La tuile des réglages rapides, téléphone verrouillé.

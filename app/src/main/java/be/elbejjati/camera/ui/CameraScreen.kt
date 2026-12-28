@@ -56,6 +56,7 @@ import be.elbejjati.camera.ui.sheets.SettingsList
 import be.elbejjati.camera.ui.sheets.SlidingSheet
 import be.elbejjati.camera.ui.sheets.Tips
 import be.elbejjati.camera.ui.theme.Tones
+import be.elbejjati.camera.ui.viewfinder.NoteCard
 import be.elbejjati.camera.ui.viewfinder.SelfieGlow
 import be.elbejjati.camera.ui.viewfinder.Viewfinder
 
@@ -150,6 +151,7 @@ private fun BoxScope.Sheets(model: CameraViewModel, state: ScreenState, plan: Sc
     SlidingSheet(
         state.sheet == Sheet.SETTINGS, stringResource(R.string.settings), plan.portrait, hand, close,
         footer = { SearchBar(query) { query = it } },
+        note = { NoteCard(state.note?.takeIf { it.kind.answers }, model::answer, model.notes::expire, it, ground = Tones.Raised) },
     ) { SettingsList(state, model, query) }
     SlidingSheet(state.sheet == Sheet.MORE, stringResource(R.string.more), plan.portrait, hand, close) {
         MoreList(state.settings.pinned, onOpen = { model.open(it) }, onPin = model::pin)
@@ -186,7 +188,7 @@ private class ModelBar(private val model: CameraViewModel) : BarActions {
 private fun CameraViewModel.open(extra: Extra) {
     closeSheet()
     when (extra) {
-        Extra.LENS -> ask(Effect.OpenLens)
+        Extra.LENS -> lens.open()
     }
 }
 

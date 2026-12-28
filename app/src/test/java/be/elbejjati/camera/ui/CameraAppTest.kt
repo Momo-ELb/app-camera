@@ -57,6 +57,7 @@ import be.elbejjati.camera.model.Flash
 import be.elbejjati.camera.model.Format
 import be.elbejjati.camera.model.Grid
 import be.elbejjati.camera.model.Hand
+import be.elbejjati.camera.model.LevelSignal
 import be.elbejjati.camera.model.PhoneState
 import be.elbejjati.camera.model.SensorBox
 import be.elbejjati.camera.model.SensorPoint
@@ -108,6 +109,7 @@ class CameraAppTest {
     private val fakeEngine = FakeEngine()
     private val fakeSettings = FakeSettingsStore(WELCOMED)
     private val fakePhotos = FakePhotoStore()
+    private val fakeMotion = FakeMotion()
     private val fakePhone = FakePhoneWatch(PhoneState(battery = 82, phoneFree = 100_000_000_000, cardFree = 50_000_000_000))
 
     @BindValue
@@ -123,7 +125,7 @@ class CameraAppTest {
     val phone: PhoneWatch = fakePhone
 
     @BindValue
-    val motion: MotionSource = FakeMotion()
+    val motion: MotionSource = fakeMotion
 
     @BindValue
     val places: PlaceSource = FakePlaces()
@@ -450,6 +452,7 @@ class CameraAppTest {
             text(R.string.volume_keys) to TestTags.option("volume", 1), text(R.string.zoom_speed) to TestTags.option("speed", 2), text(R.string.sounds) to TestTags.option("sounds", 2),
             text(R.string.vibrations) to TestTags.row("vibrations"), text(R.string.storage) to TestTags.option("storage", 1), text(R.string.naming) to TestTags.option("naming", 1),
             text(R.string.sleep) to TestTags.option("sleep", 3), text(R.string.crash_reports) to TestTags.row("crashes"), text(R.string.strip) to TestTags.option("strip", 2),
+            text(R.string.level_signal) to TestTags.option("level-signal", 2),
         )) {
             find(word)
             tag(tag).performScrollTo().performClick()
@@ -460,7 +463,7 @@ class CameraAppTest {
             before.hand to after.hand, before.tap to after.tap, before.codes to after.codes, before.macro to after.macro, before.faces to after.faces,
             before.selfieLight to after.selfieLight, before.volumeKeys to after.volumeKeys, before.zoomSpeed to after.zoomSpeed, before.sounds to after.sounds,
             before.vibrations to after.vibrations, before.storage to after.storage, before.naming to after.naming, before.sleep to after.sleep,
-            before.crashReports to after.crashReports, before.strip to after.strip,
+            before.crashReports to after.crashReports, before.strip to after.strip, before.levelSignal to after.levelSignal,
         ).forEach { (old, new) -> assertTrue("$old n'a pas changé", old != new) }
         find(text(R.string.reset))
         press(TestTags.row("reset"))
@@ -478,9 +481,34 @@ class CameraAppTest {
         press(TestTags.SHEET_CLOSE)
         after(300)
         press(TestTags.extra(Extra.LENS))
-        after(50)
+        after(1_000)
         val opened = shadowOf(compose.activity).nextStartedActivity
-        assertEquals("google://lens", opened.dataString)
+        assertEquals(Intent.ACTION_SEND to "com.google.android.googlequicksearchbox", opened.action to opened.`package`)
+        assertEquals("rien dans la galerie", 0, fakePhotos.saved.size)
+    }
+
+    @Test
+    fun `le niveau se calibre dans les réglages, et la réponse s'y lit`() {
+        fakeMotion.lean(2.0)
+        press(TestTags.SETTINGS)
+        after(300)
+        tag(TestTags.row("level-zero")).performScrollTo().performClick()
+        after(300)
+        checkButtons()
+        tag(TestTags.option("level-zero", 0)).assertIsDisplayed()
+        press(TestTags.option("level-zero", 0))
+        compose.onNodeWithText(text(R.string.note_level_wait)).assertIsDisplayed()
+        after(2_000)
+        compose.onNodeWithText(text(R.string.note_level_set)).assertIsDisplayed()
+        assertEquals(-2f, fakeSettings.settings.value.memory.levelZero, 0.01f)
+        compose.mainClock.advanceTimeBy(5_000)
+        after(300)
+        assertTrue("la réponse s'efface", compose.onAllNodesWithTag(TestTags.NOTE).fetchSemanticsNodes().isEmpty())
+        press(TestTags.option("level-signal", 1))
+        assertEquals(LevelSignal.VIBRATION, fakeSettings.settings.value.levelSignal)
+        press(TestTags.row("level"))
+        after(50)
+        assertTrue("sans niveau, rien à régler", compose.onAllNodesWithTag(TestTags.row("level-zero")).fetchSemanticsNodes().isEmpty())
     }
 
     @Test

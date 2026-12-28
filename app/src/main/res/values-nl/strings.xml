@@ -70,7 +70,7 @@
     <string name="photo_size">Foto’s van %1$s</string>
     <string name="more_help">Maak vast wat je vaak gebruikt: het komt naast de standen te staan.</string>
     <string name="pin">%1$s naast de standen</string>
-    <string name="google_lens_help">Vertalen of herkennen wat je in beeld hebt</string>
+    <string name="google_lens_help">Stuurt naar Google wat je in beeld hebt, om het te vertalen of te herkennen</string>
     <string name="note_tele_dark">Te donker voor de telelens: de hoofdlens neemt over en snijdt bij.</string>
     <string name="note_tele_close">Te dichtbij voor de telelens: de hoofdlens neemt over en snijdt bij.</string>
     <string name="note_too_close">Te dichtbij om scherp te stellen.</string>
@@ -85,6 +85,9 @@
     <string name="note_copied">Gekopieerd.</string>
     <string name="note_location_refused">Zonder toestemming blijft de locatie uit je foto’s.</string>
     <string name="note_photo_failed">De foto kon niet worden gemaakt. Probeer opnieuw.</string>
+    <string name="note_level_wait">Raak de telefoon niet aan…</string>
+    <string name="note_level_set">Waterpas gekalibreerd.</string>
+    <string name="note_level_failed">De telefoon beweegt of helt te veel over. Zet hem recht neer en probeer opnieuw.</string>
     <string name="note_card_full">De SD-kaart is vol of ontbreekt: foto’s gaan naar de telefoon.</string>
     <string name="note_full">Geen plaats meer voor foto’s.</string>
     <string name="note_camera_busy">Een andere app gebruikt de camera.</string>
@@ -128,6 +131,15 @@
     <string name="grid_golden">Gulden snede</string>
     <string name="level">Waterpas</string>
     <string name="level_help">Rechte horizon, en foto’s van bovenaf</string>
+    <string name="level_signal">Signaal van de waterpas</string>
+    <string name="level_signal_help">Als de telefoon recht staat</string>
+    <string name="level_signal_none">Niets</string>
+    <string name="level_signal_vibration">Trillen</string>
+    <string name="level_signal_sound">Geluid</string>
+    <string name="level_zero">Waterpas kalibreren</string>
+    <string name="level_zero_question">Zet de telefoon op zijn zijkant tegen een muur, op een meubel dat waterpas staat. Tik, en raak hem dan niet meer aan.</string>
+    <string name="level_zero_do">Kalibreren</string>
+    <string name="level_zero_forget">Oorspronkelijke stand</string>
     <string name="hand">Hand die de telefoon vasthoudt</string>
     <string name="hand_help">De knoppen komen aan die kant</string>
     <string name="hand_right">Rechts</string>
@@ -198,6 +210,8 @@
     <string name="search_nothing">Geen instelling voor ‘%1$s’. Probeer een ander woord.</string>
     <string name="words_grid">lijnen horizon compositie kader</string>
     <string name="words_level">horizon recht scheef</string>
+    <string name="words_level_signal">waterpas horizon piep haptisch signaal</string>
+    <string name="words_level_zero">horizon afstellen corrigeren scheef nul</string>
     <string name="words_hand">linkshandig rechtshandig</string>
     <string name="words_rotation">oriëntatie liggend staand</string>
     <string name="words_strip">batterij resterend tonen info</string>

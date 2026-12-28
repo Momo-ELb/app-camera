@@ -99,7 +99,7 @@ class ShutterHandler(
             delay(LIGHT_MS)
         }
         try {
-            val taken = engine.photo(PhotoRequest(now.photoRotation, place, fresh = lit), ::shutter)
+            val taken = engine.photo(PhotoRequest(now.photoRotation, place, fresh = lit), screen::shot)
             screen.edit { copy(light = null) }
             keeping.launch { keep(taken) }
         } catch (failed: CameraFailure) {
@@ -114,11 +114,6 @@ class ShutterHandler(
         Flash.ON -> true
         Flash.AUTO -> (engine.state.value.brightness ?: BRIGHT) < DARK_EV
         else -> false
-    }
-
-    private fun shutter() {
-        screen.edit { copy(shots = shots + 1) }
-        screen.cue(Cue.SHUTTER)
     }
 
     private suspend fun keep(taken: Taken) {

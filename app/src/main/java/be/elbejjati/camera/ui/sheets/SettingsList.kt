@@ -7,6 +7,7 @@ import be.elbejjati.camera.data.SystemTime
 import be.elbejjati.camera.model.FileNames
 import be.elbejjati.camera.model.Grid
 import be.elbejjati.camera.model.Hand
+import be.elbejjati.camera.model.LevelSignal
 import be.elbejjati.camera.model.Naming
 import be.elbejjati.camera.model.SelfieLight
 import be.elbejjati.camera.model.SleepDelay
@@ -40,7 +41,7 @@ fun settingsList(state: ScreenState, model: CameraViewModel): List<SettingGroup>
 private fun viewfinderRows(state: ScreenState, model: CameraViewModel): List<SettingRow> {
     val settings = state.settings
     val items = StripItem.entries
-    return listOf(
+    return listOfNotNull(
         ChoiceRow(
             "grid", stringResource(R.string.grid), names(R.string.none, R.string.grid_thirds, R.string.grid_square, R.string.grid_diagonals, R.string.grid_golden),
             settings.grid.ordinal, words = stringResource(R.string.words_grid), grow = listOf(1f, .8f, .85f, 1.2f, 1.3f),
@@ -48,6 +49,11 @@ private fun viewfinderRows(state: ScreenState, model: CameraViewModel): List<Set
         SwitchRow("level", stringResource(R.string.level), settings.level, stringResource(R.string.level_help), stringResource(R.string.words_level)) {
             model.change { copy(level = it) }
         },
+        ChoiceRow(
+            "level-signal", stringResource(R.string.level_signal), names(R.string.level_signal_none, R.string.level_signal_vibration, R.string.level_signal_sound),
+            settings.levelSignal.ordinal, help = stringResource(R.string.level_signal_help), words = stringResource(R.string.words_level_signal),
+        ) { model.level.choose(LevelSignal.entries[it]) }.takeIf { settings.level },
+        calibration(settings.memory.levelZero != 0f, model).takeIf { settings.level },
         ChoiceRow(
             "hand", stringResource(R.string.hand), names(R.string.hand_right, R.string.hand_left), settings.hand.ordinal,
             help = stringResource(R.string.hand_help), words = stringResource(R.string.words_hand),
@@ -60,6 +66,17 @@ private fun viewfinderRows(state: ScreenState, model: CameraViewModel): List<Set
             "strip", stringResource(R.string.strip), items.map { stringResource(it.label) }, items.filter { it in settings.strip }.map { it.ordinal }.toSet(),
             words = stringResource(R.string.words_strip),
         ) { model.strip(items[it]) },
+    )
+}
+
+/** @param done le niveau a déjà été calibré : on peut revenir en arrière. */
+@Composable
+private fun calibration(done: Boolean, model: CameraViewModel): SettingRow {
+    val calibrate = stringResource(R.string.level_zero_do) to model.level::calibrate
+    val forget = stringResource(R.string.level_zero_forget) to model.level::forget
+    return AskRow(
+        "level-zero", stringResource(R.string.level_zero), listOfNotNull(calibrate, forget.takeIf { done }),
+        question = stringResource(R.string.level_zero_question), words = stringResource(R.string.words_level_zero),
     )
 }
 

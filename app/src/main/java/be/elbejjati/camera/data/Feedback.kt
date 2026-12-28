@@ -10,7 +10,7 @@ import android.os.VibratorManager
 import be.elbejjati.camera.model.Sounds
 
 /** Ce que l'app fait entendre et sentir. */
-enum class Cue { SHUTTER, FOCUS, COUNTDOWN, NOTCH, HOLD, BURST }
+enum class Cue { SHUTTER, FOCUS, COUNTDOWN, NOTCH, HOLD, BURST, LEVEL_BUZZ, LEVEL_TONE }
 
 interface Feedback {
     /** Certains pays imposent le bruit du déclencheur : il ne se coupe pas. */
@@ -37,16 +37,18 @@ class PhoneFeedback(context: Context) : Feedback {
             Cue.SHUTTER -> if (shutterForced || sounds != Sounds.NONE && !silent) actions.play(MediaActionSound.SHUTTER_CLICK)
             Cue.FOCUS -> if (sounds == Sounds.ALL && !silent) actions.play(MediaActionSound.FOCUS_COMPLETE)
             Cue.COUNTDOWN -> if (sounds == Sounds.ALL && !silent) tones.startTone(ToneGenerator.TONE_PROP_BEEP, TONE_MS)
-            Cue.NOTCH, Cue.HOLD, Cue.BURST -> Unit
+            // Le signal du niveau a son propre réglage : l'avoir choisi suffit.
+            Cue.LEVEL_TONE -> if (!silent) tones.startTone(ToneGenerator.TONE_PROP_ACK, TONE_MS)
+            Cue.NOTCH, Cue.HOLD, Cue.BURST, Cue.LEVEL_BUZZ -> Unit
         }
-        if (vibrations) effect(cue)?.let { vibrator.vibrate(VibrationEffect.createPredefined(it), touch) }
+        if (vibrations || cue == Cue.LEVEL_BUZZ) effect(cue)?.let { vibrator.vibrate(VibrationEffect.createPredefined(it), touch) }
     }
 
     private fun effect(cue: Cue): Int? = when (cue) {
-        Cue.SHUTTER, Cue.COUNTDOWN -> VibrationEffect.EFFECT_CLICK
+        Cue.SHUTTER, Cue.COUNTDOWN, Cue.LEVEL_BUZZ -> VibrationEffect.EFFECT_CLICK
         Cue.NOTCH, Cue.BURST -> VibrationEffect.EFFECT_TICK
         Cue.HOLD -> VibrationEffect.EFFECT_HEAVY_CLICK
-        Cue.FOCUS -> null
+        Cue.FOCUS, Cue.LEVEL_TONE -> null
     }
 
     private companion object {

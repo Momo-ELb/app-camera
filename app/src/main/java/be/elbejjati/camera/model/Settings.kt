@@ -3,6 +3,9 @@ package be.elbejjati.camera.model
 /** Lignes posées sur le viseur. */
 enum class Grid { NONE, THIRDS, SQUARE, DIAGONALS, GOLDEN }
 
+/** Ce que fait le téléphone quand il arrive droit : on le sait sans regarder le niveau. */
+enum class LevelSignal { NONE, VIBRATION, SOUND }
+
 /** Main qui tient le téléphone : les commandes passent de son côté. */
 enum class Hand { RIGHT, LEFT }
 
@@ -53,6 +56,7 @@ enum class Extra { LENS }
 data class Settings(
     val grid: Grid = Grid.NONE,
     val level: Boolean = true,
+    val levelSignal: LevelSignal = LevelSignal.NONE,
     val hand: Hand = Hand.RIGHT,
     val rotationLocked: Boolean = false,
     val strip: Set<StripItem> = setOf(StripItem.PHOTOS, StripItem.BATTERY),
@@ -77,15 +81,20 @@ data class Settings(
     val pinned: Set<Extra> = emptySet(),
     val memory: Memory = Memory(),
 ) {
-    /** Retour aux valeurs d'origine. L'app garde ce qu'elle a appris : l'accueil déjà vu et le prochain numéro de photo. */
+    /** Retour aux valeurs d'origine. L'app garde ce qu'elle a appris : l'accueil déjà vu, le numéro de photo, le zéro du niveau. */
     fun reset() = Settings(memory = memory)
 }
 
-/** Ce que l'app retient sans que ce soit un choix : jamais remis à zéro, jamais mis dans une sauvegarde. */
+/**
+ * Ce que l'app retient sans que ce soit un choix : jamais remis à zéro, jamais mis dans une sauvegarde.
+ *
+ * @param levelZero angle que lit ce téléphone-ci quand il est droit, en degrés.
+ */
 data class Memory(
     val welcomed: Boolean = false,
     val nextNumber: Int = 1,
     val photoBytes: Long = DEFAULT_PHOTO_BYTES,
+    val levelZero: Float = 0f,
 ) {
     /** Poids moyen d'une photo, corrigé peu à peu par celles qu'on prend : il sert à compter les photos restantes. */
     fun learn(bytes: Long): Memory = copy(photoBytes = (photoBytes * (LEARNING - 1) + bytes) / LEARNING)

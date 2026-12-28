@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
@@ -23,6 +24,7 @@ object SettingsJson {
         put("version", VERSION)
         put("grid", settings.grid.name)
         put("level", settings.level)
+        put("levelSignal", settings.levelSignal.name)
         put("hand", settings.hand.name)
         put("rotationLocked", settings.rotationLocked)
         put("strip", names(settings.strip))
@@ -48,6 +50,7 @@ object SettingsJson {
             put("welcomed", settings.memory.welcomed)
             put("nextNumber", settings.memory.nextNumber)
             put("photoBytes", settings.memory.photoBytes)
+            put("levelZero", settings.memory.levelZero)
         }
     }.toString()
 
@@ -63,6 +66,7 @@ object SettingsJson {
         return Settings(
             grid = json.choice("grid", usual.grid),
             level = json.flag("level", usual.level),
+            levelSignal = json.choice("levelSignal", usual.levelSignal),
             hand = json.choice("hand", usual.hand),
             rotationLocked = json.flag("rotationLocked", usual.rotationLocked),
             strip = json.choices("strip", usual.strip),
@@ -88,6 +92,7 @@ object SettingsJson {
                 welcomed = json.flag("welcomed", usual.memory.welcomed),
                 nextNumber = json.count("nextNumber", usual.memory.nextNumber.toLong()).toInt(),
                 photoBytes = json.count("photoBytes", usual.memory.photoBytes),
+                levelZero = (json["levelZero"] as? JsonPrimitive)?.floatOrNull?.takeIf { it.isFinite() } ?: usual.memory.levelZero,
             ),
         )
     }

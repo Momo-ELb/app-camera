@@ -7,6 +7,7 @@ import android.os.BatteryManager
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import be.elbejjati.camera.engine.Taken
 import be.elbejjati.camera.model.Grid
 import be.elbejjati.camera.model.Memory
 import be.elbejjati.camera.model.PhoneState
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -70,6 +72,17 @@ class StoresTest {
         assertEquals(Grid.DIAGONALS, loaded?.grid)
         assertEquals("le compteur ne voyage pas", 1, loaded?.memory?.nextNumber)
         assertNull(files.load(Uri.fromFile(File(context.cacheDir, "absent.json"))))
+    }
+
+    @Test
+    fun `une photo prêtée se lit par son adresse, et la suivante la remplace`() = runBlocking {
+        val store = MediaPhotoStore(context)
+        val first = store.lend(Taken(byteArrayOf(1, 2, 3), 10))
+        assertEquals("image/jpeg", context.contentResolver.getType(first))
+        assertArrayEquals(byteArrayOf(1, 2, 3), context.contentResolver.openInputStream(first)?.use { it.readBytes() })
+        val second = store.lend(Taken(byteArrayOf(4), 20))
+        assertArrayEquals(byteArrayOf(4), context.contentResolver.openInputStream(second)?.use { it.readBytes() })
+        assertEquals("une seule attend dans le téléphone", listOf("20.jpg"), File(context.cacheDir, "lent").list()?.toList())
     }
 
     @Suppress("DEPRECATION")

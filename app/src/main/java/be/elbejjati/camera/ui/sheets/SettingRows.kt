@@ -1,6 +1,7 @@
 package be.elbejjati.camera.ui.sheets
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,16 +15,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -272,10 +278,19 @@ private fun ActionRowView(row: ActionRow, modifier: Modifier) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AskRowView(row: AskRow, modifier: Modifier) {
     var open by rememberSaveable(row.id) { mutableStateOf(false) }
-    Column(modifier.fillMaxWidth()) {
+    // En bas de la liste, les boutons s'ouvriraient hors de l'écran : la liste remonte pour les montrer.
+    val buttons = remember { BringIntoViewRequester() }
+    LaunchedEffect(open) {
+        if (open) {
+            withFrameNanos { }
+            buttons.bringIntoView()
+        }
+    }
+    Column(modifier.fillMaxWidth().bringIntoViewRequester(buttons)) {
         Row(
             Modifier
                 .fillMaxWidth()

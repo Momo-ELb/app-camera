@@ -63,9 +63,11 @@ import kotlinx.coroutines.delay
 /**
  * Le message du moment, avec sa solution sur un bouton. TalkBack le lit dès qu'il arrive, et il reste plus longtemps pour qui
  * a demandé plus de temps dans les réglages d'accessibilité.
+ *
+ * @param ground fond du message : il se détache de l'image comme d'un volet.
  */
 @Composable
-fun NoteCard(note: Note?, onAnswer: (Note) -> Unit, onExpire: (Note) -> Unit, modifier: Modifier = Modifier) {
+fun NoteCard(note: Note?, onAnswer: (Note) -> Unit, onExpire: (Note) -> Unit, modifier: Modifier = Modifier, ground: Color = Tones.Veil) {
     // Le dernier message reste affiché pendant qu'il s'efface.
     var shown by remember { mutableStateOf(note) }
     if (note != null) shown = note
@@ -83,7 +85,7 @@ fun NoteCard(note: Note?, onAnswer: (Note) -> Unit, onExpire: (Note) -> Unit, mo
                     .widthIn(max = 460.dp)
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Tones.Veil)
+                    .background(ground)
                     .padding(start = 16.dp, top = 13.dp, end = 14.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {

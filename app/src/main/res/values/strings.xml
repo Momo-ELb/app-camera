@@ -77,7 +77,7 @@
     <string name="more_help">Pin what you use often: it moves next to the modes.</string>
     <string name="pin">%1$s next to the modes</string>
     <string name="google_lens" translatable="false">Google Lens</string>
-    <string name="google_lens_help">Translate or identify what you aim at</string>
+    <string name="google_lens_help">Sends what you aim at to Google, to translate or identify it</string>
 
     <!-- Messages : ce qui se passe, puis quoi faire -->
     <string name="note_tele_dark">Too dark for the telephoto lens: the main lens takes over and crops.</string>
@@ -94,6 +94,9 @@
     <string name="note_copied">Copied.</string>
     <string name="note_location_refused">Without permission, photos keep no location.</string>
     <string name="note_photo_failed">The photo could not be taken. Try again.</string>
+    <string name="note_level_wait">Don’t touch the phone…</string>
+    <string name="note_level_set">Level calibrated.</string>
+    <string name="note_level_failed">The phone is moving or leaning too much. Put it down straight, then try again.</string>
     <string name="note_card_full">The SD card is full or missing: photos go to the phone.</string>
     <string name="note_full">No room left for photos.</string>
     <string name="note_camera_busy">Another app is using the camera.</string>
@@ -139,6 +142,15 @@
     <string name="grid_golden">Golden ratio</string>
     <string name="level">Level</string>
     <string name="level_help">Straight horizon, and photos taken lying flat</string>
+    <string name="level_signal">Level signal</string>
+    <string name="level_signal_help">When the phone is straight</string>
+    <string name="level_signal_none">Nothing</string>
+    <string name="level_signal_vibration">Vibration</string>
+    <string name="level_signal_sound">Sound</string>
+    <string name="level_zero">Calibrate the level</string>
+    <string name="level_zero_question">Stand the phone on its edge against a wall, on level furniture. Press, then don’t touch it.</string>
+    <string name="level_zero_do">Calibrate</string>
+    <string name="level_zero_forget">Original setting</string>
     <string name="hand">Hand holding the phone</string>
     <string name="hand_help">The controls move to its side</string>
     <string name="hand_right">Right</string>
@@ -211,6 +223,8 @@
     <!-- Autres mots qu’on peut chercher : ils ne s’affichent jamais -->
     <string name="words_grid">lines horizon composition thirds golden</string>
     <string name="words_level">horizon straight tilt spirit</string>
+    <string name="words_level_signal">level horizon beep buzz haptic alert</string>
+    <string name="words_level_zero">horizon adjust correct crooked zero</string>
     <string name="words_hand">left-handed right-handed lefty</string>
     <string name="words_rotation">orientation landscape portrait turn</string>
     <string name="words_strip">battery remaining information display</string>

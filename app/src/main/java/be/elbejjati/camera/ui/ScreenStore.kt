@@ -15,4 +15,10 @@ class ScreenStore(private val feedback: Feedback) {
     fun edit(change: ScreenState.() -> ScreenState) = _state.update(change)
 
     fun cue(cue: Cue) = feedback.play(cue, now.settings.sounds, now.settings.vibrations)
+
+    /** Une image vient d'être prise : l'écran cligne, et le déclencheur s'entend. */
+    fun shot() {
+        edit { copy(shots = shots + 1) }
+        cue(Cue.SHUTTER)
+    }
 }

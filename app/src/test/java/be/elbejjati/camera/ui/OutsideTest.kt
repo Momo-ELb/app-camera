@@ -3,7 +3,12 @@ package be.elbejjati.camera.ui
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
+import android.net.Uri
 import android.net.wifi.WifiNetworkSuggestion
 import android.provider.Settings
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -76,16 +81,56 @@ class OutsideTest {
         assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, started()!!.action)
         assertNull(outside.open(Effect.StorageSettings))
         assertEquals("android.os.storage.action.MANAGE_STORAGE", started()!!.action)
-        assertNull(outside.open(Effect.OpenLens))
-        assertEquals("com.google.android.googlequicksearchbox", started()!!.`package`)
         assertNull("rien à ouvrir", outside.open(Effect.Close))
         assertNull(started())
+    }
+
+    /** Une autre app, dont ces écrans acceptent une image. */
+    private fun receives(app: String, vararg screens: String) = screens.forEach { screen ->
+        val packages = shadowOf(activity.packageManager)
+        packages.addOrUpdateActivity(
+            ActivityInfo().apply {
+                packageName = app
+                name = screen
+                exported = true
+                applicationInfo = ApplicationInfo().apply { packageName = app }
+            },
+        )
+        val images = IntentFilter(Intent.ACTION_SEND, "image/*").apply { addCategory(Intent.CATEGORY_DEFAULT) }
+        packages.addIntentFilterForActivity(ComponentName(app, screen), images)
+    }
+
+    @Test
+    fun `Google Lens reçoit l'image, sur l'écran que le téléphone indique`() {
+        val photo = FakePhotoStore.LENT
+        receives(LENS, "$LENS.Partage")
+        assertNull(outside.open(Effect.OpenLens(photo)))
+        assertEquals("l'app Lens, faute de mieux", LENS, started()!!.component?.packageName)
+        receives(GOOGLE, "$GOOGLE.Assistant", "$GOOGLE.LensPartage")
+        assertNull(outside.open(Effect.OpenLens(photo)))
+        val sent = started()!!
+        assertEquals("$GOOGLE.LensPartage", sent.component?.className)
+        assertEquals(Intent.ACTION_SEND, sent.action)
+        assertEquals("image/jpeg", sent.type)
+        assertEquals(photo, sent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java))
+        assertEquals(photo, sent.clipData?.getItemAt(0)?.uri)
+        assertTrue("Lens a le droit de lire cette image", sent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+    }
+
+    @Test
+    fun `sans écran nommé Lens, l'app Google choisit elle-même`() {
+        receives(GOOGLE, "$GOOGLE.Recherche")
+        assertNull(outside.open(Effect.OpenLens(FakePhotoStore.LENT)))
+        val sent = started()!!
+        assertEquals(GOOGLE, sent.`package`)
+        assertNull(sent.component)
     }
 
     @Test
     fun `sans app pour répondre, l'utilisateur le sait`() {
         shadowOf(activity.application).checkActivities(true)
         assertEquals(NoteKind.NO_APP, outside.open(code("https://exemple.be")))
+        assertEquals(NoteKind.NO_APP, outside.open(Effect.OpenLens(FakePhotoStore.LENT)))
     }
 
     @Test
@@ -100,4 +145,9 @@ class OutsideTest {
 
     @Test
     fun `la sauvegarde porte sa date`() = assertTrue(Regex("""[a-z-]+-\d{4}-\d\d-\d\d\.json""").matches(outside.backupName()))
+
+    private companion object {
+        const val GOOGLE = "com.google.android.googlequicksearchbox"
+        const val LENS = "com.google.ar.lens"
+    }
 }

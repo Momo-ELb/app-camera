@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Seul dossier que l'app peut montrer à une autre, photo par photo : l'image envoyée à Google Lens. -->
+<paths>
+    <cache-path
+        name="lent"
+        path="lent/" />
+</paths>

@@ -63,7 +63,7 @@ fun Viewfinder(state: ScreenState, rotation: Int, model: CameraViewModel, modifi
 
 @Composable
 private fun LiveLevel(model: CameraViewModel, rotation: Int) {
-    val tilt = remember(rotation) { model.tilt(rotation) }.collectAsStateWithLifecycle(null)
+    val tilt = remember(rotation) { model.level.tilt(rotation) }.collectAsStateWithLifecycle(null)
     Level(tilt, Modifier.fillMaxSize())
 }
 
@@ -71,12 +71,14 @@ private fun LiveLevel(model: CameraViewModel, rotation: Int) {
 @Composable
 private fun BoxScope.Foot(state: ScreenState, model: CameraViewModel) {
     val mark = state.mark
+    // Un volet ouvert couvre le bas de l'image : il affiche lui-même la réponse.
+    val note = state.note?.takeUnless { state.sheet != null && it.kind.answers }
     if (state.note == null && mark?.locks != null) {
         LockChips(mark, model.focus::toggleLock, Modifier.align(Alignment.BottomCenter).padding(12.dp))
     } else if (state.note == null && state.zoom.macro) {
         MacroChip(model.zoom::macroOff, Modifier.align(Alignment.BottomStart).padding(12.dp))
     }
-    NoteCard(state.note, model::answer, model.notes::expire, Modifier.align(Alignment.BottomCenter).padding(12.dp))
+    NoteCard(note, model::answer, model.notes::expire, Modifier.align(Alignment.BottomCenter).padding(12.dp))
 }
 
 /** Reçoit les gestes, et les traduit en points du capteur : ils restent justes quand l'écran tourne. */

@@ -11,10 +11,12 @@ import android.os.storage.StorageManager
 import android.os.storage.StorageVolume
 import android.provider.MediaStore
 import android.util.Log
+import androidx.core.content.FileProvider
 import be.elbejjati.camera.engine.Taken
 import be.elbejjati.camera.model.Storage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 
@@ -29,6 +31,9 @@ interface PhotoStore {
     suspend fun save(photo: Taken, name: String, storage: Storage): Saved
     suspend fun preview(saved: Saved, photo: Taken): LastPhoto
     suspend fun last(): LastPhoto?
+
+    /** Prête la photo à une autre app, le temps qu'elle la lise. La galerie n'en sait rien. */
+    suspend fun lend(photo: Taken): Uri
 }
 
 /** Les photos vont dans DCIM/Camera, là où toutes les galeries et les sauvegardes les cherchent. */
@@ -84,6 +89,15 @@ class MediaPhotoStore(private val context: Context) : PhotoStore {
         }?.let { LastPhoto(it, small(ImageDecoder.createSource(resolver, it))) }
     }
 
+    override suspend fun lend(photo: Taken): Uri = withContext(Dispatchers.IO) {
+        val folder = File(context.cacheDir, LENT)
+        // La précédente a déjà été lue : une seule photo attend dans ce dossier.
+        folder.deleteRecursively()
+        if (!folder.mkdirs()) throw IOException("Pas de place pour $folder")
+        val file = File(folder, "${photo.millis}.jpg").apply { writeBytes(photo.jpeg) }
+        FileProvider.getUriForFile(context, "${context.packageName}.$LENT", file)
+    }
+
     /** Une photo abîmée ou effacée entre-temps laisse le bouton vide, sans plus. */
     private fun small(source: ImageDecoder.Source): Bitmap? = try {
         ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
@@ -99,6 +113,9 @@ class MediaPhotoStore(private val context: Context) : PhotoStore {
         const val TAG = "Photos"
         const val MIME = "image/jpeg"
         const val THUMBNAIL = 180
+
+        /** Dossier des photos prêtées, déclaré dans res/xml/lent_photos.xml. */
+        const val LENT = "lent"
         val FOLDER = "${Environment.DIRECTORY_DCIM}/Camera"
     }
 }

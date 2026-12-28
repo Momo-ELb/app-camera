@@ -70,7 +70,7 @@
     <string name="photo_size">Photos de %1$s</string>
     <string name="more_help">Épingle ce que tu utilises souvent : il passe à côté des modes.</string>
     <string name="pin">%1$s à côté des modes</string>
-    <string name="google_lens_help">Traduire ou identifier ce que tu vises</string>
+    <string name="google_lens_help">Envoie à Google ce que tu vises, pour le traduire ou l’identifier</string>
     <string name="note_tele_dark">Trop sombre pour le téléobjectif : le principal le remplace et recadre.</string>
     <string name="note_tele_close">Trop près pour le téléobjectif : le principal le remplace et recadre.</string>
     <string name="note_too_close">Trop près pour faire le focus.</string>
@@ -85,6 +85,9 @@
     <string name="note_copied">Copié.</string>
     <string name="note_location_refused">Sans autorisation, les photos restent sans position.</string>
     <string name="note_photo_failed">La photo n’a pas pu être prise. Réessaie.</string>
+    <string name="note_level_wait">Ne touche plus le téléphone…</string>
+    <string name="note_level_set">Niveau calibré.</string>
+    <string name="note_level_failed">Le téléphone bouge ou penche trop. Pose-le bien droit, puis réessaie.</string>
     <string name="note_card_full">La carte SD est pleine ou absente : les photos vont dans le téléphone.</string>
     <string name="note_full">Plus de place pour les photos.</string>
     <string name="note_camera_busy">Une autre app utilise la caméra.</string>
@@ -128,6 +131,15 @@
     <string name="grid_golden">Nombre d’or</string>
     <string name="level">Niveau</string>
     <string name="level_help">Horizon droit, et photos prises à plat</string>
+    <string name="level_signal">Signal du niveau</string>
+    <string name="level_signal_help">Quand le téléphone est bien droit</string>
+    <string name="level_signal_none">Rien</string>
+    <string name="level_signal_vibration">Vibration</string>
+    <string name="level_signal_sound">Son</string>
+    <string name="level_zero">Calibrer le niveau</string>
+    <string name="level_zero_question">Pose le téléphone sur la tranche, contre un mur, sur un meuble bien horizontal. Appuie, puis ne le touche plus.</string>
+    <string name="level_zero_do">Calibrer</string>
+    <string name="level_zero_forget">Réglage d’origine</string>
     <string name="hand">Main qui tient le téléphone</string>
     <string name="hand_help">Les commandes passent de son côté</string>
     <string name="hand_right">Droite</string>
@@ -198,6 +210,8 @@
     <string name="search_nothing">Aucun réglage pour « %1$s ». Essaie un autre mot.</string>
     <string name="words_grid">lignes horizon composition cadrage quadrillage</string>
     <string name="words_level">horizon droit penché bulle aplomb</string>
+    <string name="words_level_signal">niveau horizon bip signal haptique alerte</string>
+    <string name="words_level_zero">horizon régler corriger penché zéro</string>
     <string name="words_hand">gaucher droitier</string>
     <string name="words_rotation">orientation paysage portrait tourner</string>
     <string name="words_strip">batterie restant afficher infos</string>

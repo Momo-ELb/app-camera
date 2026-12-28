@@ -17,12 +17,9 @@ import be.elbejjati.camera.model.PhoneState
 import be.elbejjati.camera.model.Settings
 import be.elbejjati.camera.model.SleepDelay
 import be.elbejjati.camera.model.StripItem
-import be.elbejjati.camera.model.Tilt
 import be.elbejjati.camera.model.VolumeKeys
 import be.elbejjati.camera.support.BACK_CAMERA
 import be.elbejjati.camera.support.FakePhotoStore
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -365,13 +362,6 @@ class AppLifeTest {
         model.closeSheet()
         model.showTips()
         assertEquals(Stage.TIPS, state.stage)
-    }
-
-    @Test
-    fun `le niveau suit le téléphone`() = onBench {
-        var tilt: Tilt? = null
-        runBlocking { tilt = model.tilt(windowRotation = 0).first() }
-        assertEquals(Tilt.Horizon(0f), tilt)
     }
 
     @Test

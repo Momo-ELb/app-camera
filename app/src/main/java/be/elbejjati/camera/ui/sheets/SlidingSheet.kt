@@ -58,6 +58,8 @@ import be.elbejjati.camera.ui.theme.Type
 /**
  * Un volet par-dessus le viseur. L'image reste visible : on voit tout de suite l'effet d'une grille ou d'un niveau. Il se
  * ferme par la croix, le geste de retour, un toucher sur l'image, ou en le tirant vers le bas.
+ *
+ * @param note réponse à ce qu'on vient de toucher, posée en bas du contenu.
  */
 @Composable
 fun BoxScope.SlidingSheet(
@@ -67,6 +69,7 @@ fun BoxScope.SlidingSheet(
     hand: Hand,
     onClose: () -> Unit,
     footer: (@Composable ColumnScope.() -> Unit)? = null,
+    note: @Composable (Modifier) -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     BackHandler(enabled = open, onBack = onClose)
@@ -96,7 +99,10 @@ fun BoxScope.SlidingSheet(
                 .semantics { paneTitle = title },
         ) {
             Header(title, portrait, onClose)
-            Column(Modifier.weight(1f), content = content)
+            Box(Modifier.weight(1f)) {
+                Column(Modifier.fillMaxSize(), content = content)
+                note(Modifier.align(Alignment.BottomCenter).padding(12.dp))
+            }
             footer?.invoke(this)
         }
     }

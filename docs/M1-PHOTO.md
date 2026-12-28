@@ -1,8 +1,9 @@
 # M1, Socle et Photo
 
-## À essayer sur le téléphone
+## Essais sur le téléphone
 
-L'émulateur prend de vraies photos, mais il n'a ni les objectifs, ni la touche photo, ni les vitesses du Xperia.
+L'émulateur prend de vraies photos, mais il n'a ni les objectifs, ni la touche photo, ni les vitesses du Xperia. Mohamed a
+essayé la 0.1.0 fin décembre 2026 : tout marche, sauf Google Lens, corrigé dans la 0.1.1.
 
 | Essai | Ce qui doit se passer |
 | --- | --- |
@@ -17,6 +18,8 @@ L'émulateur prend de vraies photos, mais il n'a ni les objectifs, ni la touche 
 | Chaque format, debout et couché | La photo a le bon format et s'affiche dans le bon sens |
 | Téléphone verrouillé, tuile des réglages rapides | L'app s'ouvre par-dessus l'écran verrouillé, sans montrer les photos d'avant |
 | Prendre une photo et quitter aussitôt | La photo est dans la galerie |
+| Google Lens (0.1.1) | L'image cligne, puis Lens s'ouvre sur ce qu'on vise. Rien ne s'ajoute à la galerie |
+| Calibrer le niveau, téléphone posé sur la tranche (0.1.1) | La réponse s'affiche en bas des réglages ; l'horizon devient bleu dans cette position |
 
 ## Choix
 
@@ -29,6 +32,11 @@ L'émulateur prend de vraies photos, mais il n'a ni les objectifs, ni la touche 
 - **Flash et éclairage des selfies réglés à part.** À l'arrière, le flash est coupé d'origine. Devant, l'écran éclaire tout seul
   dans le noir.
 - **La lampe ne se retient pas.** Elle s'éteint en quittant l'app.
+- **Google Lens reçoit une image.** Google n'ouvre le viseur de Lens (`google://lens`) qu'aux apps photo des fabricants, et le
+  referme aussitôt devant les autres. L'app prend donc ce qu'on vise et l'envoie, comme le menu « Partager ». L'image ne passe
+  pas par la galerie et ne contient pas la position.
+- **Le niveau se calibre sur la tranche.** À plat, le bloc des objectifs penche le téléphone : la bulle garde le zéro du
+  fabricant.
 
 ## Mis de côté
 

@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -62,6 +63,12 @@ class Bench(private val test: TestScope, settings: Settings, cameras: Cameras?) 
     /** Ouvre l'app, caméra autorisée. */
     fun open() = apply {
         model.started(allowed = true, locked = false)
+        settle()
+    }
+
+    /** Regarde ce flux comme le ferait l'écran. */
+    fun watch(flow: Flow<*>) {
+        scope.launch { flow.collect { } }
         settle()
     }
 

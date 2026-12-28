@@ -7,11 +7,12 @@ import org.junit.Test
 
 class SettingsJsonTest {
     private val changed = Settings(
-        grid = Grid.GOLDEN, level = false, hand = Hand.LEFT, rotationLocked = true, strip = setOf(StripItem.POSITION, StripItem.FORMAT),
+        grid = Grid.GOLDEN, level = false, levelSignal = LevelSignal.SOUND, hand = Hand.LEFT, rotationLocked = true, strip = setOf(StripItem.POSITION, StripItem.FORMAT),
         tap = TapAction.FOCUS_AND_SHOOT, faces = false, macro = false, codes = false, selfieLight = SelfieLight.WARM,
         volumeKeys = VolumeKeys.EXPOSURE, zoomSpeed = ZoomSpeed.FAST, sounds = Sounds.ALL, vibrations = false, storage = Storage.CARD,
         naming = Naming.NUMBER, position = true, sleep = SleepDelay.NEVER, crashReports = true, format = Format.SQUARE,
-        flash = Flash.ON, selfieFlash = Flash.OFF, pinned = setOf(Extra.LENS), memory = Memory(welcomed = true, nextNumber = 42, photoBytes = 3),
+        flash = Flash.ON, selfieFlash = Flash.OFF, pinned = setOf(Extra.LENS),
+        memory = Memory(welcomed = true, nextNumber = 42, photoBytes = 3, levelZero = -1.25f),
     )
 
     @Test
@@ -24,6 +25,7 @@ class SettingsJsonTest {
     fun `une sauvegarde ne contient que les choix de l'utilisateur`() {
         val backup = SettingsJson.write(changed, withMemory = false)
         assertFalse("nextNumber" in backup)
+        assertFalse("le zéro du niveau est propre à ce téléphone", "levelZero" in backup)
         assertEquals(changed.copy(memory = Memory()), SettingsJson.read(backup))
     }
 

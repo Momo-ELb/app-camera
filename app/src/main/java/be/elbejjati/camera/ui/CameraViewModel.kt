@@ -31,7 +31,6 @@ import be.elbejjati.camera.model.SensorView
 import be.elbejjati.camera.model.Settings
 import be.elbejjati.camera.model.StripItem
 import be.elbejjati.camera.model.TapAction
-import be.elbejjati.camera.model.Tilt
 import be.elbejjati.camera.model.VolumeKeys
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
@@ -51,7 +50,7 @@ import javax.inject.Inject
 
 /**
  * L'écran de l'app. Il ne garde qu'un seul état ; la caméra, les sons et les messages en découlent. Chaque sujet a son
- * morceau : [focus], [zoom], [shutter] et [notes].
+ * morceau : [focus], [zoom], [shutter], [lens], [level] et [notes].
  */
 @HiltViewModel
 class CameraViewModel @Inject constructor(
@@ -74,6 +73,8 @@ class CameraViewModel @Inject constructor(
     val zoom = ZoomHandler(screen, engine, notes, clock, viewModelScope)
     val focus = FocusHandler(screen, engine, motion, notes, viewModelScope) { zoom.tooClose(engine.state.value) }
     val shutter = ShutterHandler(screen, engine, PhotoKeeper(photos, settings, phone), photos, notes, clock, viewModelScope, keeping)
+    val level = LevelHandler(screen, motion, notes, viewModelScope, ::change)
+    val lens = LensHandler(screen, engine, photos, notes, viewModelScope, ::ask)
 
     private val _effects = Channel<Effect>(Channel.BUFFERED)
     val effects: Flow<Effect> = _effects.receiveAsFlow()
@@ -118,9 +119,6 @@ class CameraViewModel @Inject constructor(
             }
         }
     }
-
-    /** Le niveau bouge trente fois par seconde : il ne passe pas par l'état de l'écran. */
-    fun tilt(windowRotation: Int): Flow<Tilt?> = motion.gravity.map { Tilt.of(it.x, it.y, it.z, windowRotation) }.distinctUntilChanged()
 
     private fun settingsChanged(new: Settings) {
         val first = state.value.stage == Stage.LOADING
@@ -173,6 +171,7 @@ class CameraViewModel @Inject constructor(
         sleeping?.cancel()
         shutter.cancelTimer()
         shutter.release()
+        lens.cancel()
         screen.edit { copy(torch = null) }
         engine.close()
     }
@@ -257,7 +256,8 @@ class CameraViewModel @Inject constructor(
     /** Un cran passe sous le doigt. */
     fun notch() = screen.cue(Cue.NOTCH)
 
-    fun open(sheet: Sheet) = screen.edit { copy(sheet = sheet, panel = null) }
+    /** Ouvre un volet. La réponse à un geste d'avant n'y a pas sa place. */
+    fun open(sheet: Sheet) = screen.edit { copy(sheet = sheet, panel = null, note = note?.takeUnless { it.kind.answers }) }
 
     fun closeSheet() = screen.edit { copy(sheet = null) }
 
