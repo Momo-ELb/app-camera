@@ -36,9 +36,10 @@ interface MotionSource {
 class SensorMotionSource(private val context: Context) : MotionSource {
     private val sensors = context.getSystemService(SensorManager::class.java)
 
-    override val gravity: Flow<Gravity> = sensor(Sensor.TYPE_GRAVITY) { Gravity(it[0], it[1], it[2]) }
+    // L'horizon doit suivre la main sans à-coups ; la visée, elle, ne sert qu'à voir un grand mouvement.
+    override val gravity: Flow<Gravity> = sensor(Sensor.TYPE_GRAVITY, SensorManager.SENSOR_DELAY_GAME) { Gravity(it[0], it[1], it[2]) }
 
-    override val pose: Flow<Pose> = sensor(Sensor.TYPE_GAME_ROTATION_VECTOR) { values ->
+    override val pose: Flow<Pose> = sensor(Sensor.TYPE_GAME_ROTATION_VECTOR, SensorManager.SENSOR_DELAY_UI) { values ->
         val quaternion = FloatArray(QUATERNION).also { SensorManager.getQuaternionFromVector(it, values) }
         Pose(quaternion[1], quaternion[2], quaternion[3], quaternion[0])
     }
@@ -53,7 +54,7 @@ class SensorMotionSource(private val context: Context) : MotionSource {
         awaitClose { listener.disable() }
     }.conflate()
 
-    private fun <T> sensor(type: Int, read: (FloatArray) -> T): Flow<T> = callbackFlow {
+    private fun <T> sensor(type: Int, delay: Int, read: (FloatArray) -> T): Flow<T> = callbackFlow {
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
                 trySend(read(event.values))
@@ -61,7 +62,7 @@ class SensorMotionSource(private val context: Context) : MotionSource {
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         }
-        sensors.getDefaultSensor(type)?.let { sensors.registerListener(listener, it, SensorManager.SENSOR_DELAY_UI) }
+        sensors.getDefaultSensor(type)?.let { sensors.registerListener(listener, it, delay) }
         awaitClose { sensors.unregisterListener(listener) }
     }.conflate()
 

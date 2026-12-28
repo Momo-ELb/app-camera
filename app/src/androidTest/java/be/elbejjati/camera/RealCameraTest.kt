@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Instrumentation
 import android.content.ContentUris
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.BitmapFactory
 import android.media.ExifInterface
 import android.net.Uri
@@ -32,7 +33,6 @@ import be.elbejjati.camera.ui.Panel
 import be.elbejjati.camera.ui.ScreenState
 import be.elbejjati.camera.ui.TestTags
 import be.elbejjati.camera.ui.Timer
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -84,11 +84,7 @@ class RealCameraTest {
         waitForLive()
     }
 
-    @After
-    fun backToNormal() {
-        device.setOrientationNatural()
-        device.unfreezeRotation()
-    }
+    private fun turn(orientation: Int) = compose.activityRule.scenario.onActivity { it.requestedOrientation = orientation }
 
     private fun exists(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
 
@@ -226,7 +222,8 @@ class RealCameraTest {
 
     @Test
     fun coucheLEcranTourneEtLaPhotoAussi() {
-        device.setOrientationLeft()
+        // L'app suit le capteur, pas le verrou d'Android. L'essai de l'APK livré, lui, penche vraiment le téléphone.
+        turn(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)
         compose.waitUntil(START_MS) { compose.activity.resources.configuration.run { screenWidthDp > screenHeightDp } }
         waitForLive()
         SystemClock.sleep(SETTLE_MS)
@@ -282,7 +279,7 @@ class RealCameraTest {
             compose.runOnUiThread { model.shutter.press() }
             device.pressHome()
         }
-        assertTrue("la caméra est rendue aux autres apps", !state.live)
+        compose.waitUntil("la caméra est rendue aux autres apps", SHORT_MS) { !state.live }
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         waitForLive()
         photosAfter(1) { press(TestTags.SHUTTER) }

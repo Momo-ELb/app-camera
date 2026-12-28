@@ -1,11 +1,13 @@
 """Essaie l'APK livré, optimisé par R8, sur l'émulateur : le test end-to-end ne couvre que la version de débogage.
 
-Installe l'app en français et s'en sert comme un utilisateur : accueil, aides, photo, réglages. Vérifie que la photo est dans
-la galerie et qu'aucune erreur n'a fermé l'app. Garde une capture de chaque écran dans e2e/.
+Installe l'app en français et s'en sert comme un utilisateur : accueil, aides, photo, téléphone couché, réglages. Vérifie que
+les photos sont dans la galerie, dans le bon sens, et qu'aucune erreur n'a fermé l'app. Garde une capture de chaque écran dans
+e2e/.
 
 Usage : python3 scripts/smoke_app.py out/app/Camera-x.y.z.apk
 """
 import re
+import struct
 import subprocess
 import sys
 import time
@@ -60,6 +62,38 @@ def photos():
     return adb("shell", "content", "query", "--uri", PICTURES, "--projection", "_id:_display_name").count("Row:")
 
 
+def take_photo():
+    """Prend une photo. @return True si elle s'affiche en largeur."""
+    before = photos()
+    tap("Prendre une photo")
+    end = time.time() + 30
+    while photos() <= before:
+        if time.time() > end:
+            fail("La photo n'est pas arrivée dans la galerie")
+        time.sleep(1)
+    rows = adb("shell", "content", "query", "--uri", PICTURES, "--projection", "_id:width:height:orientation")
+    found = re.findall(r"_id=(\d+), width=(\d+), height=(\d+), orientation=(\w+)", rows)
+    _, width, height, orientation = max(found, key=lambda row: int(row[0]))
+    turned = orientation in ("90", "270")
+    return (int(width) > int(height)) != turned
+
+
+def screen_is_wide():
+    width, height = struct.unpack(">II", adb("exec-out", "screencap", "-p", binary=True)[16:24])
+    return width > height
+
+
+def lean(acceleration, wide):
+    """Penche le téléphone par ses capteurs, puis attend que l'écran tourne avec lui."""
+    adb("emu", "sensor", "set", "acceleration", acceleration)
+    end = time.time() + 30
+    while screen_is_wide() != wide:
+        if time.time() > end:
+            fail(f"L'écran n'a pas suivi le téléphone : {adb('emu', 'sensor', 'get', 'acceleration').strip()}")
+        time.sleep(1)
+    time.sleep(2)
+
+
 def main():
     adb("uninstall", PACKAGE)
     print(adb("install", sys.argv[1]).strip())
@@ -77,13 +111,13 @@ def main():
     wait_for("Prendre une photo")
     time.sleep(2)
     capture("viseur")
-    before = photos()
-    tap("Prendre une photo")
-    end = time.time() + 30
-    while photos() <= before:
-        if time.time() > end:
-            fail("La photo n'est pas arrivée dans la galerie")
-        time.sleep(1)
+    if take_photo():
+        fail("Téléphone debout, la photo est couchée")
+    lean("9.81:0:0", wide=True)
+    capture("paysage")
+    if not take_photo():
+        fail("Téléphone couché, la photo est debout")
+    lean("0:9.81:0", wide=False)
     tap("Réglages")
     wait_for("Grille")
     capture("reglages")
@@ -94,7 +128,7 @@ def main():
     time.sleep(3)
     drawn = re.search(r"Fully drawn " + re.escape(PACKAGE) + r"\S*: (\S+)", adb("logcat", "-d", "-s", "ActivityTaskManager:I"))
     print(start.strip())
-    print(f"APK livré : photo prise, sans erreur. Première image de la caméra : {drawn.group(1) if drawn else 'non mesurée'} (émulateur).")
+    print(f"APK livré : photos prises debout et couché, sans erreur. Première image de la caméra : {drawn.group(1) if drawn else 'non mesurée'} (émulateur).")
 
 
 if __name__ == "__main__":

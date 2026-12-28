@@ -17,8 +17,9 @@ import be.elbejjati.camera.model.SensorPoint
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
@@ -46,6 +47,9 @@ class Shooter(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Reading>) = size > WAITING_READINGS
     }
     private val waiting = ArrayDeque<CompletableDeferred<ByteArray>>()
+
+    /** Photos demandées et pas encore reçues, y compris celles qui attendent le focus ou le flash. */
+    private val asked = MutableStateFlow(0)
     private val room = Semaphore(PHOTOS_AT_ONCE)
     private var controls = Controls()
     private var spot: SensorPoint? = null
@@ -91,7 +95,16 @@ class Shooter(
         refresh()
     }
 
-    suspend fun photo(request: PhotoRequest, onShutter: () -> Unit): ByteArray = room.withPermit {
+    suspend fun photo(request: PhotoRequest, onShutter: () -> Unit): ByteArray {
+        asked.update { it + 1 }
+        try {
+            return room.withPermit { take(request, onShutter) }
+        } finally {
+            asked.update { it - 1 }
+        }
+    }
+
+    private suspend fun take(request: PhotoRequest, onShutter: () -> Unit): ByteArray {
         awaitSharp()
         val flash = controls.torch == null && controls.flash != FlashUse.OFF && spec.hasFlash
         if (flash) measureFlash()
@@ -109,7 +122,7 @@ class Shooter(
         waiting += jpeg
         try {
             ask("photo") { session.captureSingleRequest(capture, executor, Shot(onShutter, jpeg)) }
-            withTimeoutOrNull(PHOTO_MS) { jpeg.await() } ?: throw CameraFailure(Trouble.FAILED, "photo : pas de réponse en $PHOTO_MS ms")
+            return withTimeoutOrNull(PHOTO_MS) { jpeg.await() } ?: throw CameraFailure(Trouble.FAILED, "photo : pas de réponse en $PHOTO_MS ms")
         } finally {
             waiting -= jpeg
         }
@@ -133,7 +146,7 @@ class Shooter(
 
     /** Attend les photos en cours : quitter l'app juste après l'appui ne doit pas en perdre une. */
     suspend fun finish() {
-        withTimeoutOrNull(PHOTO_MS) { waiting.toList().joinAll() }
+        withTimeoutOrNull(PHOTO_MS) { asked.first { it == 0 } }
         try {
             session.stopRepeating()
         } catch (_: CameraAccessException) {

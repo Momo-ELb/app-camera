@@ -185,6 +185,8 @@ class Camera2Engine(manager: CameraManager, private val watchman: Watchman, priv
 
     /** Une panne passe souvent toute seule : on réessaie avant d'en parler, puis on attend un geste ou que la caméra se libère. */
     private suspend fun recover(id: String, trouble: Trouble) {
+        // Un pilote qui tombe a peut-être trop de flux à remplir : on lui en demandera moins la prochaine fois.
+        if (trouble == Trouble.FAILED) complete.keys.filter { it.first == id }.forEach { complete[it] = false }
         if (trouble != Trouble.DISABLED && failures++ < QUIET_TRIES) {
             delay(AGAIN_MS)
             return

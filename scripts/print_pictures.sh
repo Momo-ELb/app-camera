@@ -2,6 +2,7 @@
 # Met les captures d'écran dans le log de la CI, réduites et encodées : on peut les relire sans télécharger les rapports.
 # Usage : scripts/print_pictures.sh image…
 set -u
+command -v convert > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick; } > /dev/null 2>&1
 for picture in "$@"; do
   [ -f "$picture" ] || continue
   echo "::group::Image $(basename "$picture")"
