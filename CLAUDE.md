@@ -40,7 +40,7 @@ ui/         écran unique, ViewModel
   téléphone : il est noté CRASHED et sauté à la reprise.
 - Ordre : les tests qui peuvent faire tomber le service caméra (48 MP, poses au-delà de la limite) passent en dernier.
 - `Bench` change un seul réglage à la fois et revient à la normale après chaque essai. Un effet n'est retenu que s'il
-  dépasse les variations naturelles de la scène.
+  dépasse les variations naturelles de la scène et se répète au second essai.
 - Une réponse du téléphone ne suffit pas : les expositions sont vérifiées sur les pixels, les poses longues au chronomètre.
 
 ## Tests et CI

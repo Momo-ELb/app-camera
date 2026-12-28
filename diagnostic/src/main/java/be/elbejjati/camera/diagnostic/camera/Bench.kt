@@ -6,6 +6,7 @@ import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import android.util.Size
+import be.elbejjati.camera.diagnostic.model.Change
 import be.elbejjati.camera.diagnostic.model.Effect
 import be.elbejjati.camera.diagnostic.model.FrameStats
 import be.elbejjati.camera.diagnostic.model.Sample
@@ -124,18 +125,34 @@ class Bench(
         return sample
     }
 
-    /** @param honoured compare ce que le téléphone dit avoir appliqué à ce qui était demandé. */
+    /**
+     * Essaie un réglage. S'il change quelque chose, l'essai est refait et seul ce qui se répète est retenu.
+     *
+     * @param honoured compare ce que le téléphone dit avoir appliqué à ce qui était demandé.
+     */
     suspend fun trial(
         label: String,
         settle: Int = SETTLE,
         honoured: (TotalCaptureResult) -> Boolean,
         configure: CaptureRequest.Builder.() -> Unit,
     ): Trial {
-        val sample = sample(settle, configure = configure)
+        val first = compare(settle, honoured, configure)
+        if (first.changes.isEmpty()) return Trial(label, first.honoured, emptyList(), first.sample)
+        val second = compare(settle, honoured, configure)
+        return Trial(label, second.honoured, Effect.confirmed(first.changes, second.changes), second.sample)
+    }
+
+    private class Comparison(val sample: Sample, val honoured: Boolean, val changes: List<Change>)
+
+    private suspend fun compare(
+        settle: Int,
+        honoured: (TotalCaptureResult) -> Boolean,
+        configure: CaptureRequest.Builder.() -> Unit,
+    ): Comparison {
+        val sample = sample(settle, configure)
         val accepted = last?.let(honoured) ?: false
         val before = references.toList()
-        reference()
-        return Trial(label, accepted, Effect.detect(before + references.last(), sample), sample)
+        return Comparison(sample, accepted, Effect.detect(before + reference(), sample))
     }
 
     companion object {

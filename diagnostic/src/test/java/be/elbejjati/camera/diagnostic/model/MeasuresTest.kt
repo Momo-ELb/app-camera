@@ -99,18 +99,33 @@ class MeasuresTest {
     }
 
     @Test
+    fun `un effet doit se répéter dans le même sens`() {
+        val brighter = listOf(Change("luma", up = true), Change("blue", up = false))
+        assertEquals(listOf("luma", "blue"), Effect.confirmed(brighter, brighter))
+        assertEquals(listOf("blue"), Effect.confirmed(brighter, listOf(Change("luma", up = false), Change("blue", up = false))))
+        assertEquals(emptyList<String>(), Effect.confirmed(brighter, emptyList()))
+    }
+
+    @Test
+    fun `le sens d'un effet est connu`() {
+        val references = List(3) { sample(luma = 100.0) }
+        assertEquals(listOf(Change("luma", up = true)), Effect.detect(references, sample(luma = 140.0)))
+        assertEquals(listOf(Change("luma", up = false)), Effect.detect(references, sample(luma = 60.0)))
+    }
+
+    @Test
     fun `un effet n'est retenu que s'il dépasse les variations de la scène`() {
         val references = listOf(sample(luma = 100.0), sample(luma = 104.0))
-        assertEquals(emptyList<String>(), Effect.detect(references, sample(luma = 112.0)))
-        assertEquals(listOf("luma"), Effect.detect(references, sample(luma = 140.0)))
+        assertEquals(emptyList<String>(), changed(references, sample(luma = 112.0)))
+        assertEquals(listOf("luma"), changed(references, sample(luma = 140.0)))
     }
 
     @Test
     fun `un changement de vitesse et d'ISO est vu, pas une petite variation`() {
         val references = listOf(sample(exposureNs = 10_000_000, iso = 100))
-        assertEquals(listOf("exposure", "iso"), Effect.detect(references, sample(exposureNs = 2_000_000, iso = 500)))
-        assertEquals(emptyList<String>(), Effect.detect(references, sample(exposureNs = 10_900_000, iso = 108)))
-        assertEquals(emptyList<String>(), Effect.detect(emptyList(), sample()))
+        assertEquals(listOf("exposure", "iso"), changed(references, sample(exposureNs = 2_000_000, iso = 500)))
+        assertEquals(emptyList<String>(), changed(references, sample(exposureNs = 10_900_000, iso = 108)))
+        assertEquals(emptyList<String>(), changed(emptyList(), sample()))
     }
 
     @Test
@@ -118,10 +133,12 @@ class MeasuresTest {
         val random = Random(3)
         fun view(shift: Int) = Sample(sample().stats, null, null, grid = FloatArray(400) { ((it + shift) % 20) * 10f + random.nextFloat() })
         val references = listOf(view(0), view(0), view(0))
-        assertEquals(emptyList<String>(), Effect.detect(references, view(0)))
-        assertEquals(listOf("image"), Effect.detect(references, view(4)))
-        assertEquals(emptyList<String>(), Effect.detect(references.take(1), view(4)))
+        assertEquals(emptyList<String>(), changed(references, view(0)))
+        assertEquals(listOf("image"), changed(references, view(4)))
+        assertEquals(emptyList<String>(), changed(references.take(1), view(4)))
     }
+
+    private fun changed(references: List<Sample>, trial: Sample) = Effect.detect(references, trial).map { it.name }
 
     private fun sample(luma: Double = 100.0, exposureNs: Long? = 10_000_000, iso: Int? = 100) =
         Sample(FrameStats(luma, 40.0, 300.0, 2.0, 128.0, 128.0, 0.0, 0.0), exposureNs, iso)

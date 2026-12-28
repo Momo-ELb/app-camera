@@ -19,6 +19,7 @@ import be.elbejjati.camera.diagnostic.camera.take
 import be.elbejjati.camera.diagnostic.engine.MeasureFiles
 import be.elbejjati.camera.diagnostic.engine.ProbeProgress
 import be.elbejjati.camera.diagnostic.engine.ProbeRunner
+import be.elbejjati.camera.diagnostic.model.Change
 import be.elbejjati.camera.diagnostic.model.CommandState
 import be.elbejjati.camera.diagnostic.model.Effect
 import be.elbejjati.camera.diagnostic.model.Lens
@@ -31,6 +32,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.math.abs
@@ -137,30 +139,32 @@ class VendorProbes(private val lab: CameraLab, private val files: MeasureFiles) 
 
     /**
      * Le traitement photo complet du téléphone, demandé par ses commandes privées : HDR, réduction de bruit multi-images et
-     * nuit en automatique. La photo est comparée à des photos ordinaires prises avant et après elle, qui donnent la
-     * variation normale d'une photo à l'autre.
+     * nuit en automatique. Deux photos ainsi demandées sont comparées à des photos ordinaires prises avant, entre et après
+     * elles, qui donnent la variation normale d'une photo à l'autre.
      */
     suspend fun photo(lens: Lens): JsonObject = lab.withCamera(lens.id) { camera ->
         val tags = VendorTags(camera.info)
         val offered = PHOTO_RECIPE.keys.filter { tags.knows(camera, it) }
         if (offered.isEmpty()) return@withCamera notOffered(offered)
-        val before = List(2) { takePhoto(camera, tags, recipe = false) }
-        val full = takePhoto(camera, tags, recipe = true)
-        val plain = takePhoto(camera, tags, recipe = false)
-        files.save("compare-${lens.id}-android${MeasureFiles.PHOTO}", JpegMath.crop(plain.jpeg))
-        files.save("compare-${lens.id}-vendor${MeasureFiles.PHOTO}", JpegMath.crop(full.jpeg))
-        val effect = Effect.detect((before + plain).map { it.sample }, full.sample)
+        val plain = arrayListOf(takePhoto(camera, tags, recipe = false))
+        val full = ArrayList<Taken>()
+        repeat(2) {
+            full += takePhoto(camera, tags, recipe = true)
+            plain += takePhoto(camera, tags, recipe = false)
+        }
+        files.save("compare-${lens.id}-android${MeasureFiles.PHOTO}", JpegMath.crop(plain.last().jpeg))
+        files.save("compare-${lens.id}-vendor${MeasureFiles.PHOTO}", JpegMath.crop(full.last().jpeg))
+        val usual = plain.map { it.sample }
+        val effect = Effect.confirmed(Effect.detect(usual, full.first().sample), Effect.detect(usual, full.last().sample))
         buildJsonObject {
             put("offered", Describe.value(offered))
-            put("active", ACTIVE.any { tags.makerEcho(full.result, it) == 1.0 })
+            put("active", ACTIVE.any { tags.makerEcho(full.last().result, it) == 1.0 })
             put("visible", effect.isNotEmpty())
             put("effect", Describe.value(effect))
-            put("android", JsonArray((before + plain).map { it.sample.toJson() }))
-            put("vendor", full.sample.toJson())
-            put("androidMs", plain.delayMs)
-            put("vendorMs", full.delayMs)
-            put("androidResult", Describe.result(plain.result, only = VendorTags.MAKER))
-            put("vendorResult", Describe.result(full.result, only = VendorTags.MAKER))
+            put("android", JsonArray(plain.map { it.toJson() }))
+            put("vendor", JsonArray(full.map { it.toJson() }))
+            put("androidResult", Describe.result(plain.last().result, only = VendorTags.MAKER))
+            put("vendorResult", Describe.result(full.last().result, only = VendorTags.MAKER))
         }
     }
 
@@ -176,6 +180,8 @@ class VendorProbes(private val lab: CameraLab, private val files: MeasureFiles) 
 
     private class Taken(val jpeg: ByteArray, val result: TotalCaptureResult, val delayMs: Long) {
         val sample: Sample = JpegMath.sample(jpeg)
+
+        fun toJson() = JsonObject(sample.toJson() + ("delayMs" to JsonPrimitive(delayMs)))
     }
 
     private suspend fun takePhoto(camera: LabCamera, tags: VendorTags, recipe: Boolean): Taken {
@@ -228,13 +234,12 @@ class VendorProbes(private val lab: CameraLab, private val files: MeasureFiles) 
         private var usual: List<Sample>? = null
 
         suspend fun trial(name: String, value: Double): JsonObject = try {
-            val before = usual ?: measure(emptyMap()).samples
-            val trial = measure(mapOf(name to value))
-            if (trial.known) compared(name, value, before, trial) else buildJsonObject {
-                usual = before
-                put("command", name)
-                put("offered", false)
-                put("honoured", false)
+            val first = compare(name, value)
+            if (first.changes.isEmpty()) {
+                describe(name, value, first, emptyList())
+            } else {
+                val second = compare(name, value)
+                describe(name, value, second, Effect.confirmed(first.changes, second.changes))
             }
         } catch (stop: CancellationException) {
             throw stop
@@ -250,15 +255,21 @@ class VendorProbes(private val lab: CameraLab, private val files: MeasureFiles) 
             }
         }
 
-        private suspend fun compared(name: String, value: Double, before: List<Sample>, trial: VideoSamples): JsonObject {
-            val after = measure(emptyMap()).samples
+        private suspend fun compare(name: String, value: Double): Comparison {
+            val before = usual ?: measure(emptyMap()).samples
+            val trial = measure(mapOf(name to value))
+            // Inutile de comparer si le téléphone ne connaît pas la commande : rien n'a été envoyé.
+            val after = if (trial.known) measure(emptyMap()).samples else before
             usual = after
-            val effect = Effect.detect(before + after, trial.samples.last())
-            val echo = trial.echo(name)
+            return Comparison(trial, if (trial.known) Effect.detect(before + after, trial.samples.last()) else emptyList())
+        }
+
+        private fun describe(name: String, value: Double, last: Comparison, effect: List<String>): JsonObject {
+            val echo = last.trial.echo(name)
             return buildJsonObject {
                 put("command", name)
                 put("value", value)
-                put("offered", true)
+                put("offered", last.trial.known)
                 put("echo", echo)
                 put("effect", Describe.value(effect))
                 // Certaines commandes ne sont jamais relues : l'image tranche. Une valeur relue différente est un refus.
@@ -277,6 +288,8 @@ class VendorProbes(private val lab: CameraLab, private val files: MeasureFiles) 
             VideoSamples(List(VIDEO_SAMPLES) { bench.sample() }, commands.keys.all { tags.knows(camera, it) }, tags, bench.last)
         }
     }
+
+    private class Comparison(val trial: VideoSamples, val changes: List<Change>)
 
     private class VideoSamples(val samples: List<Sample>, val known: Boolean, private val tags: VendorTags, private val result: TotalCaptureResult?) {
         fun echo(name: String) = result?.let { tags.makerEcho(it, name) }
@@ -321,7 +334,7 @@ class VendorProbes(private val lab: CameraLab, private val files: MeasureFiles) 
     }
 
     private companion object {
-        const val BUDGET_MS = 130_000L
+        const val BUDGET_MS = 240_000L
         const val ECHO_TOLERANCE = 0.001
         const val PHOTO_MS = 15_000L
         const val PREPARE_EXPOSURE = 2.0

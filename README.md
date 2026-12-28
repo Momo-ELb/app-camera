@@ -8,7 +8,7 @@ Une petite app qui interroge le téléphone : caméras, RAW en continu, pose max
 commandes privées du fabricant. Elle répond à 32 questions, dont dépendent les choix des milestones suivantes.
 
 1. Installer `Diagnostic-camera-<version>.apk` depuis la dernière [release](../../releases).
-2. Caler le téléphone debout, objectifs vers une pièce éclairée, puis lancer le diagnostic (environ 8 minutes).
+2. Caler le téléphone debout, objectifs vers une pièce éclairée, puis lancer le diagnostic (environ 10 minutes).
 3. Suivre les quatre étapes à la main, puis partager le rapport.
 
 L'app n'a pas accès à Internet : le rapport ne sort du téléphone que si on le partage.

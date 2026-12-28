@@ -51,7 +51,7 @@ class DiagnosticPlan(context: Context, private val lab: CameraLab, files: Measur
                 add(Probe("correction.${lens.id}", ProbeTitle.LENS_CORRECTION, lens.id, expectedSeconds = 5) { render.lensCorrection(lens) })
             }
             // Les traitements du téléphone peuvent être réservés à la caméra combinée, qui réunit les trois objectifs.
-            logical?.let { lens -> add(Probe("vendorphoto.${lens.id}", ProbeTitle.VENDOR_PHOTO, lens.id, expectedSeconds = 14) { vendor.photo(lens) }) }
+            logical?.let { lens -> add(Probe("vendorphoto.${lens.id}", ProbeTitle.VENDOR_PHOTO, lens.id, expectedSeconds = 18) { vendor.photo(lens) }) }
             add(Probe("microphones", ProbeTitle.MICROPHONES, expectedSeconds = 5) { sound.measure() })
             main?.let { addAll(MainTests(it, logical).risky()) }
         }
@@ -66,7 +66,7 @@ class DiagnosticPlan(context: Context, private val lab: CameraLab, files: Measur
         fun all(): List<Probe> = buildList {
             add(test("bracket", ProbeTitle.BRACKETING, seconds = 8) { lens, progress -> raw.bracket(lens, progress) })
             add(test("burst", ProbeTitle.BURST, seconds = 10) { lens, progress -> still.burst(lens, progress) })
-            add(test("render", ProbeTitle.RENDERING, seconds = 24) { lens, progress -> render.render(lens, progress) })
+            add(test("render", ProbeTitle.RENDERING, seconds = 28) { lens, progress -> render.render(lens, progress) })
             add(test("torch", ProbeTitle.TORCH, seconds = 5, ::hasTorchLevels) { lens, _ -> render.torch(lens) })
             add(test("formats", ProbeTitle.FORMATS, seconds = 14, ::hasUltraHdr) { lens, _ -> still.formats(lens) })
             add(test("stabilization", ProbeTitle.STABILIZATION, seconds = 5, ::hasStabilization) { lens, _ -> render.stabilization(lens) })
@@ -74,9 +74,9 @@ class DiagnosticPlan(context: Context, private val lab: CameraLab, files: Measur
                 val seconds = if (case.highSpeed) 12 else 6
                 add(test(id, ProbeTitle.VIDEO, seconds, { video.isDeclared(it, case) }) { lens, _ -> video.record(lens, case) })
             }
-            add(test("vendor", ProbeTitle.VENDOR_COMMANDS, seconds = 100) { lens, progress -> vendor.commands(lens, progress) })
-            add(test("vendorphoto", ProbeTitle.VENDOR_PHOTO, seconds = 14) { lens, _ -> vendor.photo(lens) })
-            add(test("vendorvideo", ProbeTitle.VENDOR_VIDEO, seconds = 20) { lens, _ -> vendor.video(lens) })
+            add(test("vendor", ProbeTitle.VENDOR_COMMANDS, seconds = 180) { lens, progress -> vendor.commands(lens, progress) })
+            add(test("vendorphoto", ProbeTitle.VENDOR_PHOTO, seconds = 18) { lens, _ -> vendor.photo(lens) })
+            add(test("vendorvideo", ProbeTitle.VENDOR_VIDEO, seconds = 28) { lens, _ -> vendor.video(lens) })
         }
 
         fun risky(): List<Probe> = listOf(

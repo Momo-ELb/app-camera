@@ -24,9 +24,15 @@ class Sample(
     }
 }
 
+/** Une mesure qui a changé, et dans quel sens. */
+data class Change(val name: String, val up: Boolean)
+
 /**
  * Compare une mesure à celles du même viseur sans le réglage. Un écart ne compte que s'il dépasse à la fois un seuil fixe
  * et les variations naturelles de la scène (une lampe qui scintille, un nuage qui passe).
+ *
+ * Un seul essai peut encore tomber sur un hasard : on refait donc tout essai qui a changé quelque chose, et on ne retient
+ * que ce qui change deux fois dans le même sens ([confirmed]).
  */
 object Effect {
     private const val SPREAD_FACTOR = 4.0
@@ -46,9 +52,12 @@ object Effect {
         Metric("iso", floor = 0.15, relative = true) { it.iso?.toDouble() },
     )
 
-    /** Noms des mesures qui ont vraiment changé ; « image » si l'image diffère point par point. */
-    fun detect(references: List<Sample>, trial: Sample): List<String> =
-        measures(references, trial) + listOfNotNull("image".takeIf { imageChanged(references, trial) })
+    /** Ce qui a changé ; « image » si l'image diffère point par point. */
+    fun detect(references: List<Sample>, trial: Sample): List<Change> =
+        measures(references, trial) + listOfNotNull(Change("image", up = true).takeIf { imageChanged(references, trial) })
+
+    /** Noms de ce qui a changé aux deux essais, dans le même sens. */
+    fun confirmed(first: List<Change>, second: List<Change>): List<String> = first.filter { it in second }.map { it.name }
 
     private fun imageChanged(references: List<Sample>, trial: Sample): Boolean {
         if (references.size < 2) return false
@@ -62,13 +71,13 @@ object Effect {
         return first.indices.sumOf { abs(first[it] - second[it]).toDouble() } / first.size
     }
 
-    private fun measures(references: List<Sample>, trial: Sample): List<String> = metrics.mapNotNull { metric ->
+    private fun measures(references: List<Sample>, trial: Sample): List<Change> = metrics.mapNotNull { metric ->
         val base = references.mapNotNull(metric.read)
         val value = metric.read(trial)
         if (base.isEmpty() || value == null) return@mapNotNull null
         val mean = base.average()
         val floor = if (metric.relative) metric.floor * abs(mean) else metric.floor
         val spread = (base.max() - base.min()) * SPREAD_FACTOR
-        metric.name.takeIf { abs(value - mean) > maxOf(floor, spread) }
+        Change(metric.name, up = value > mean).takeIf { abs(value - mean) > maxOf(floor, spread) }
     }
 }

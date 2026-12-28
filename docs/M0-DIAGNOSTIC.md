@@ -17,7 +17,7 @@
 | `stabilization.<id>`, `correction.<id>` | Niveaux acceptés, et effet sur l'image | M5, M7 |
 | `video…<id>` | Deux secondes vraiment encodées, viseur ouvert : 24 à 120 fps, HLG | M5, M6 |
 | `vendor.<id>` | Les commandes privées que le téléphone annonce, une par une | M1 à M8 |
-| `vendorphoto.<id>`, `vendorvideo.<id>` | Traitement photo et vidéo du téléphone, comparé à des prises ordinaires faites avant et après ; LUT du viseur | M2, M5, M7 |
+| `vendorphoto.<id>`, `vendorvideo.<id>` | Traitement photo et vidéo du téléphone, comparé à des prises ordinaires faites avant, entre et après ; LUT du viseur | M2, M5, M7 |
 | `zoom` | Objectif réellement utilisé à chaque zoom | M1 |
 | `microphones` | Micros et directions que l'app peut choisir, stéréo | M5 |
 | `fullres.<id>` | 48 MP, puis trois secondes d'attente pour voir si la caméra survit | M3 |
@@ -29,7 +29,8 @@
 `mesures/` contient les photos réduites, des carrés RAW de 512 × 512 pixels (16 bits, petit-boutiste) et les deux photos
 comparées du test `vendorphoto`.
 
-Seuils des réponses : `model/Verdicts.kt`.
+Seuils des réponses : `model/Verdicts.kt`. Un « effect » n'est noté que s'il s'est produit deux fois de suite, dans le même
+sens, et s'il dépasse les variations naturelles de la scène.
 
 `python3 scripts/print_report.py <rapport.zip>` affiche les réponses et toutes les mesures ; avec un nom de test en plus
 (`raw`, `vendor.2`), seulement celles de ce test.
