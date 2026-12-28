@@ -14,6 +14,7 @@ import be.elbejjati.camera.diagnostic.camera.ImageMath
 import be.elbejjati.camera.diagnostic.camera.JpegMath
 import be.elbejjati.camera.diagnostic.camera.LabCamera
 import be.elbejjati.camera.diagnostic.camera.Outputs
+import be.elbejjati.camera.diagnostic.camera.Trial
 import be.elbejjati.camera.diagnostic.camera.VendorTags
 import be.elbejjati.camera.diagnostic.camera.take
 import be.elbejjati.camera.diagnostic.engine.MeasureFiles
@@ -105,25 +106,39 @@ class VendorProbes(private val lab: CameraLab, private val files: MeasureFiles) 
         }
     }
 
-    private class CommandTrial(val value: List<Double>, val accepted: Boolean, val echo: List<Double>?, val echoed: Boolean, val effect: List<String>, val error: String?) {
+    private class CommandTrial(
+        val value: List<Double>,
+        val accepted: Boolean,
+        val echo: List<Double>?,
+        val echoed: Boolean = false,
+        val trial: Trial? = null,
+        val error: String? = null,
+    ) {
+        val effect: List<String> get() = trial?.effect.orEmpty()
+
         fun toJson() = buildJsonObject {
             put("value", Describe.value(value))
             put("accepted", accepted)
             put("echo", Describe.value(echo))
             put("effect", Describe.value(effect))
-            put("error", error)
+            error?.let { put("error", it) }
+            // L'ampleur du changement aide à comprendre ce que fait la commande.
+            trial?.takeIf { it.effect.isNotEmpty() }?.let {
+                put("sample", it.sample.toJson())
+                put("usual", it.usual.toJson())
+            }
         }
     }
 
     private suspend fun tryValue(bench: Bench, tags: VendorTags, command: VendorCommand, values: List<Double>): CommandTrial {
         var echo: List<Double>? = null
-        fun refused(cause: Exception) = CommandTrial(values, accepted = false, echo, echoed = false, emptyList(), ProbeRunner.describe(cause))
+        fun refused(cause: Exception) = CommandTrial(values, accepted = false, echo, error = ProbeRunner.describe(cause))
         return try {
             val trial = bench.trial(command.name, settle(command.name), honoured = { result ->
                 echo = tags.echo(result, command.name)
                 echo?.let { isSame(it, values) } ?: false
             }) { tags.set(this, command.name, command.type, values) }
-            CommandTrial(values, accepted = true, echo, trial.honoured, trial.effect, error = null)
+            CommandTrial(values, accepted = true, echo, trial.honoured, trial)
         } catch (cause: IllegalArgumentException) {
             refused(cause)
         } catch (cause: UnsupportedOperationException) {

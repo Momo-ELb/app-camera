@@ -10,7 +10,6 @@ import be.elbejjati.camera.diagnostic.model.Change
 import be.elbejjati.camera.diagnostic.model.Effect
 import be.elbejjati.camera.diagnostic.model.FrameStats
 import be.elbejjati.camera.diagnostic.model.Sample
-import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
@@ -18,12 +17,13 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
 /** Résultat d'un essai : le téléphone dit-il avoir appliqué le réglage, et l'image a-t-elle changé ? */
-class Trial(val label: String, val honoured: Boolean, val effect: List<String>, val sample: Sample) {
+class Trial(val label: String, val honoured: Boolean, val effect: List<String>, val sample: Sample, val usual: Sample) {
     fun toJson(): JsonObject = buildJsonObject {
         put("label", label)
         put("honoured", honoured)
         putJsonArray("effect") { effect.forEach { add(it) } }
         put("sample", sample.toJson())
+        put("usual", usual.toJson())
     }
 }
 
@@ -67,22 +67,21 @@ class Bench(
         return exposure in SETTLED_EXPOSURE && color in SETTLED_COLOR
     }
 
+    /**
+     * Mesure le viseur une fois le réglage appliqué et l'exposition revenue au calme. Certains réglages font redémarrer le
+     * calcul de l'exposition : mesuré trop tôt, ce redémarrage passerait pour leur effet.
+     */
     suspend fun sample(settle: Int = SETTLE, configure: CaptureRequest.Builder.() -> Unit = {}): Sample {
-        val shots = start(configure)
-        return measure(shots, shots.take(settle, FRAME_TIMEOUT_MS).results)
-    }
-
-    private fun start(configure: CaptureRequest.Builder.() -> Unit): ReceiveChannel<Shot> {
         tap.drain()
-        return session.repeat(
-            camera.request(listOf(tap.surface)) {
-                base()
-                configure()
-            },
-        )
-    }
-
-    private suspend fun measure(shots: ReceiveChannel<Shot>, passed: List<TotalCaptureResult>): Sample {
+        val request = camera.request(listOf(tap.surface)) {
+            base()
+            configure()
+        }
+        val shots = session.repeat(request)
+        val passed = shots.take(settle, FRAME_TIMEOUT_MS).results.toMutableList()
+        while (settles && passed.size < LONGEST_WAIT && passed.lastOrNull()?.let(::isStable) == false) {
+            passed += shots.take(1, FRAME_TIMEOUT_MS).results.firstOrNull() ?: break
+        }
         val kept = shots.take(KEEP, FRAME_TIMEOUT_MS).results
         if (kept.isEmpty()) throw CameraFailure("viseur", "plus d'image après ${passed.size}")
         val looks = looksAt(kept.mapNotNull { it.timestamp }.toSet())
@@ -109,20 +108,10 @@ class Bench(
         return FloatArray(size) { index -> looks.sumOf { it.grid[index].toInt() and BYTE_MASK }.toFloat() / looks.size }
     }
 
-    /**
-     * Mesure le viseur sans aucun réglage. Après un essai qui a touché à l'exposition, la caméra met quelques images à
-     * revenir : mesurée trop tôt, la comparaison masquerait l'effet de cet essai et du suivant.
-     */
-    suspend fun reference(): Sample {
-        val shots = start {}
-        val passed = shots.take(SETTLE, FRAME_TIMEOUT_MS).results.toMutableList()
-        while (settles && passed.size < LONGEST_RETURN && passed.lastOrNull()?.let(::isStable) == false) {
-            passed += shots.take(1, FRAME_TIMEOUT_MS).results.firstOrNull() ?: break
-        }
-        val sample = measure(shots, passed)
-        references.addLast(sample)
+    /** Mesure le viseur sans aucun réglage : c'est à elle que les essais sont comparés. */
+    suspend fun reference(): Sample = sample().also {
+        references.addLast(it)
         if (references.size > REFERENCES) references.removeFirst()
-        return sample
     }
 
     /**
@@ -137,9 +126,9 @@ class Bench(
         configure: CaptureRequest.Builder.() -> Unit,
     ): Trial {
         val first = compare(settle, honoured, configure)
-        if (first.changes.isEmpty()) return Trial(label, first.honoured, emptyList(), first.sample)
+        if (first.changes.isEmpty()) return Trial(label, first.honoured, emptyList(), first.sample, references.last())
         val second = compare(settle, honoured, configure)
-        return Trial(label, second.honoured, Effect.confirmed(first.changes, second.changes), second.sample)
+        return Trial(label, second.honoured, Effect.confirmed(first.changes, second.changes), second.sample, references.last())
     }
 
     private class Comparison(val sample: Sample, val honoured: Boolean, val changes: List<Change>)
@@ -160,7 +149,7 @@ class Bench(
         private const val MAX_ROUNDS = 12
         private const val REFERENCES = 3
         private const val KEEP = 3
-        private const val LONGEST_RETURN = 40
+        private const val LONGEST_WAIT = 40
         private const val BYTE_MASK = 0xFF
         private const val FRAME_TIMEOUT_MS = 4_000L
         private const val IMAGE_TIMEOUT_MS = 600L
@@ -171,12 +160,18 @@ class Bench(
         /** Quand l'exposition automatique doit réagir au réglage. */
         const val SETTLE_EXPOSURE = 16
 
+        /** « Inactive » : l'exposition ou la couleur est réglée à la main, il n'y a rien à attendre. */
         private val SETTLED_EXPOSURE = setOf(
+            CaptureResult.CONTROL_AE_STATE_INACTIVE,
             CaptureResult.CONTROL_AE_STATE_CONVERGED,
             CaptureResult.CONTROL_AE_STATE_FLASH_REQUIRED,
             CaptureResult.CONTROL_AE_STATE_LOCKED,
         )
-        private val SETTLED_COLOR = setOf(CaptureResult.CONTROL_AWB_STATE_CONVERGED, CaptureResult.CONTROL_AWB_STATE_LOCKED)
+        private val SETTLED_COLOR = setOf(
+            CaptureResult.CONTROL_AWB_STATE_INACTIVE,
+            CaptureResult.CONTROL_AWB_STATE_CONVERGED,
+            CaptureResult.CONTROL_AWB_STATE_LOCKED,
+        )
 
         /** Taille du viseur de test : la plus proche de [width], au format 4:3 ou 16:9 selon [ratio]. */
         fun previewSize(info: CameraCharacteristics, width: Int = 1440, ratio: Double = 4.0 / 3): Size =
