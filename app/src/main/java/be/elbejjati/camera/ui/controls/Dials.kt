@@ -138,6 +138,7 @@ fun ExposureDial(thirds: Int, most: Int, lay: Lay, onChange: (Int) -> Unit, onCl
     val needle = animateFloatAsState(middle + thirds * step, label = "exposition")
     val name = stringResource(R.string.exposure)
     val value = exposureText(thirds)
+    val whole = (-most / THIRDS..most / THIRDS).associate { it * THIRDS to exposureText(it * THIRDS) }
     Box(modifier.background(Tones.Recess).testTag(TestTags.DIAL)) {
         RulerCanvas(
             lay,
@@ -153,10 +154,10 @@ fun ExposureDial(thirds: Int, most: Int, lay: Lay, onChange: (Int) -> Unit, onCl
         ) {
             for (third in -most..most) {
                 val along = middle + third * step
-                if (third % THIRDS != 0) small(along) else {
+                val number = whole[third]
+                if (number == null) small(along) else {
                     tick(along)
-                    val style = if (third == thirds) Type.ChoiceStrong else Type.Choice
-                    label(exposureText(third), along, RulerDraw.NUMBERS, style, if (third == thirds) Tones.Ink else Tones.Body)
+                    label(number, along, RulerDraw.NUMBERS, if (third == thirds) Type.ChoiceStrong else Type.Choice, if (third == thirds) Tones.Ink else Tones.Body)
                 }
             }
             needle(needle.value)

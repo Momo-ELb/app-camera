@@ -62,7 +62,7 @@ android {
 
     sourceSets {
         getByName("main") {
-            java.srcDir(if (crashlytics) "src/crashlytics/java" else "src/nocrashlytics/java")
+            kotlin.srcDir(if (crashlytics) "src/crashlytics/java" else "src/nocrashlytics/java")
         }
     }
 

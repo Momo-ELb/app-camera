@@ -7,13 +7,13 @@ mkdir -p e2e
 ./gradlew --no-daemon ":$module:connectedDebugAndroidTest"
 status=$?
 adb logcat -d > e2e/logcat.txt || true
+adb pull /sdcard/Download e2e/ || true
 if [ "$module" = diagnostic ]; then
-  adb pull /sdcard/Download e2e/ || true
   echo "::group::Rapport du diagnostic"
   python3 scripts/print_report.py e2e/Download/*.zip || true
   echo "::endgroup::"
 else
-  adb pull /sdcard/Android/data/be.elbejjati.camera/files/essais e2e/ || true
+  adb pull /sdcard/DCIM/Camera e2e/photos || true
 fi
 if [ "$status" -eq 0 ]; then
   # Puis l'APK livré lui-même, celui que l'utilisateur installera.
