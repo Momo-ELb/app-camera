@@ -1,0 +1,15 @@
+*.iml
+.gradle/
+.kotlin/
+/local.properties
+/.idea/
+.DS_Store
+build/
+*.apk
+*.aab
+# Secrets : jamais dans le dépôt. Seule la clé de test du diagnostic, sans valeur, y est gardée.
+*.p12
+*.jks
+*.keystore
+!/diagnostic/debug.keystore
+google-services.json

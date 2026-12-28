@@ -1,0 +1,15 @@
+# Mises à jour automatiques : dépendances Gradle et actions GitHub, chaque semaine.
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 15
+    groups:
+      androidx:
+        patterns: ["androidx.*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

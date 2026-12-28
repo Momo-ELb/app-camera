@@ -1,0 +1,94 @@
+package be.elbejjati.camera.diagnostic.engine
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonObject
+import kotlin.math.roundToInt
+
+/** Où en est le diagnostic. [record] est rempli quand un test vient de finir. */
+data class RunStep(
+    val probe: Probe,
+    val index: Int,
+    val total: Int,
+    val secondsLeft: Int,
+    val done: Int = 0,
+    val count: Int = 0,
+    val record: ProbeRecord? = null,
+)
+
+/**
+ * Lance les tests l'un après l'autre. Un test qui échoue, dépasse son temps ou plante ne gêne jamais les suivants.
+ * Relancé après une interruption, il reprend au premier test sans réponse.
+ */
+class ProbeRunner(private val journal: Journal, private val now: () -> Long) {
+
+    fun run(probes: List<Probe>): Flow<RunStep> = channelFlow {
+        recordCrash()
+        val answered = journal.read()?.records?.keys.orEmpty()
+        probes.forEachIndexed { index, probe ->
+            if (probe.id in answered) return@forEachIndexed
+            val later = probes.drop(index + 1).filter { it.id !in answered }.sumOf { it.expectedSeconds }
+            val step = RunStep(probe, index, probes.size, secondsLeft = later + probe.expectedSeconds)
+            send(step)
+            val record = execute(probe) { done, total ->
+                val share = if (total > 0) done.toDouble() / total else 0.0
+                val left = later + (probe.expectedSeconds * (1 - share)).roundToInt()
+                trySend(step.copy(done = done, count = total, secondsLeft = left))
+            }
+            send(step.copy(secondsLeft = later, record = record))
+        }
+    }
+
+    private fun recordCrash() {
+        val crashed = journal.read()?.crashed ?: return
+        journal.finished(ProbeRecord(crashed, Outcome.CRASHED, durationMs = 0, error = "Le test a fait tomber l'app ou le téléphone."))
+    }
+
+    private suspend fun execute(probe: Probe, progress: ProbeProgress): ProbeRecord {
+        journal.started(probe.id)
+        val start = now()
+        fun record(outcome: Outcome, data: JsonObject = JsonObject(emptyMap()), error: String? = null) =
+            ProbeRecord(probe.id, outcome, now() - start, data, error)
+
+        val result = try {
+            record(Outcome.DONE, withTimeout(probe.timeoutMs) { probe.measure(progress) })
+        } catch (_: TimeoutCancellationException) {
+            // Un arrêt demandé par l'utilisateur pendant le délai doit rester un arrêt, pas une réponse.
+            stopIfCancelled(probe)
+            record(Outcome.TIMEOUT, error = "Pas de réponse en ${probe.timeoutMs / MILLIS} s")
+        } catch (stop: CancellationException) {
+            journal.stopped(probe.id)
+            throw stop
+        } catch (@Suppress("TooGenericExceptionCaught") failure: Exception) {
+            // Les pilotes de caméra lèvent des exceptions de toute sorte : aucune ne doit arrêter le diagnostic.
+            stopIfCancelled(probe)
+            record(Outcome.FAILED, error = describe(failure))
+        }
+        journal.finished(result)
+        return result
+    }
+
+    private suspend fun stopIfCancelled(probe: Probe) {
+        try {
+            currentCoroutineContext().ensureActive()
+        } catch (stop: CancellationException) {
+            journal.stopped(probe.id)
+            throw stop
+        }
+    }
+
+    companion object {
+        private const val MILLIS = 1_000L
+
+        fun describe(failure: Throwable): String {
+            val message = failure.message?.let { "${failure.javaClass.simpleName} : $it" } ?: failure.javaClass.simpleName
+            val cause = failure.cause?.takeIf { it !== failure } ?: return message
+            return "$message (${cause.javaClass.simpleName} : ${cause.message})"
+        }
+    }
+}
