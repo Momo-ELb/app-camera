@@ -95,14 +95,14 @@ class AppLifeTest {
         open().model.timer(Timer(3, 3))
         model.exposure(2)
         model.zoom.touch(1f)
-        wait(500)
+        elapse(500)
         model.stopped()
-        wait(60_000)
+        elapse(60_000)
         open()
         assertEquals(Timer(3, 3), state.timer)
         assertTrue(state.zoom.mm > 400)
         model.stopped()
-        wait(11 * 60_000)
+        elapse(11 * 60_000)
         open()
         assertEquals(Timer(), state.timer)
         assertEquals(0, state.exposure)
@@ -119,7 +119,7 @@ class AppLifeTest {
         settle()
         assertNull(state.last)
         model.shutter.press()
-        wait(1_000)
+        elapse(1_000)
         assertNotNull("celles prises maintenant, si", state.last)
         model.stopped()
         open()
@@ -129,18 +129,18 @@ class AppLifeTest {
     @Test
     fun `sans geste l'app se ferme, et chaque geste la garde ouverte`() = onBench {
         open()
-        wait(2 * 60_000)
+        elapse(2 * 60_000)
         model.touched()
-        wait(2 * 60_000)
+        elapse(2 * 60_000)
         assertEquals(emptyList<Effect>(), effects)
-        wait(61_000)
+        elapse(61_000)
         assertEquals(listOf<Effect>(Effect.Close), effects)
     }
 
     @Test
     fun `la mise en veille se désactive`() = onBench(WELCOMED.copy(sleep = SleepDelay.NEVER)) {
         open()
-        wait(60 * 60_000)
+        elapse(60 * 60_000)
         assertEquals(emptyList<Effect>(), effects)
     }
 
@@ -180,9 +180,9 @@ class AppLifeTest {
         settle()
         assertEquals(NoteKind.CODE, state.note?.kind)
         engine.sight.value = Sight()
-        wait(3_000)
+        elapse(3_000)
         assertNotNull(state.note)
-        wait(1_500)
+        elapse(1_500)
         assertNull(state.note)
     }
 
@@ -230,7 +230,7 @@ class AppLifeTest {
         assertEquals(1, engine.requests.size)
         model.change { copy(volumeKeys = VolumeKeys.ZOOM) }
         assertTrue(press())
-        wait(500)
+        elapse(500)
         assertEquals(35f, state.zoom.mm, 0f)
         model.change { copy(volumeKeys = VolumeKeys.EXPOSURE) }
         press(up = false)
@@ -253,7 +253,7 @@ class AppLifeTest {
         assertTrue(keys.handle(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_CAMERA)))
         assertTrue(keys.handle(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_CAMERA)))
         assertTrue(keys.handle(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_FOCUS)))
-        wait(1_000)
+        elapse(1_000)
         assertEquals(1, photos.saved.size)
         assertNull("le focus du premier cran s'en va avec lui", state.mark)
         assertFalse(keys.handle(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)))
@@ -373,7 +373,7 @@ class AppLifeTest {
         settle()
         assertEquals("sans photo, rien à ouvrir", emptyList<Effect>(), effects)
         model.shutter.press()
-        wait(1_000)
+        elapse(1_000)
         model.openLast()
         settle()
         assertEquals(listOf<Effect>(Effect.ShowPhoto(state.last!!.uri)), effects)

@@ -28,7 +28,7 @@ class ShootingTest {
     @Test
     fun `un appui prend une photo et l'enregistre à sa date`() = onBench {
         open().model.shutter.press()
-        wait(FakeEngine.PHOTO_MS)
+        elapse(FakeEngine.PHOTO_MS)
         val name = photos.saved.single().name
         assertTrue(name, Regex("""2026122\d_\d{6}\.jpg""").matches(name))
         assertEquals(1, state.shots)
@@ -51,7 +51,7 @@ class ShootingTest {
     fun `trois appuis rapides donnent trois photos aux noms différents`() = onBench {
         open()
         repeat(3) { model.shutter.press() }
-        wait(FakeEngine.PHOTO_MS)
+        elapse(FakeEngine.PHOTO_MS)
         val names = photos.saved.map { it.name }
         assertEquals(3, names.toSet().size)
         assertTrue(names[2], names[2].endsWith("_2.jpg"))
@@ -60,9 +60,9 @@ class ShootingTest {
     @Test
     fun `la numérotation continue d'une photo à l'autre`() = onBench(WELCOMED.copy(naming = Naming.NUMBER, memory = WELCOMED.memory.copy(nextNumber = 9999))) {
         open().model.shutter.press()
-        wait(1_000)
+        elapse(1_000)
         model.shutter.press()
-        wait(1_000)
+        elapse(1_000)
         assertEquals(listOf("IMG_9999.jpg", "IMG_0001.jpg"), photos.saved.map { it.name })
         assertEquals(2, settings.settings.value.memory.nextNumber)
     }
@@ -73,11 +73,11 @@ class ShootingTest {
         model.shutter.press()
         settle()
         assertEquals(3, state.countdown)
-        wait(1_000)
+        elapse(1_000)
         assertEquals(2, state.countdown)
-        wait(2_000)
+        elapse(2_000)
         assertNull(state.countdown)
-        wait(5_000)
+        elapse(5_000)
         assertEquals(5, photos.saved.size)
         assertEquals(3, feedback.cues.count { it == Cue.COUNTDOWN })
     }
@@ -86,9 +86,9 @@ class ShootingTest {
     fun `un second appui annule le retardateur`() = onBench {
         open().model.timer(Timer(seconds = 5))
         model.shutter.press()
-        wait(2_000)
+        elapse(2_000)
         model.shutter.press()
-        wait(10_000)
+        elapse(10_000)
         assertNull(state.countdown)
         assertEquals(0, photos.saved.size)
     }
@@ -96,14 +96,14 @@ class ShootingTest {
     @Test
     fun `glisser le déclencheur prend une rafale, à la vitesse choisie`() = onBench {
         open().model.shutter.slide(BurstSpeed.SLOW)
-        wait(1_000)
+        elapse(1_000)
         val slow = state.burst!!.taken
         model.shutter.slide(BurstSpeed.FAST)
-        wait(1_000)
+        elapse(1_000)
         val fast = state.burst!!.taken - slow
         model.shutter.release()
         assertNull("la rafale s'arrête avec le doigt", state.burst)
-        wait(500)
+        elapse(500)
         assertTrue("$slow puis $fast", slow in 9..11 && fast in 28..33)
         assertEquals(slow + fast, photos.saved.size)
         assertTrue(photos.saved.all { "_BURST" in it.name })
@@ -117,7 +117,7 @@ class ShootingTest {
     fun `une rafale relâchée trop vite donne quand même une photo`() = onBench {
         open().model.shutter.slide(BurstSpeed.SLOW)
         model.shutter.release()
-        wait(1_000)
+        elapse(1_000)
         assertEquals(1, photos.saved.size)
         assertFalse("_BURST" in photos.saved.single().name)
     }
@@ -127,10 +127,10 @@ class ShootingTest {
         open().model.shutter.keyDown()
         settle()
         assertEquals(1, engine.requests.size)
-        wait(1_500)
+        elapse(1_500)
         assertNotNull(state.burst)
         model.shutter.keyUp()
-        wait(500)
+        elapse(500)
         assertNull(state.burst)
         assertTrue(photos.saved.size > 5)
     }
@@ -138,7 +138,7 @@ class ShootingTest {
     @Test
     fun `une rafale courte existe pour qui ne peut pas glisser`() = onBench {
         open().model.shutter.shortBurst()
-        wait(2_000)
+        elapse(2_000)
         assertTrue("${photos.saved.size}", photos.saved.size in 9..12)
     }
 
@@ -146,7 +146,7 @@ class ShootingTest {
     fun `quand la carte refuse, la photo va dans le téléphone et les suivantes aussi`() = onBench(WELCOMED.copy(storage = Storage.CARD)) {
         photos.cardFull = true
         open().model.shutter.press()
-        wait(1_000)
+        elapse(1_000)
         assertEquals(Storage.PHONE, photos.saved.single().storage)
         assertEquals(NoteKind.CARD_FULL, state.note?.kind)
         assertEquals(Storage.PHONE, state.settings.storage)
@@ -158,7 +158,7 @@ class ShootingTest {
     fun `sans place, l'app le dit au lieu de faire semblant`() = onBench {
         phone.phone.value = PhoneState(phoneFree = 1_000)
         open().model.shutter.press()
-        wait(1_000)
+        elapse(1_000)
         assertEquals(0, engine.requests.size)
         assertEquals(NoteKind.FULL, state.note?.kind)
         model.answer(state.note!!)
@@ -170,10 +170,10 @@ class ShootingTest {
     fun `un disque plein pendant l'écriture se voit aussi`() = onBench {
         photos.full = true
         open().model.shutter.press()
-        wait(1_000)
+        elapse(1_000)
         assertEquals(NoteKind.FULL, state.note?.kind)
         model.shutter.slide(BurstSpeed.MEDIUM)
-        wait(1_000)
+        elapse(1_000)
         assertEquals(NoteKind.FULL, state.note?.kind)
         assertNull(state.burst)
     }
@@ -182,7 +182,7 @@ class ShootingTest {
     fun `une photo ratée est dite`() = onBench {
         engine.failing = true
         open().model.shutter.press()
-        wait(1_000)
+        elapse(1_000)
         assertEquals(NoteKind.PHOTO_FAILED, state.note?.kind)
         assertEquals(0, state.shots)
     }
@@ -196,7 +196,7 @@ class ShootingTest {
         settle()
         assertEquals(SelfieLight.WARM, state.light)
         assertEquals("la caméra attend la lumière", 0, engine.requests.size)
-        wait(2_000)
+        elapse(2_000)
         assertTrue(engine.requests.single().fresh)
         assertNull(state.light)
     }
@@ -207,7 +207,7 @@ class ShootingTest {
         model.shutter.press()
         settle()
         assertNull(state.light)
-        wait(1_000)
+        elapse(1_000)
         engine.state.value = engine.state.value.copy(brightness = 2f)
         model.shutter.press()
         settle()
@@ -219,7 +219,7 @@ class ShootingTest {
         open().model.tap(SensorPoint(0.3f, 0.4f))
         settle()
         assertEquals(0, engine.requests.size)
-        wait(FakeEngine.FOCUS_MS)
+        elapse(FakeEngine.FOCUS_MS)
         assertEquals(1, engine.requests.size)
         assertFalse("le second toucher ne change pas de caméra", state.doubleTapFlips)
     }
@@ -228,9 +228,9 @@ class ShootingTest {
     fun `une panne de caméra arrête la série sans bloquer l'écran`() = onBench {
         open().model.timer(Timer(photos = 10))
         model.shutter.press()
-        wait(1_000)
+        elapse(1_000)
         engine.state.value = engine.state.value.copy(live = false, trouble = Trouble.FAILED)
-        wait(20_000)
+        elapse(20_000)
         assertTrue("${photos.saved.size}", photos.saved.size < 5)
         assertEquals(NoteKind.CAMERA_FAILED, state.note?.kind)
     }

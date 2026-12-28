@@ -54,7 +54,7 @@ class Bench(private val test: TestScope, settings: Settings, cameras: Cameras?) 
 
     fun settle() = test.runCurrent()
 
-    fun wait(millis: Long) {
+    fun elapse(millis: Long) {
         test.advanceTimeBy(millis)
         test.runCurrent()
     }

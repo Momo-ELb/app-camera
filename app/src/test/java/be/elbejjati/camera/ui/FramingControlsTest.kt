@@ -29,11 +29,11 @@ class FramingControlsTest {
     @Test
     fun `toucher fait le focus là, et le cadre s'efface sans que le focus bouge`() = onBench {
         open().model.tap(point)
-        wait(FakeEngine.FOCUS_MS)
+        elapse(FakeEngine.FOCUS_MS)
         assertEquals(listOf(point), engine.focused)
         assertTrue(state.mark!!.shown && state.mark!!.settled)
         assertTrue(Cue.FOCUS in feedback.cues)
-        wait(4_000)
+        elapse(4_000)
         assertFalse(state.mark!!.shown)
         assertEquals("le focus reste", 0, engine.unfocused)
     }
@@ -41,7 +41,7 @@ class FramingControlsTest {
     @Test
     fun `viser ailleurs rend la main à l'automatique`() = onBench {
         open().model.tap(point)
-        wait(1_000)
+        elapse(1_000)
         motion.aim(10.0)
         settle()
         assertTrue("un petit mouvement ne change rien", state.mark != null)
@@ -56,10 +56,10 @@ class FramingControlsTest {
         open().model.focus.hold(point)
         settle()
         assertFalse("la lumière se règle avant d'être verrouillée", engine.controls.lockExposure)
-        wait(FakeEngine.FOCUS_MS)
+        elapse(FakeEngine.FOCUS_MS)
         assertTrue(engine.controls.lockExposure)
         motion.aim(90.0)
-        wait(10_000)
+        elapse(10_000)
         assertEquals(Locks(focus = true, exposure = true), state.mark?.locks)
         model.focus.toggleLock(focus = false)
         settle()
@@ -73,12 +73,12 @@ class FramingControlsTest {
     @Test
     fun `reverrouiller le focus le refait au même endroit`() = onBench {
         open().model.focus.hold(point)
-        wait(1_000)
+        elapse(1_000)
         model.focus.toggleLock(focus = true)
         settle()
         assertEquals(1, engine.unfocused)
         model.focus.toggleLock(focus = true)
-        wait(1_000)
+        elapse(1_000)
         assertEquals(listOf(point, point), engine.focused)
     }
 
@@ -86,7 +86,7 @@ class FramingControlsTest {
     fun `le soleil éclaircit par tiers, et la lumière d'avant revient ensuite`() = onBench {
         open().model.exposure(-1)
         model.tap(point)
-        wait(500)
+        elapse(500)
         model.focus.brighten(FocusHandler.thirds(state.exposure, 70f))
         settle()
         assertEquals(2, state.exposure)
@@ -101,7 +101,7 @@ class FramingControlsTest {
     fun `un focus raté propose une solution`() = onBench {
         engine.sharp = false
         open().model.tap(point)
-        wait(1_000)
+        elapse(1_000)
         assertEquals(NoteKind.NOT_SHARP, state.note?.kind)
         model.answer(state.note!!)
         assertNull(state.mark)
@@ -116,7 +116,7 @@ class FramingControlsTest {
         model.zoom.dragStart()
         model.zoom.pinch(2f)
         model.tap(point)
-        wait(1_000)
+        elapse(1_000)
         assertEquals(NoteKind.TOO_CLOSE, state.note?.kind)
         model.answer(state.note!!)
         settle()
@@ -127,14 +127,14 @@ class FramingControlsTest {
     @Test
     fun `le premier cran de la touche photo fait le focus, et le relâcher l'enlève`() = onBench {
         open().model.focus.halfPress()
-        wait(1_000)
+        elapse(1_000)
         assertEquals(SensorPoint(0.5f, 0.5f), engine.focused.single())
         assertTrue(engine.controls.lockExposure)
         model.focus.halfRelease()
         settle()
         assertNull(state.mark)
         model.tap(point)
-        wait(1_000)
+        elapse(1_000)
         model.focus.halfPress()
         model.focus.halfRelease()
         assertEquals("un point touché au doigt n'est pas perdu", point, state.mark?.at)
@@ -157,10 +157,10 @@ class FramingControlsTest {
         open().model.zoom.touch(1f)
         settle()
         assertTrue("en route", state.zoom.mm < 400f)
-        wait(400)
+        elapse(400)
         assertEquals(431.7f, state.zoom.mm, 0.1f)
         model.zoom.step(up = false)
-        wait(400)
+        elapse(400)
         assertEquals(300f, state.zoom.mm, 0f)
     }
 
@@ -174,7 +174,7 @@ class FramingControlsTest {
         assertEquals("2", engine.aim?.camera?.id)
         assertEquals(1f, engine.controls.zoom, 0.001f)
         model.zoom.touch(1f)
-        wait(500)
+        elapse(500)
         assertNull(state.zoom.single)
         assertEquals("0", engine.aim?.camera?.id)
         model.zoom.toggleLens()
@@ -185,11 +185,11 @@ class FramingControlsTest {
     @Test
     fun `quand le principal remplace le téléobjectif, l'app le dit et propose de l'imposer`() = onBench {
         open().model.zoom.touch(0.5f)
-        wait(500)
+        elapse(500)
         engine.state.value = engine.state.value.copy(lens = "2", brightness = 2f)
         settle()
         assertNull("pas avant d'en être sûr", state.note)
-        wait(1_000)
+        elapse(1_000)
         engine.state.value = engine.state.value.copy(brightness = 2.5f)
         settle()
         assertEquals(NoteKind.TELE_DARK, state.note?.kind)
@@ -202,7 +202,7 @@ class FramingControlsTest {
     /** Laisse le temps à l'app de croire ce que dit la caméra. */
     private fun Bench.camera(state: CameraState) {
         engine.state.value = state
-        wait(600)
+        elapse(600)
         engine.state.value = state.copy(brightness = (state.brightness ?: 0f) + 0.5f)
         settle()
     }
@@ -241,7 +241,7 @@ class FramingControlsTest {
     @Test
     fun `changer de caméra garde le cadrage de chacune`() = onBench {
         open().model.zoom.touch(1f)
-        wait(500)
+        elapse(500)
         model.flip()
         settle()
         assertEquals(Facing.FRONT, engine.aim?.camera?.facing)
@@ -260,7 +260,7 @@ class FramingControlsTest {
         assertEquals(face.box, engine.controls.subject?.face)
         assertTrue("le focus vise les yeux", engine.controls.subject!!.eyes.height < face.box.height)
         model.tap(point)
-        wait(500)
+        elapse(500)
         assertNull(engine.controls.subject)
     }
 
