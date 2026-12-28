@@ -3,11 +3,10 @@ package be.elbejjati.camera.diagnostic.model
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonObject
 import kotlin.math.abs
 
 /**
- * Une mesure du viseur : l'image, l'exposition réelle, et ce que le téléphone dit avoir appliqué.
+ * Une mesure du viseur : l'image et l'exposition réelle.
  *
  * @param grid l'image réduite à quelques milliers de points. Comparée point par point, elle révèle ce que les moyennes ne
  * voient pas : un recadrage, une déformation, un cadre dessiné par le téléphone.
@@ -16,14 +15,12 @@ class Sample(
     val stats: FrameStats,
     val exposureNs: Long?,
     val iso: Int?,
-    val echo: Map<String, String> = emptyMap(),
     val grid: FloatArray = FloatArray(0),
 ) {
     fun toJson(): JsonObject = buildJsonObject {
         stats.toJson().forEach { (name, value) -> put(name, value) }
         exposureNs?.let { put("exposureNs", it) }
         iso?.let { put("iso", it) }
-        if (echo.isNotEmpty()) putJsonObject("echo") { echo.forEach { (key, value) -> put(key, value) } }
     }
 }
 

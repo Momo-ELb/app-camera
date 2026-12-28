@@ -9,7 +9,7 @@
 | `open.<id>` | Ouverture, délai de la première image, une photo réduite | M1 |
 | `raw.<id>` | Cadence du RAW pendant le viseur, puis avec dix images gardées en mémoire ; bruit | M2 |
 | `manual.<id>` | Poses de 1/8000 s à la limite, ISO extrêmes, distance de mise au point, vitesse de l'autofocus | M3, M4 |
-| `bracket.<id>` | Quatre expositions en rafale, comparées sur les pixels ; quinze RAW d'affilée | M2 |
+| `bracket.<id>` | Trois expositions en rafale, comparées sur les pixels ; quinze RAW d'affilée | M2 |
 | `burst.<id>` | Rafale de 24 JPEG, puis YUV pleine taille | M1 |
 | `render.<id>` | Bruit, netteté, tone curve, Kelvin, gains, anti-flicker, priorité ISO et vitesse | M4 |
 | `torch.<id>` | Lumière reçue à trois puissances de lampe | M1 |
@@ -17,7 +17,7 @@
 | `stabilization.<id>`, `correction.<id>` | Niveaux acceptés, et effet sur l'image | M5, M7 |
 | `video…<id>` | Deux secondes vraiment encodées, viseur ouvert : 24 à 120 fps, HLG | M5, M6 |
 | `vendor.<id>` | Les commandes privées que le téléphone annonce, une par une | M1 à M8 |
-| `vendorphoto.<id>`, `vendorvideo.<id>` | Traitement photo et vidéo du téléphone, comparé à une prise ordinaire ; LUT du viseur | M2, M5, M7 |
+| `vendorphoto.<id>`, `vendorvideo.<id>` | Traitement photo et vidéo du téléphone, comparé à des prises ordinaires faites avant et après ; LUT du viseur | M2, M5, M7 |
 | `zoom` | Objectif réellement utilisé à chaque zoom | M1 |
 | `microphones` | Micros et directions que l'app peut choisir, stéréo | M5 |
 | `fullres.<id>` | 48 MP, puis trois secondes d'attente pour voir si la caméra survit | M3 |
@@ -30,3 +30,12 @@
 comparées du test `vendorphoto`.
 
 Seuils des réponses : `model/Verdicts.kt`.
+
+`python3 scripts/print_report.py <rapport.zip>` affiche les réponses et toutes les mesures ; avec un nom de test en plus
+(`raw`, `vendor.2`), seulement celles de ce test.
+
+## Ce que l'émulateur vérifie, et ce qu'il ne peut pas vérifier
+
+La CI lance le vrai diagnostic sur Android 16, du premier test au partage du rapport, puis essaie l'APK livré. Un petit
+enregistrement passe aussi par la caméra et l'encodeur (`VideoPathTest`), car l'émulateur n'encode pas la 4K. Les
+commandes privées, la session à 120 fps, le HLG et les 48 MP n'existent que sur le téléphone.

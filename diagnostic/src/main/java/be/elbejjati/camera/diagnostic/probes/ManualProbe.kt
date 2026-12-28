@@ -66,7 +66,7 @@ class ManualProbe(private val lab: CameraLab) {
 
         suspend fun exposures(progress: ProbeProgress): JsonObject {
             val range = times ?: return buildJsonObject { put("supported", false) }
-            val ladder = (LADDER_NS.filter { it in range } + range.upper).distinct().sorted()
+            val ladder = (LADDER_NS.filter { it in range } + range.upper.coerceAtMost(LONGEST_NS)).distinct().sorted()
             val steps = ladder.mapIndexed { index, nanos ->
                 progress.step(index, ladder.size)
                 step(nanos, balanced(nanos))
@@ -256,6 +256,9 @@ class ManualProbe(private val lab: CameraLab) {
     private companion object {
         const val NANOS_PER_MILLI = 1_000_000L
         const val FRAME_NS = 33_333_333L
+
+        /** Au-delà, la réponse est connue et l'attente ne servirait à rien. */
+        const val LONGEST_NS = 30_000_000_000L
         const val WALL_SHARE = 0.9
         const val IMAGE_MS = 1_500L
         const val LUMA_MARGIN = 10.0

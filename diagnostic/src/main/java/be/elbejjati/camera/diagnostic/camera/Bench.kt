@@ -9,6 +9,7 @@ import android.util.Size
 import be.elbejjati.camera.diagnostic.model.Effect
 import be.elbejjati.camera.diagnostic.model.FrameStats
 import be.elbejjati.camera.diagnostic.model.Sample
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
@@ -37,6 +38,9 @@ class Bench(
 ) {
     private val references = ArrayDeque<Sample>()
 
+    /** Faux si la scène ne se stabilise jamais, par exemple sous une lampe qui scintille : l'attendre serait inutile. */
+    private var settles = false
+
     /** Dernier résultat complet reçu, pour lire ce que les mesures ne résument pas. */
     var last: TotalCaptureResult? = null
         private set
@@ -49,9 +53,11 @@ class Bench(
             latest = shots.take(ROUND, FRAME_TIMEOUT_MS).results.lastOrNull() ?: throw CameraFailure("viseur", "aucune image")
             if (round > 0 && isStable(latest)) break
         }
+        val result = checkNotNull(latest)
+        settles = isStable(result)
         references.clear()
         repeat(REFERENCES) { reference() }
-        return checkNotNull(latest)
+        return result
     }
 
     private fun isStable(result: CaptureResult): Boolean {
@@ -60,26 +66,30 @@ class Bench(
         return exposure in SETTLED_EXPOSURE && color in SETTLED_COLOR
     }
 
-    suspend fun sample(
-        settle: Int = SETTLE,
-        echo: (TotalCaptureResult) -> Map<String, String> = { emptyMap() },
-        configure: CaptureRequest.Builder.() -> Unit = {},
-    ): Sample {
+    suspend fun sample(settle: Int = SETTLE, configure: CaptureRequest.Builder.() -> Unit = {}): Sample {
+        val shots = start(configure)
+        return measure(shots, shots.take(settle, FRAME_TIMEOUT_MS).results)
+    }
+
+    private fun start(configure: CaptureRequest.Builder.() -> Unit): ReceiveChannel<Shot> {
         tap.drain()
-        val request = camera.request(listOf(tap.surface)) {
-            base()
-            configure()
-        }
-        val results = session.repeat(request).take(settle + KEEP, FRAME_TIMEOUT_MS).results
-        if (results.size <= settle) throw CameraFailure("viseur", "${results.size} images reçues sur ${settle + KEEP}")
-        val kept = results.drop(settle)
+        return session.repeat(
+            camera.request(listOf(tap.surface)) {
+                base()
+                configure()
+            },
+        )
+    }
+
+    private suspend fun measure(shots: ReceiveChannel<Shot>, passed: List<TotalCaptureResult>): Sample {
+        val kept = shots.take(KEEP, FRAME_TIMEOUT_MS).results
+        if (kept.isEmpty()) throw CameraFailure("viseur", "plus d'image après ${passed.size}")
         val looks = looksAt(kept.mapNotNull { it.timestamp }.toSet())
         val result = kept.last().also { last = it }
         return Sample(
             stats = FrameStats.average(looks.map { it.stats }) ?: throw CameraFailure("viseur", "images introuvables"),
             exposureNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME),
             iso = result.get(CaptureResult.SENSOR_SENSITIVITY),
-            echo = echo(result),
             grid = averageGrid(looks),
         )
     }
@@ -98,8 +108,17 @@ class Bench(
         return FloatArray(size) { index -> looks.sumOf { it.grid[index].toInt() and BYTE_MASK }.toFloat() / looks.size }
     }
 
-    suspend fun reference(echo: (TotalCaptureResult) -> Map<String, String> = { emptyMap() }): Sample {
-        val sample = sample(echo = echo)
+    /**
+     * Mesure le viseur sans aucun réglage. Après un essai qui a touché à l'exposition, la caméra met quelques images à
+     * revenir : mesurée trop tôt, la comparaison masquerait l'effet de cet essai et du suivant.
+     */
+    suspend fun reference(): Sample {
+        val shots = start {}
+        val passed = shots.take(SETTLE, FRAME_TIMEOUT_MS).results.toMutableList()
+        while (settles && passed.size < LONGEST_RETURN && passed.lastOrNull()?.let(::isStable) == false) {
+            passed += shots.take(1, FRAME_TIMEOUT_MS).results.firstOrNull() ?: break
+        }
+        val sample = measure(shots, passed)
         references.addLast(sample)
         if (references.size > REFERENCES) references.removeFirst()
         return sample
@@ -124,6 +143,7 @@ class Bench(
         private const val MAX_ROUNDS = 12
         private const val REFERENCES = 3
         private const val KEEP = 3
+        private const val LONGEST_RETURN = 40
         private const val BYTE_MASK = 0xFF
         private const val FRAME_TIMEOUT_MS = 4_000L
         private const val IMAGE_TIMEOUT_MS = 600L

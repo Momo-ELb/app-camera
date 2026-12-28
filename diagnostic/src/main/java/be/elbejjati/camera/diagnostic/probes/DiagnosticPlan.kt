@@ -71,7 +71,8 @@ class DiagnosticPlan(context: Context, private val lab: CameraLab, files: Measur
             add(test("formats", ProbeTitle.FORMATS, seconds = 14, ::hasUltraHdr) { lens, _ -> still.formats(lens) })
             add(test("stabilization", ProbeTitle.STABILIZATION, seconds = 5, ::hasStabilization) { lens, _ -> render.stabilization(lens) })
             VideoProbes.CASES.forEach { (id, case) ->
-                add(test(id, ProbeTitle.VIDEO, seconds = 6, { video.isDeclared(it, case) }) { lens, _ -> video.record(lens, case) })
+                val seconds = if (case.highSpeed) 12 else 6
+                add(test(id, ProbeTitle.VIDEO, seconds, { video.isDeclared(it, case) }) { lens, _ -> video.record(lens, case) })
             }
             add(test("vendor", ProbeTitle.VENDOR_COMMANDS, seconds = 100) { lens, progress -> vendor.commands(lens, progress) })
             add(test("vendorphoto", ProbeTitle.VENDOR_PHOTO, seconds = 14) { lens, _ -> vendor.photo(lens) })

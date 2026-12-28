@@ -22,6 +22,8 @@ import be.elbejjati.camera.diagnostic.camera.VideoCase
 import be.elbejjati.camera.diagnostic.camera.VideoEncoder
 import be.elbejjati.camera.diagnostic.engine.ProbeRunner
 import be.elbejjati.camera.diagnostic.model.Lens
+import be.elbejjati.camera.diagnostic.model.flag
+import be.elbejjati.camera.diagnostic.model.number
 import be.elbejjati.camera.diagnostic.model.rounded
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
@@ -29,7 +31,10 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.math.abs
@@ -40,29 +45,38 @@ class VideoProbes(private val lab: CameraLab) {
     /** Façon d'obtenir une cadence : par l'exposition automatique, ou en fixant nous-mêmes la durée de chaque image. */
     private enum class Way { RANGE, MANUAL, HIGH_SPEED }
 
+    /** Essaie chaque façon jusqu'à ce que l'une tienne la cadence. Les essais manqués restent dans le rapport, avec leur raison. */
     suspend fun record(lens: Lens, case: VideoCase): JsonObject {
         val info = lab.characteristics(lens.id)
-        val attempts = ways(info, case).flatMap { way -> listOf(true, false).map { withPreview -> way to withPreview } }
-        var failure: String? = null
-        for ((way, withPreview) in attempts) {
-            try {
-                val encoded = lab.withCamera(lens.id) { camera -> encode(camera, case, way, withPreview) }
-                val result = describe(case, encoded, way, withPreview, failure)
-                if (isReached(case, encoded)) return result
-                failure = "${way.name.lowercase()} : ${encoded.cadence.fps.rounded(1)} fps, ${encoded.cadence.lost} images perdues"
-                if (way == attempts.last().first && !withPreview) return result
-            } catch (stop: CancellationException) {
-                throw stop
-            } catch (@Suppress("TooGenericExceptionCaught") cause: Exception) {
-                currentCoroutineContext().ensureActive()
-                failure = ProbeRunner.describe(cause)
-                lab.awaitRecovery(lens.id)
+        val missed = ArrayList<JsonObject>()
+        for (way in ways(info, case)) {
+            for (withPreview in listOf(true, false)) {
+                val result = attempt(lens, case, way, withPreview)
+                if (result.flag("reached") == true) return complete(result, info, case, missed)
+                missed += result
             }
         }
-        return buildJsonObject {
+        val best = missed.maxBy { it.number("fps") ?: 0.0 }
+        return complete(best, info, case, missed - best)
+    }
+
+    private fun complete(result: JsonObject, info: CameraCharacteristics, case: VideoCase, missed: List<JsonObject>) =
+        JsonObject(result + mapOf("declared" to JsonPrimitive(isDeclared(info, case)), "missed" to JsonArray(missed)))
+
+    private suspend fun attempt(lens: Lens, case: VideoCase, way: Way, withPreview: Boolean): JsonObject = buildJsonObject {
+        put("asked", "${case.size} @ ${case.fps}${if (case.hlg) " HLG" else ""}")
+        put("way", way.name)
+        put("withPreview", withPreview)
+        try {
+            val encoded = lab.withCamera(lens.id) { camera -> encode(camera, case, way, withPreview) }
+            describe(case, encoded)
+        } catch (stop: CancellationException) {
+            throw stop
+        } catch (@Suppress("TooGenericExceptionCaught") cause: Exception) {
+            currentCoroutineContext().ensureActive()
             put("reached", false)
-            put("declared", isDeclared(info, case))
-            put("error", failure)
+            put("error", ProbeRunner.describe(cause))
+            lab.awaitRecovery(lens.id)
         }
     }
 
@@ -128,16 +142,12 @@ class VideoProbes(private val lab: CameraLab) {
         return abs(cadence.fps - case.fps) <= case.fps * TOLERANCE && cadence.lost <= cadence.frames * LOST_SHARE
     }
 
-    private fun describe(case: VideoCase, encoded: Encoded, way: Way, withPreview: Boolean, earlier: String?) = buildJsonObject {
-        put("asked", "${case.size} @ ${case.fps}${if (case.hlg) " HLG" else ""}")
+    private fun JsonObjectBuilder.describe(case: VideoCase, encoded: Encoded) {
         encoded.cadence.toJson().forEach { (name, value) -> put(name, value) }
         put("reached", isReached(case, encoded))
-        put("way", way.name)
-        put("withPreview", withPreview)
         put("megabits", encoded.megabits.rounded(1))
         put("hlg", encoded.transfer == MediaFormat.COLOR_TRANSFER_HLG)
         put("transfer", encoded.transfer)
-        put("earlier", earlier)
     }
 
     companion object {
