@@ -219,7 +219,7 @@ class AppLifeTest {
         model.flip()
         settle()
         assertEquals(Flash.AUTO, state.flash)
-        assertTrue(state.flashUsual)
+        assertEquals(state.usualFlash, state.flash)
         phone.phone.value = PhoneState(battery = 5)
         settle()
         assertEquals("c'est l'écran qui éclaire", Flash.AUTO, state.flash)

@@ -25,6 +25,7 @@
     <string name="lens_force">l’imposer</string>
     <string name="lens_release">laisser l’app choisir</string>
     <string name="back_to_zoom">Fermer et revenir au zoom</string>
+    <string name="back_to_usual">revenir au réglage habituel</string>
     <string name="flash">Flash</string>
     <string name="torch">Lampe</string>
     <string name="timer">Retardateur</string>

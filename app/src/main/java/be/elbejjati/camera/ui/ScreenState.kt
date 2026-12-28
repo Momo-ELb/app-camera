@@ -144,8 +144,8 @@ data class ScreenState(
             return if (impossible) Flash.OFF else wanted
         }
 
-    /** Le flash est réglé comme à l'origine. */
-    val flashUsual: Boolean get() = flash == if (front) Flash.AUTO else Flash.OFF
+    /** Flash d'origine de cette caméra. */
+    val usualFlash: Flash get() = Settings().run { if (front) selfieFlash else flash }
 
     val photoRotation: Int get() = camera?.let { SensorView.photoRotation(it.sensorOrientation, it.facing, turn) } ?: 0
 

@@ -1,7 +1,9 @@
 package be.elbejjati.camera.ui.controls
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,39 +45,48 @@ private class Cell(val panel: Panel?, val name: String, val value: String, val i
     val tag: String get() = panel?.let(TestTags::panel) ?: TestTags.SETTINGS
 }
 
+/** Ce que l'utilisateur fait avec la barre. */
+interface BarActions {
+    fun tap(panel: Panel)
+
+    /** Ouvre ce réglage pour le tourner, ou rend false quand ce n'est pas le moment. */
+    fun glide(panel: Panel): Boolean
+
+    /** Appui long : ce réglage reprend sa valeur habituelle. */
+    fun reset(panel: Panel)
+    fun settings()
+}
+
 /**
- * Les quatre réglages de la photo et les réglages de l'app, toujours au même endroit. Un réglage s'ouvre au toucher, ou se
- * change d'un seul geste en glissant depuis son bouton.
- *
- * @param onGlide ouvre ce réglage, ou rend false quand ce n'est pas le moment.
+ * Les quatre réglages de la photo et les réglages de l'app, toujours au même endroit. Un réglage s'ouvre au toucher, se change
+ * d'un seul geste en glissant depuis son bouton, et revient à la normale par un appui long.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ControlBar(
-    state: ScreenState,
-    lay: Lay,
-    glide: Glide,
-    onPanel: (Panel) -> Unit,
-    onGlide: (Panel) -> Boolean,
-    onSettings: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+fun ControlBar(state: ScreenState, lay: Lay, glide: Glide, actions: BarActions, modifier: Modifier = Modifier) {
     val cells = listOf(
-        Cell(Panel.FLASH, stringResource(R.string.flash), stringResource(state.flash.short), Glyphs.FLASH, state.flashUsual),
+        Cell(Panel.FLASH, stringResource(R.string.flash), stringResource(state.flash.short), Glyphs.FLASH, state.flash == state.usualFlash),
         Cell(Panel.TIMER, stringResource(R.string.timer), timerText(state.timer), Glyphs.TIMER, state.timer == Timer()),
         Cell(Panel.FORMAT, stringResource(R.string.format), state.format.label, Glyphs.FORMATS[state.format.ordinal], state.format == Format.FOUR_THIRDS),
         Cell(Panel.EXPOSURE, stringResource(R.string.exposure), exposureText(state.exposure), Glyphs.SUN, state.exposure == 0),
         Cell(null, stringResource(R.string.settings), stringResource(R.string.settings), Glyphs.SLIDERS, usual = true),
     )
+    val usual = stringResource(R.string.back_to_usual)
     val exposure by rememberUpdatedState(state.exposure)
-    val begin by rememberUpdatedState(onGlide)
+    val current by rememberUpdatedState(actions)
     Box(modifier.systemGestureExclusion()) {
         val length = lay.length / cells.size
         cells.forEachIndexed { index, cell ->
             val panel = cell.panel
             val touch = if (panel == null) {
-                Modifier.clickable(role = Role.Button, onClick = onSettings)
+                Modifier.clickable(role = Role.Button, onClick = actions::settings)
             } else {
-                Modifier.clickable(role = Role.Button) { onPanel(panel) }.glides(lay, glide, { exposure }) { begin(panel) }
+                Modifier
+                    // La vibration de l'app suffit, et elle obéit à son réglage.
+                    .combinedClickable(role = Role.Button, onLongClickLabel = usual, onLongClick = { actions.reset(panel) }, hapticFeedbackEnabled = false) {
+                        actions.tap(panel)
+                    }
+                    .glides(lay, glide, { exposure }) { current.glide(panel) }
             }
             BarCell(cell, open = panel != null && state.panel == panel, lay, lay.place(length * index, 0.dp, length, lay.depth), touch)
         }

@@ -27,6 +27,7 @@
     <string name="lens_force">keep this lens</string>
     <string name="lens_release">let the app choose</string>
     <string name="back_to_zoom">Close and go back to the zoom</string>
+    <string name="back_to_usual">go back to the usual setting</string>
     <string name="flash">Flash</string>
     <string name="torch">Torch</string>
     <string name="timer">Timer</string>

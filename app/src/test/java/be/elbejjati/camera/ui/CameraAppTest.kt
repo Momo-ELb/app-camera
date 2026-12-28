@@ -245,6 +245,22 @@ class CameraAppTest {
     }
 
     @Test
+    fun `un appui long remet un réglage à sa valeur habituelle`() {
+        fakeSettings.settings.update { it.copy(flash = Flash.ON, format = Format.SQUARE) }
+        after(50)
+        for (panel in listOf(Panel.FLASH, Panel.FORMAT)) tag(TestTags.panel(panel)).performTouchInput { longClick(center, durationMillis = 700) }
+        after(50)
+        assertEquals(Flash.OFF to Format.FOUR_THIRDS, fakeSettings.settings.value.run { flash to format })
+        tag(TestTags.ZOOM).assertIsDisplayed()
+        press(TestTags.panel(Panel.EXPOSURE))
+        tag(TestTags.DIAL).performTouchInput { click(Offset(width * 0.9f, height * 0.6f)) }
+        after(50)
+        tag(TestTags.panel(Panel.EXPOSURE)).performTouchInput { longClick(center, durationMillis = 700) }
+        after(50)
+        assertEquals(0, fakeEngine.controls.exposureSteps)
+    }
+
+    @Test
     fun `le retardateur s'affiche en grand et se règle avec la série`() {
         press(TestTags.panel(Panel.TIMER))
         compose.onNodeWithContentDescription(plural(R.plurals.say_seconds, 3)).performClick()

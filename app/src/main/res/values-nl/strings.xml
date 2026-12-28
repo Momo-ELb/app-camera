@@ -25,6 +25,7 @@
     <string name="lens_force">vastzetten</string>
     <string name="lens_release">de app laten kiezen</string>
     <string name="back_to_zoom">Sluiten en terug naar de zoom</string>
+    <string name="back_to_usual">terug naar de gebruikelijke instelling</string>
     <string name="flash">Flits</string>
     <string name="torch">Lamp</string>
     <string name="timer">Zelfontspanner</string>

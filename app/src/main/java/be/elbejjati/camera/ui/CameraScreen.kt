@@ -39,6 +39,7 @@ import be.elbejjati.camera.model.Hand
 import be.elbejjati.camera.model.ScreenPlan
 import be.elbejjati.camera.model.SensorView
 import be.elbejjati.camera.model.ZoomScale
+import be.elbejjati.camera.ui.controls.BarActions
 import be.elbejjati.camera.ui.controls.BurstRuler
 import be.elbejjati.camera.ui.controls.ControlBar
 import be.elbejjati.camera.ui.controls.EmptyRuler
@@ -87,10 +88,7 @@ private fun Controls(model: CameraViewModel, state: ScreenState, plan: ScreenPla
     val glide = remember { Glide() }
     Ruler(model, state, plan, mirrored, glide)
     ControlBar(
-        state, Lay.of(plan.bar, plan.portrait, hand), glide,
-        onPanel = { if (!state.busy) model.toggle(it) },
-        onGlide = { panel -> !state.busy.also { busy -> if (!busy) model.open(panel) } },
-        onSettings = { if (!state.busy) model.open(Sheet.SETTINGS) },
+        state, Lay.of(plan.bar, plan.portrait, hand), glide, remember(model) { ModelBar(model) },
         Modifier.area(plan.bar).graphicsLayer { alpha = calm },
     )
     ShutterRow(
@@ -164,6 +162,25 @@ private class ModelShutter(private val model: CameraViewModel) : ShutterActions 
     override fun slide(speed: BurstSpeed) = model.shutter.slide(speed)
     override fun release() = model.shutter.release()
     override fun shortBurst() = model.shutter.shortBurst()
+}
+
+/** La barre ne répond pas pendant une rafale ou un compte à rebours. */
+private class ModelBar(private val model: CameraViewModel) : BarActions {
+    private val free: Boolean get() = !model.state.value.busy
+
+    override fun tap(panel: Panel) {
+        if (free) model.toggle(panel)
+    }
+
+    override fun glide(panel: Panel): Boolean = free.also { if (it) model.open(panel) }
+
+    override fun reset(panel: Panel) {
+        if (free) model.reset(panel)
+    }
+
+    override fun settings() {
+        if (free) model.open(Sheet.SETTINGS)
+    }
 }
 
 private fun CameraViewModel.open(extra: Extra) {

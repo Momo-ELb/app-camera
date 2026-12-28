@@ -243,6 +243,17 @@ class CameraViewModel @Inject constructor(
 
     fun toggle(panel: Panel) = if (state.value.panel == panel) closePanel() else open(panel)
 
+    /** Remet un réglage de la barre à sa valeur habituelle, d'un appui long. */
+    fun reset(panel: Panel) {
+        when (panel) {
+            Panel.FLASH -> flash(state.value.usualFlash)
+            Panel.TIMER -> timer(Timer())
+            Panel.FORMAT -> format(Format.FOUR_THIRDS)
+            Panel.EXPOSURE -> exposure(0)
+        }
+        screen.cue(Cue.HOLD)
+    }
+
     /** Un cran passe sous le doigt. */
     fun notch() = screen.cue(Cue.NOTCH)
 
