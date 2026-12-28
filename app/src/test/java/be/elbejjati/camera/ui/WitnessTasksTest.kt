@@ -321,7 +321,7 @@ class WitnessTasksTest {
     @Test
     fun brighter() {
         task(WitnessTask.BRIGHTER) {
-            slide(Panel.EXPOSURE, 54)
+            slide(Panel.EXPOSURE, 80)
             tap(TestTags.SHUTTER)
         }
         photographed { controls.exposureSteps == 12 }

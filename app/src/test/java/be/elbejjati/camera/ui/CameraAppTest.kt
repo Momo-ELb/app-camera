@@ -218,12 +218,12 @@ class CameraAppTest {
         after(50)
         assertEquals(Flash.AUTO, fakeSettings.settings.value.flash)
         tag(TestTags.ZOOM).assertIsDisplayed()
-        glide(Panel.EXPOSURE, 54, lift = false)
+        glide(Panel.EXPOSURE, 80, lift = false)
         after(50)
         tag(TestTags.DIAL).assertIsDisplayed()
         assertEquals("trois tiers, avant même de lever le doigt", 12, fakeEngine.controls.exposureSteps)
         tag(TestTags.panel(Panel.EXPOSURE)).performTouchInput {
-            moveBy(Offset((-90).dp.toPx(), 0f))
+            moveBy(Offset((-134).dp.toPx(), 0f))
             up()
         }
         after(50)

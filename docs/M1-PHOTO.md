@@ -1,0 +1,36 @@
+# M1, Socle et Photo
+
+## À essayer sur le téléphone
+
+L'émulateur prend de vraies photos, mais il n'a ni les objectifs, ni la touche photo, ni les vitesses du Xperia.
+
+| Essai | Ce qui doit se passer |
+| --- | --- |
+| Ouvrir l'app plusieurs fois | L'image arrive aussi vite que dans l'app d'origine. La durée exacte est dans logcat : `Fully drawn` |
+| Touche photo, premier cran puis à fond | Le premier cran fait le focus et le verrouille ; à fond, la photo part. Gardée enfoncée, c'est une rafale |
+| Glisser le déclencheur et tenir deux secondes | 10, 20 puis 30 images par seconde. Le compteur et le nombre de photos dans la galerie sont égaux |
+| Approcher un petit objet du principal | Sous 10 cm environ, « Macro » s'affiche et l'image redevient nette sans changer de cadrage |
+| Zoomer à 70 mm dans une pièce sombre | L'app dit que le principal remplace le téléobjectif, et propose de l'imposer |
+| Viser un visage, puis plusieurs | Un cadre suit le visage le plus proche du centre, et le focus vise les yeux |
+| Selfie dans le noir | L'écran éclaire le visage, puis la photo part |
+| Chaque format, debout et couché | La photo a le bon format et s'affiche dans le bon sens |
+| Téléphone verrouillé, tuile des réglages rapides | L'app s'ouvre par-dessus l'écran verrouillé, sans montrer les photos d'avant |
+| Prendre une photo et quitter aussitôt | La photo est dans la galerie |
+
+## Choix
+
+- **Photo sans flash : ZSL.** Android rend l'image déjà en mémoire quand le téléphone sait le faire. Le traitement maison
+  arrive en M2.
+- **Rafale faite par l'app.** Le JPEG du téléphone plafonne à 5,5 images par seconde. L'app prend les images YUV entières et
+  les compresse sur quatre cœurs. Une image en trop est sautée, et n'est pas comptée.
+- **Visages : BlazeFace, dans l'app.** Le téléphone n'en trouve aucun. Le modèle tourne sur le processeur, sans Internet.
+- **Objectif actif nommé.** Android dit lequel travaille. L'app l'affiche, et ouvre sa caméra seule quand on l'impose.
+- **Flash et éclairage des selfies réglés à part.** À l'arrière, le flash est coupé d'origine. Devant, l'écran éclaire tout seul
+  dans le noir.
+- **La lampe ne se retient pas.** Elle s'éteint en quittant l'app.
+
+## Mis de côté
+
+- Lancer l'app par la touche photo quand elle est fermée : Android réserve ce geste à l'app d'origine. La tuile des réglages
+  rapides et l'écran d'accueil le remplacent.
+- Répondre à une autre app qui demande une photo : réservé aux apps préinstallées.

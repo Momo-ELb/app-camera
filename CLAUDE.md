@@ -8,8 +8,8 @@ RAW et un mode Manuel complet. Le nom définitif n'est pas choisi.
 
 ## Modules
 
+- `app/` : l'app photo, depuis M1. Package `be.elbejjati.camera`, minSdk 36.
 - `diagnostic/` (M0) : app de mesure, jamais publiée. Package `be.elbejjati.camera.diagnostic`, minSdk 36.
-- `app/` arrivera avec M1.
 
 Avant d'écrire du code caméra : `docs/XPERIA-1-VIII.md`. Il donne les mesures du téléphone et les demandes qui le bloquent.
 
@@ -24,6 +24,33 @@ Avant d'écrire du code caméra : `docs/XPERIA-1-VIII.md`. Il donne les mesures 
   en anglais (tone curve, bracketing, anti-flicker).
 - Accessibilité : chaque réponse est lue d'un seul trait par TalkBack ; aucune information n'est donnée par la couleur seule.
 - Chaque milestone : maquettes, code, tests (unitaires, spécification, intégration, end-to-end), SonarQube, APK.
+
+## L'app
+
+```
+model/      décisions pures, sans Android : zoom, objectifs, cadrage, niveau, macro, noms de fichiers, réglages en JSON
+engine/     la caméra : ouverture, sessions, photo, rafale, visages, QR codes
+data/       galerie, réglages, capteurs, position, sons et vibrations, rapports de crash
+di/         Hilt : le seul endroit où l'on choisit les vraies versions de engine/ et data/
+ui/         état de l'écran, ViewModel et ses morceaux (focus, zoom, déclencheur, messages)
+  controls/    ce qu'on touche : réglettes, barre de réglages, déclencheur, modes
+  viewfinder/  ce qu'on voit : aperçu, grilles, niveau, cadres, gestes sur l'image
+  sheets/      les volets : réglages, « Plus », accueil, aides
+```
+
+- `ScreenState` est la seule vérité. La caméra en découle (`aim()`, `controls()`, `lookout()`) : aucun geste ne lui parle
+  directement.
+- `Camera2Engine` tourne dans une seule boucle, sur un seul fil. Elle rouvre la caméra après une panne et attend la vraie
+  fermeture avant de rouvrir. Une photo demandée va au bout même si on quitte l'app.
+- Une session remplit d'habitude quatre flux à la fois (viseur, analyse, JPEG, rafale). Si le téléphone refuse, la rafale a sa
+  propre session.
+- Imposer un objectif ouvre sa caméra seule. La macro automatique est un zoom juste sous ×1 sur la caméra combinée.
+- Une commande se dessine une fois, dans le repère de `Lay` : `along`, de gauche à droite, et `across`, du viseur vers le bas.
+  Couchée, elle tourne avec le téléphone. Ne pas écrire de version paysage à part.
+- Un réglage de la barre se change au toucher, ou d'un seul geste (`Glide`). Les gestes sont comptés : `docs/M1-GESTES.md`.
+- L'app n'a pas accès à Internet. Crashlytics n'est compilé que si `app/google-services.json` existe.
+- Le modèle de visages (BlazeFace) et ses licences sont dans `app/src/main/assets`.
+- Essais à faire sur le téléphone, et choix de M1 : `docs/M1-PHOTO.md`.
 
 ## Le diagnostic
 
@@ -50,8 +77,14 @@ ui/         écran unique, ViewModel
 
 ## Tests et CI
 
-- `build.yml`, à chaque push : lint, tests JVM, couverture, SonarQube (serveur jetable, sans jeton), APK, puis test
-  end-to-end sur un émulateur Android 16, et essai de l'APK livré. Sur `main` : release.
+- `build.yml`, à chaque push : lint, tests JVM, couverture, SonarQube (serveur jetable, sans jeton), APK, puis tests
+  end-to-end sur un émulateur Android 16, et essai de l'APK livré. Sur `main` : release. Le diagnostic n'est repassé que s'il
+  a changé.
+- Sur une branche : `gh workflow run build.yml --ref <branche>`. Le journal du job `e2e app` contient les captures d'écran
+  (`scripts/print_pictures.sh`).
+- Tests de l'écran : `Bench` pour le ViewModel, `CameraAppTest` pour la vraie app avec une fausse caméra, `RealCameraTest` avec
+  les caméras de l'émulateur. Un élément se retrouve par `TestTags`, jamais par son texte.
 - `security.yml` : secrets (gitleaks) et vulnérabilités des dépendances (OSV), sur `main` et chaque lundi.
-- `camera/` et `probes/` sont exclus de la couverture JVM : le test end-to-end les exécute sur de vraies sessions caméra.
+- Le code qui parle à la caméra ou aux capteurs (`engine/` dans l'app, `camera/` et `probes/` dans le diagnostic) est exclu de
+  la couverture JVM : les tests end-to-end l'exécutent sur de vraies sessions.
 - L'espace de Claude n'a pas accès aux dépôts Maven : la compilation complète se fait dans la CI.
