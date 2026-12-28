@@ -56,16 +56,7 @@ La CI lance le vrai diagnostic sur Android 16, du premier test au partage du rap
 enregistrement passe aussi par la caméra et l'encodeur (`VideoPathTest`), car l'émulateur n'encode pas la 4K. Les
 commandes privées, la session à 120 fps, le HLG et les 48 MP n'existent que sur le téléphone.
 
-## Ce que le Xperia 1 VIII a appris au diagnostic
+## Résultat
 
-Constaté sur un XQ-GE74 sous Android 17, au premier passage :
-
-- La cadence est une clé de session. Demander 120 fps après l'ouverture fige le pilote, et la caméra reste bloquée pour
-  toutes les apps. Elle est donc donnée dans les paramètres de la session, comme toute clé de `availableSessionKeys`.
-- La tone curve et la white balance manuelles restent en place quand on cesse de les demander. Chaque essai a donc sa propre
-  session (`RenderProbes.isolated`).
-- Le modèle « photo » (TEMPLATE_STILL_CAPTURE) rend d'abord une image déjà en mémoire : un bracketing se fait avec le modèle
-  du viseur.
-- Les JPEG du téléphone sortent à 6 par seconde, le YUV pleine taille à 30.
-- Le RAW arrive déjà débarrassé de son niveau de noir, sur 10 bits. Le modèle de bruit et la carte d'ombrage annoncés sont
-  des valeurs par défaut : il faudra les mesurer.
+Deux passages sur le téléphone, le 28 décembre 2026, ont répondu à toutes les questions sauf aux accessoires. Les mesures
+utiles au développement sont dans `XPERIA-1-VIII.md`.

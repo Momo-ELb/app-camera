@@ -1,0 +1,66 @@
+# Ce que la caméra du Xperia 1 VIII fait vraiment
+
+Mesuré par le diagnostic (0.1.0 puis 0.2.0) sur un XQ-GE74 sous Android 17, le 28 décembre 2026. À lire avant d'écrire du
+code caméra : plusieurs demandes acceptées ailleurs bloquent ce téléphone.
+
+## Caméras
+
+| Id | Rôle | Équivalent | Pose | ISO | Focus | Première image |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 | Les trois objectifs arrière combinés | zoom 0,697 à 17,99 | celle de l'objectif actif | | | 570 ms |
+| 1 | Selfie | | 1/8000 s à 1/4 s | 64 à 3200 | fixe | 390 ms |
+| 2 | Principal | 24 mm, f/1.9 | 1/8000 s à 1 s | 25 à 3200 | dès 10 cm | 530 ms |
+| 3 | Téléobjectif, niveau LIMITED | 70 mm, f/2.9 | 1/8000 s à 1/10 s | 50 à 3200 | dès 15 cm | 480 ms |
+| 4 | Ultra grand-angle | 16 mm, f/2.0 | 1/8000 s à 1/10 s | 50 à 3200 | dès 5 cm | 470 ms |
+
+- Correction d'exposition : de −2 à +2 EV, par pas de 1/12.
+- Sur la caméra 0, l'ultra grand-angle sert sous ×1, le principal jusqu'à ×2,9 et le téléobjectif dès ×3. Android donne
+  l'objectif actif (`LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID`).
+- L'avant et l'arrière s'ouvrent ensemble (caméras 0 et 1).
+
+## Ce qu'il ne faut jamais faire
+
+- **Demander une pose plus longue que la plage annoncée.** À 4 s, le pilote s'arrête (`ERROR_CAMERA_DEVICE`). Au-delà de
+  1 s, empiler.
+- **Donner la cadence après l'ouverture de la session.** `CONTROL_AE_TARGET_FPS_RANGE` est une clé de session : la changer en
+  route fige le pilote, et la caméra reste bloquée pour toutes les apps jusqu'au redémarrage. Toute clé de
+  `availableSessionKeys` se donne dans les paramètres de la session.
+- **Compter sur un retour à la normale.** La tone curve et la white balance manuelles restent en place quand on cesse de les
+  demander. Les redemander en automatique, ou rouvrir la session.
+- **Faire un bracketing avec `TEMPLATE_STILL_CAPTURE`.** Ce modèle rend d'abord une image déjà en mémoire, et toute la série
+  est décalée d'un cran. Avec `TEMPLATE_PREVIEW`, les poses sont exactes.
+- **Se fier au modèle de bruit et à la carte d'ombrage.** Ce sont des valeurs par défaut, à mesurer nous-mêmes.
+
+## Débits
+
+| Flux | Mesure |
+| --- | --- |
+| RAW 4000 × 3000, 10 bits, noir déjà retiré (0), blanc 1023 | 30 par seconde, dix images gardées en mémoire, 60 ms de délai |
+| YUV 4000 × 3000 | 30 par seconde |
+| JPEG 4000 × 3000 du téléphone | 5,5 par seconde : l'app compresse elle-même ses rafales |
+| JPEG et RAW 8000 × 6000 (principal) | Une photo de chaque, la caméra continue |
+| De l'appui au JPEG | 350 ms, sans ZSL : partir des RAW en mémoire |
+| Vidéo 4K à 24, 25, 30, 50, 60 fps ; HLG 10-bit jusqu'à 4K60 | Aucune image perdue |
+| Ralenti 4K et Full HD à 120 fps (principal) | Aucune image perdue sur deux secondes |
+| Ralenti Full HD à 240 fps (caméra 0) | 16 images perdues sur 475 |
+
+## Réglages
+
+- Répondent : ISO ou vitesse prioritaire, Kelvin de 2500 à 9900 et gains de couleur, tone curve, anti-flicker 50 et 60 Hz,
+  deux niveaux de stabilisation, lampe à trois niveaux, flash à neuf.
+- Noise reduction : coupée ou normale, rien entre les deux. Coupée à 3200 ISO, l'image garde environ dix fois plus de bruit.
+- Netteté : les trois modes d'Android donnent la même image. Elle se règle dans notre traitement.
+
+## Ce que le téléphone garde pour lui
+
+- Ultra HDR (gain map vide), HEIF, correction de distorsion, stabilisation renforcée, traitement photo multi-images.
+- Visages : aucun trouvé en 120 images, alors que le mode simple est annoncé. La détection est à nous.
+- Le mode nuit répond par la voie officielle (`EXTENSION_NIGHT`, caméras 0 et 2) : utile comme repère en M3.
+- Téléphone en veille, la touche photo ouvre l'app du fabricant ; son réglage n'en propose pas d'autre.
+
+## À vérifier en M1
+
+- L'appui à fond sur la touche photo (`KEYCODE_CAMERA`) : seul le premier cran (`KEYCODE_FOCUS`) est arrivé pendant les
+  deux passages.
+- La première image avec les paramètres de session donnés dès l'ouverture.
+- La tuile des réglages rapides, téléphone verrouillé.

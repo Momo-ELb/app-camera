@@ -11,6 +11,8 @@ RAW et un mode Manuel complet. Le nom définitif n'est pas choisi.
 - `diagnostic/` (M0) : app de mesure, jamais publiée. Package `be.elbejjati.camera.diagnostic`, minSdk 36.
 - `app/` arrivera avec M1.
 
+Avant d'écrire du code caméra : `docs/XPERIA-1-VIII.md`. Il donne les mesures du téléphone et les demandes qui le bloquent.
+
 ## Règles du projet
 
 - Kotlin, AGP 9.5.x (Kotlin intégré), Compose, MVVM + Hilt, dernières versions stables. Kotlin reste en 2.4.x tant que Hilt
@@ -41,7 +43,7 @@ ui/         écran unique, ViewModel
 - Ordre : les gestes de l'utilisateur, puis les tests automatiques. Ceux qui peuvent bloquer la caméra (48 MP, poses au-delà
   de la limite, ralenti) passent en dernier (`risky`) ; si elle ne s'ouvre plus, le diagnostic s'arrête.
 - Une façon de mesurer qui change augmente la `revision` du test : l'app mise à jour ne redemande que ces réponses-là.
-- Ce que le téléphone a déjà appris (clés de session, réglages qui restent en place, etc.) : `docs/M0-DIAGNOSTIC.md`.
+- Déroulement et lecture d'un rapport : `docs/M0-DIAGNOSTIC.md`.
 - `Bench` change un seul réglage à la fois et revient à la normale après chaque essai. Un effet n'est retenu que s'il
   dépasse les variations naturelles de la scène et se répète au second essai.
 - Une réponse du téléphone ne suffit pas : les expositions sont vérifiées sur les pixels, les poses longues au chronomètre.
