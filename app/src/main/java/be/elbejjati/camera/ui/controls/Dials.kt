@@ -79,7 +79,8 @@ fun Dial(sections: List<Section>, lay: Lay, glide: Glide, onNotch: () -> Unit, o
         RulerCanvas(lay, Modifier.fillMaxSize()) {
             sections.forEachIndexed { index, section ->
                 section.stops.indices.forEach { tick(plan.stop(index, it)) }
-                if (index > 0) tick(plan.start(index) - plan.gap / 2, RulerDraw.NEEDLE_TOP, DIVIDER_END, Tones.Tick, 1.25f)
+                // Couché, c'est le titre du groupe qui le sépare du précédent.
+                if (index > 0 && lay.upright) tick(plan.start(index) - plan.gap / 2, RulerDraw.NEEDLE_TOP, DIVIDER_END, Tones.Tick, 1.25f)
             }
             needles.forEach { needle(it.value) }
         }

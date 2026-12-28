@@ -24,7 +24,8 @@ code caméra : plusieurs demandes acceptées ailleurs bloquent ce téléphone.
   1 s, empiler.
 - **Donner la cadence après l'ouverture de la session.** `CONTROL_AE_TARGET_FPS_RANGE` est une clé de session : la changer en
   route fige le pilote, et la caméra reste bloquée pour toutes les apps jusqu'au redémarrage. Toute clé de
-  `availableSessionKeys` se donne dans les paramètres de la session.
+  `availableSessionKeys` (cadence, zoom, ouverture, stabilisation) se donne dans les paramètres de la session. Seul le zoom
+  peut changer ensuite : treize valeurs essayées dans la même session, sans blocage.
 - **Compter sur un retour à la normale.** La tone curve et la white balance manuelles restent en place quand on cesse de les
   demander. Les redemander en automatique, ou rouvrir la session.
 - **Faire un bracketing avec `TEMPLATE_STILL_CAPTURE`.** Ce modèle rend d'abord une image déjà en mémoire, et toute la série

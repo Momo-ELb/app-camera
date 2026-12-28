@@ -10,6 +10,7 @@ L'émulateur prend de vraies photos, mais il n'a ni les objectifs, ni la touche 
 | Touche photo, premier cran puis à fond | Le premier cran fait le focus et le verrouille ; à fond, la photo part. Gardée enfoncée, c'est une rafale |
 | Glisser le déclencheur et tenir deux secondes | 10, 20 puis 30 images par seconde. Le compteur et le nombre de photos dans la galerie sont égaux |
 | Approcher un petit objet du principal | Sous 10 cm environ, « Macro » s'affiche et l'image redevient nette sans changer de cadrage |
+| Glisser la réglette d'un bout à l'autre | L'image suit le doigt sans s'arrêter, changements d'objectif compris |
 | Zoomer à 70 mm dans une pièce sombre | L'app dit que le principal remplace le téléobjectif, et propose de l'imposer |
 | Viser un visage, puis plusieurs | Un cadre suit le visage le plus proche du centre, et le focus vise les yeux |
 | Selfie dans le noir | L'écran éclaire le visage, puis la photo part |
@@ -19,8 +20,8 @@ L'émulateur prend de vraies photos, mais il n'a ni les objectifs, ni la touche 
 
 ## Choix
 
-- **Photo sans flash : ZSL.** Android rend l'image déjà en mémoire quand le téléphone sait le faire. Le traitement maison
-  arrive en M2.
+- **Photo : le JPEG du téléphone, demandé à l'appui.** Le Xperia ne propose pas ZSL, et il lui faut 350 ms de l'appui au
+  fichier. M2 partira des RAW déjà en mémoire. L'app demande quand même ZSL aux téléphones qui l'ont.
 - **Rafale faite par l'app.** Le JPEG du téléphone plafonne à 5,5 images par seconde. L'app prend les images YUV entières et
   les compresse sur quatre cœurs. Une image en trop est sautée, et n'est pas comptée.
 - **Visages : BlazeFace, dans l'app.** Le téléphone n'en trouve aucun. Le modèle tourne sur le processeur, sans Internet.
