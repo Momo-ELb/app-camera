@@ -100,10 +100,9 @@ class FullDiagnosticTest {
         Journal(File(app.filesDir, "diagnostic/journal.jsonl")).read()?.records?.values.orEmpty().toList()
 
     private fun waitForReport(): File {
-        val folder = File(app.cacheDir, "reports")
-        compose.waitUntil(SHORT_MS) { folder.listFiles().orEmpty().any { it.length() > 0 } }
-        compose.waitForIdle()
-        return folder.listFiles().orEmpty().single()
+        fun ready() = File(app.cacheDir, "reports").listFiles().orEmpty().filter { it.extension == "zip" }
+        compose.waitUntil(SHORT_MS) { ready().isNotEmpty() }
+        return ready().single()
     }
 
     private fun checkReport(file: File) = ZipFile(file).use { zip ->

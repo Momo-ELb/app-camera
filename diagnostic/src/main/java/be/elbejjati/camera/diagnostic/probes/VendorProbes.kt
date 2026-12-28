@@ -25,6 +25,7 @@ import be.elbejjati.camera.diagnostic.model.Lens
 import be.elbejjati.camera.diagnostic.model.Sample
 import be.elbejjati.camera.diagnostic.model.VendorCommand
 import be.elbejjati.camera.diagnostic.model.VendorCommands
+import be.elbejjati.camera.diagnostic.model.flag
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -136,27 +137,42 @@ class VendorProbes(private val lab: CameraLab, private val files: MeasureFiles) 
 
     /**
      * Le traitement photo complet du téléphone, demandé par ses commandes privées : HDR, réduction de bruit multi-images et
-     * nuit en automatique. On le compare à deux photos ordinaires, qui donnent la variation normale d'une photo à l'autre.
+     * nuit en automatique. La photo est comparée à des photos ordinaires prises avant et après elle, qui donnent la
+     * variation normale d'une photo à l'autre.
      */
     suspend fun photo(lens: Lens): JsonObject = lab.withCamera(lens.id) { camera ->
         val tags = VendorTags(camera.info)
-        val plain = List(2) { takePhoto(camera, tags, recipe = false) }
+        val offered = PHOTO_RECIPE.keys.filter { tags.knows(camera, it) }
+        if (offered.isEmpty()) return@withCamera notOffered(offered)
+        val before = List(2) { takePhoto(camera, tags, recipe = false) }
         val full = takePhoto(camera, tags, recipe = true)
-        files.save("compare-${lens.id}-android${MeasureFiles.PHOTO}", JpegMath.crop(plain.last().jpeg))
+        val plain = takePhoto(camera, tags, recipe = false)
+        files.save("compare-${lens.id}-android${MeasureFiles.PHOTO}", JpegMath.crop(plain.jpeg))
         files.save("compare-${lens.id}-vendor${MeasureFiles.PHOTO}", JpegMath.crop(full.jpeg))
-        val effect = Effect.detect(plain.map { it.sample }, full.sample)
+        val effect = Effect.detect((before + plain).map { it.sample }, full.sample)
         buildJsonObject {
+            put("offered", Describe.value(offered))
             put("active", ACTIVE.any { tags.makerEcho(full.result, it) == 1.0 })
             put("visible", effect.isNotEmpty())
             put("effect", Describe.value(effect))
-            put("android", plain.last().sample.toJson())
+            put("android", JsonArray((before + plain).map { it.sample.toJson() }))
             put("vendor", full.sample.toJson())
-            put("androidMs", plain.last().delayMs)
+            put("androidMs", plain.delayMs)
             put("vendorMs", full.delayMs)
-            put("androidResult", Describe.result(plain.last().result, only = VendorTags.MAKER))
+            put("androidResult", Describe.result(plain.result, only = VendorTags.MAKER))
             put("vendorResult", Describe.result(full.result, only = VendorTags.MAKER))
         }
     }
+
+    /** Aucune commande de la recette n'existe sur ce téléphone : il n'y a rien à comparer. */
+    private fun notOffered(offered: List<String>) = buildJsonObject {
+        put("offered", Describe.value(offered))
+        put("active", false)
+        put("visible", false)
+    }
+
+    private fun VendorTags.knows(camera: LabCamera, name: String) =
+        typeOf(camera.device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW), VendorTags.MAKER + name) != null
 
     private class Taken(val jpeg: ByteArray, val result: TotalCaptureResult, val delayMs: Long) {
         val sample: Sample = JpegMath.sample(jpeg)
@@ -192,57 +208,78 @@ class VendorProbes(private val lab: CameraLab, private val files: MeasureFiles) 
 
     /** Vidéo : stabilisation renforcée et Dynamic range Wide, demandées dès l'ouverture de la session. */
     suspend fun video(lens: Lens): JsonObject {
-        val stabilization = STABILIZATION.map { mode -> videoTrial(lens, "control.videoStabilizationMode", mode) }
-        val wide = videoTrial(lens, "control.videoMultiFrameHdrMode", 1.0)
+        val sessions = VideoSessions(lens)
+        val stabilization = STABILIZATION.map { mode -> sessions.trial("control.videoStabilizationMode", mode) }
+        val wide = sessions.trial("control.videoMultiFrameHdrMode", 1.0)
         val lut = lut(lens)
         return buildJsonObject {
-            put("stabilization", JsonArray(stabilization.map { it.json }))
-            put("wide", wide.changed)
-            put("wideTrial", wide.json)
+            put("stabilization", JsonArray(stabilization))
+            put("wide", wide.flag("honoured") == true)
+            put("wideTrial", wide)
             put("lut", lut)
         }
     }
 
-    private class VideoTrial(val changed: Boolean, val json: JsonObject)
+    /**
+     * Essais qui demandent chacun leur session. Rouvrir une session suffit à changer un peu l'image : chaque essai est donc
+     * comparé aux sessions ordinaires d'avant et d'après.
+     */
+    private inner class VideoSessions(private val lens: Lens) {
+        private var usual: List<Sample>? = null
 
-    private suspend fun videoTrial(lens: Lens, name: String, value: Double): VideoTrial = try {
-        val usual = videoSamples(lens, emptyMap(), REFERENCE_SAMPLES)
-        val trial = videoSamples(lens, mapOf("control.usecase" to USECASE_VIDEO, name to value), count = 1)
-        val effect = Effect.detect(usual.samples, trial.samples.single())
-        val echo = trial.echo(name)
-        VideoTrial(effect.isNotEmpty(), buildJsonObject {
-            put("command", name)
-            put("value", value)
-            put("echo", echo)
-            put("effect", Describe.value(effect))
-            put("honoured", effect.isNotEmpty() && echo == value)
-        })
-    } catch (stop: CancellationException) {
-        throw stop
-    } catch (@Suppress("TooGenericExceptionCaught") failure: Exception) {
-        currentCoroutineContext().ensureActive()
-        lab.awaitRecovery(lens.id)
-        VideoTrial(changed = false, buildJsonObject {
-            put("command", name)
-            put("value", value)
-            put("honoured", false)
-            put("error", ProbeRunner.describe(failure))
-        })
+        suspend fun trial(name: String, value: Double): JsonObject = try {
+            val before = usual ?: measure(emptyMap()).samples
+            val trial = measure(mapOf(name to value))
+            if (trial.known) compared(name, value, before, trial) else buildJsonObject {
+                usual = before
+                put("command", name)
+                put("offered", false)
+                put("honoured", false)
+            }
+        } catch (stop: CancellationException) {
+            throw stop
+        } catch (@Suppress("TooGenericExceptionCaught") failure: Exception) {
+            currentCoroutineContext().ensureActive()
+            usual = null
+            lab.awaitRecovery(lens.id)
+            buildJsonObject {
+                put("command", name)
+                put("value", value)
+                put("honoured", false)
+                put("error", ProbeRunner.describe(failure))
+            }
+        }
+
+        private suspend fun compared(name: String, value: Double, before: List<Sample>, trial: VideoSamples): JsonObject {
+            val after = measure(emptyMap()).samples
+            usual = after
+            val effect = Effect.detect(before + after, trial.samples.last())
+            val echo = trial.echo(name)
+            return buildJsonObject {
+                put("command", name)
+                put("value", value)
+                put("offered", true)
+                put("echo", echo)
+                put("effect", Describe.value(effect))
+                // Certaines commandes ne sont jamais relues : l'image tranche. Une valeur relue différente est un refus.
+                put("honoured", effect.isNotEmpty() && (echo == null || echo == value))
+            }
+        }
+
+        private suspend fun measure(commands: Map<String, Double>): VideoSamples = lab.withCamera(lens.id) { camera ->
+            val tags = VendorTags(camera.info)
+            val tap = camera.previewTap(Bench.previewSize(camera.info, VIDEO_WIDTH, VIDEO_RATIO))
+            fun CaptureRequest.Builder.apply() = (VIDEO_USECASE + commands).forEach { (name, value) -> tags.trySet(this, name, value) }
+            val parameters = camera.request(listOf(tap.surface), CameraDevice.TEMPLATE_RECORD) { apply() }
+            val session = camera.session(listOf(OutputConfiguration(tap.surface)), parameters)
+            val bench = Bench(camera, session, tap) { apply() }
+            bench.converge()
+            VideoSamples(List(VIDEO_SAMPLES) { bench.sample() }, commands.keys.all { tags.knows(camera, it) }, tags, bench.last)
+        }
     }
 
-    private class VideoSamples(val samples: List<Sample>, private val tags: VendorTags, private val result: TotalCaptureResult?) {
+    private class VideoSamples(val samples: List<Sample>, val known: Boolean, private val tags: VendorTags, private val result: TotalCaptureResult?) {
         fun echo(name: String) = result?.let { tags.makerEcho(it, name) }
-    }
-
-    private suspend fun videoSamples(lens: Lens, commands: Map<String, Double>, count: Int): VideoSamples = lab.withCamera(lens.id) { camera ->
-        val tags = VendorTags(camera.info)
-        val tap = camera.previewTap(Bench.previewSize(camera.info, VIDEO_WIDTH, VIDEO_RATIO))
-        fun CaptureRequest.Builder.apply() = commands.forEach { (name, value) -> tags.trySet(this, name, value) }
-        val parameters = camera.request(listOf(tap.surface), CameraDevice.TEMPLATE_RECORD) { apply() }
-        val session = camera.session(listOf(OutputConfiguration(tap.surface)), parameters.takeIf { commands.isNotEmpty() })
-        val bench = Bench(camera, session, tap) { apply() }
-        bench.converge()
-        VideoSamples(List(count) { bench.sample() }, tags, bench.last)
     }
 
     /**
@@ -288,13 +325,13 @@ class VendorProbes(private val lab: CameraLab, private val files: MeasureFiles) 
         const val ECHO_TOLERANCE = 0.001
         const val PHOTO_MS = 15_000L
         const val PREPARE_EXPOSURE = 2.0
-        const val USECASE_VIDEO = 2.0
         const val VIDEO_WIDTH = 1920
         const val VIDEO_RATIO = 16.0 / 9
-        const val REFERENCE_SAMPLES = 3
+        const val VIDEO_SAMPLES = 2
         const val LARGEST_LUT = 65
         const val COLORS = 3
         val STABILIZATION = listOf(1.0, 2.0, 3.0)
+        val VIDEO_USECASE = mapOf("control.usecase" to 2.0)
         val EXPOSURE = listOf("exposure", "aemode", "aeregion", "sensitivity", "iso", "hdr", "lowlight")
 
         /** Tous les traitements en automatique. */

@@ -6,7 +6,9 @@ mkdir -p e2e
 status=$?
 adb pull /sdcard/Download e2e/ || true
 adb logcat -d > e2e/logcat.txt || true
+echo "::group::Rapport du diagnostic"
 python3 scripts/print_report.py e2e/Download/*.zip || true
+echo "::endgroup::"
 if [ "$status" -eq 0 ]; then
   # Puis l'APK livré lui-même, celui que l'utilisateur installera.
   apk=$(ls out/*.apk | grep -v -- -debug)

@@ -87,12 +87,15 @@ class ProbeRunner(private val journal: Journal, private val now: () -> Long) {
         private const val DEEPEST_CAUSE = 8
 
         fun describe(failure: Throwable): String {
-            val message = failure.message?.let { "${failure.javaClass.simpleName} : $it" } ?: failure.javaClass.simpleName
             // Les coroutines recopient parfois l'exception dans sa propre cause : on cherche la première qui apprend quelque chose.
             val cause = generateSequence(failure.cause) { it.cause }
                 .take(DEEPEST_CAUSE)
-                .firstOrNull { it.javaClass != failure.javaClass || it.message != failure.message } ?: return message
-            return "$message (${cause.javaClass.simpleName} : ${cause.message})"
+                .firstOrNull { it.javaClass != failure.javaClass || it.message != failure.message }
+            return if (cause == null) name(failure) else "${name(failure)} (${name(cause)})"
         }
+
+        /** Beaucoup d'erreurs du téléphone arrivent sans message : il reste alors le nom de leur classe. */
+        private fun name(failure: Throwable) =
+            listOfNotNull(failure.javaClass.simpleName, failure.message?.takeIf(String::isNotBlank)).joinToString(" : ")
     }
 }

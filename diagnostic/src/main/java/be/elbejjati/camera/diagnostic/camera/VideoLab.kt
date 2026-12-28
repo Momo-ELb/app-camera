@@ -45,8 +45,10 @@ class VideoEncoder(case: VideoCase) : AutoCloseable {
             surface = codec.createInputSurface()
             codec.start()
         } catch (@Suppress("TooGenericExceptionCaught") failure: RuntimeException) {
+            val name = codec.name
             codec.release()
-            throw failure
+            // Souvent sans message : sans ces détails, on accuserait la caméra à la place de l'encodeur.
+            throw CameraFailure("encodeur $name", "refuse ${case.size} à ${case.fps} fps", failure)
         }
     }
 

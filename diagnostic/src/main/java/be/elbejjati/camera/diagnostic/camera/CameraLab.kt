@@ -33,7 +33,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /** Erreur signalée par la caméra, avec l'étape où elle est arrivée. */
-class CameraFailure(stage: String, detail: String) : Exception("$stage : $detail")
+class CameraFailure(stage: String, detail: String, cause: Throwable? = null) : Exception("$stage : $detail", cause)
 
 /**
  * Ouvre et ferme les caméras pour les tests. Une erreur du téléphone pendant un test l'arrête aussitôt, au lieu de le

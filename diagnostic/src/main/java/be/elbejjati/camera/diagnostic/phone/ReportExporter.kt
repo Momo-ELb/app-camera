@@ -26,8 +26,11 @@ class FileReportExporter @Inject constructor(@ApplicationContext private val con
     override fun export(report: Report, files: List<File>, name: String): Uri {
         val folder = File(context.cacheDir, FOLDER).apply { mkdirs() }
         folder.listFiles().orEmpty().forEach { it.delete() }
+        // Écrit sous un autre nom, puis renommé : un rapport à moitié écrit ne porte jamais son nom définitif.
+        val draft = File(folder, "$name.part")
+        draft.outputStream().use { report.writeTo(it, files) }
         val file = File(folder, name)
-        file.outputStream().use { report.writeTo(it, files) }
+        if (!draft.renameTo(file)) throw IOException("Le rapport n'a pas pu être enregistré")
         copyToDownloads(file)
         return FileProvider.getUriForFile(context, "${context.packageName}.reports", file)
     }
