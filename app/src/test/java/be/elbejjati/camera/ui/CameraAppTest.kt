@@ -208,6 +208,43 @@ class CameraAppTest {
     }
 
     @Test
+    fun `glisser depuis un réglage le change, et l'exposition suit le doigt`() {
+        fun glide(panel: Panel, distance: Int, lift: Boolean = true) = tag(TestTags.panel(panel)).performTouchInput {
+            down(center)
+            repeat(5) { moveBy(Offset((distance / 5f).dp.toPx(), 0f)) }
+            if (lift) up()
+        }
+        glide(Panel.FLASH, 44)
+        after(50)
+        assertEquals(Flash.AUTO, fakeSettings.settings.value.flash)
+        tag(TestTags.ZOOM).assertIsDisplayed()
+        glide(Panel.EXPOSURE, 54, lift = false)
+        after(50)
+        tag(TestTags.DIAL).assertIsDisplayed()
+        assertEquals("trois tiers, avant même de lever le doigt", 12, fakeEngine.controls.exposureSteps)
+        tag(TestTags.panel(Panel.EXPOSURE)).performTouchInput {
+            moveBy(Offset((-90).dp.toPx(), 0f))
+            up()
+        }
+        after(50)
+        assertEquals(-8, fakeEngine.controls.exposureSteps)
+        tag(TestTags.ZOOM).assertIsDisplayed()
+        glide(Panel.FORMAT, 12)
+        after(50)
+        tag(TestTags.DIAL).assertIsDisplayed()
+        assertEquals("trop court pour changer : la réglette reste ouverte", Format.FOUR_THIRDS, fakeEngine.aim?.format)
+        tag(TestTags.panel(Panel.TIMER)).performTouchInput {
+            down(center)
+            repeat(5) { moveBy(Offset(20.dp.toPx(), 0f)) }
+            cancel()
+        }
+        after(50)
+        press(TestTags.SHUTTER)
+        after(1_000)
+        assertEquals("geste repris par Android : aucun retardateur", 1, fakePhotos.saved.size)
+    }
+
+    @Test
     fun `le retardateur s'affiche en grand et se règle avec la série`() {
         press(TestTags.panel(Panel.TIMER))
         compose.onNodeWithContentDescription(plural(R.plurals.say_seconds, 3)).performClick()

@@ -242,7 +242,7 @@
     <string name="welcome_refused">Without the camera, the app can’t take photos. Allow it in the app settings, under Permissions.</string>
     <string name="welcome_open_settings">Open the app settings</string>
     <string name="tip_focus">Touch the subject: focus and light adjust to it.</string>
-    <string name="tip_zoom">Slide along the ruler to zoom, or touch a number.</string>
+    <string name="tip_zoom">Slide along the ruler to zoom, or from a setting to change it.</string>
     <string name="tip_burst">Slide the shutter towards the gallery for a burst.</string>
     <string name="tip_burst_left">Slide the shutter to the left for a burst.</string>
     <string name="tip_burst_right">Slide the shutter to the right for a burst.</string>

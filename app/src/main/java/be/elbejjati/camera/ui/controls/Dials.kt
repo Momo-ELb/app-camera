@@ -12,7 +12,10 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -36,21 +39,40 @@ import be.elbejjati.camera.ui.TestTags
 import be.elbejjati.camera.ui.exposureText
 import be.elbejjati.camera.ui.theme.Tones
 import be.elbejjati.camera.ui.theme.Type
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlin.math.roundToInt
 
 /** @param say ce que lit TalkBack : « 3 secondes » plutôt que « 3 s ». */
 class Stop(val label: String, val say: String, val chosen: Boolean, val pick: () -> Unit)
 
-class Section(val title: String, val stops: List<Stop>)
+/** @param turns ces crans défilent quand le doigt glisse depuis le bouton de la barre. */
+class Section(val title: String, val stops: List<Stop>, val turns: Boolean = true)
+
+/** Les crans qu'un glissement fait défiler, à partir du choix actuel. */
+private class Turning(sections: List<Section>, private val notch: Float) {
+    private val stops = sections.filter { it.turns }.flatMap { it.stops }
+    private val chosen = stops.indexOfFirst { it.chosen }.coerceAtLeast(0)
+
+    fun index(distance: Float): Int = (chosen + (distance / notch).roundToInt()).coerceIn(stops.indices)
+    fun reached(distance: Float): Stop = stops[index(distance)]
+}
 
 /**
  * Un réglage à crans, à la place du zoom : le repère montre le choix, comme sur une molette d'appareil photo.
+ *
+ * @param onNotch le doigt qui glisse vient de passer un cran.
  */
 @Composable
-fun Dial(sections: List<Section>, lay: Lay, onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun Dial(sections: List<Section>, lay: Lay, glide: Glide, onNotch: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val plan = DialPlan(lay, sections.map { it.stops.size })
+    val turning = Turning(sections, plan.width.coerceAtMost(LONGEST_NOTCH))
+    val reached = glide.distance?.let(turning::reached)
+    fun shown(section: Section, stop: Stop) = if (reached != null && section.turns) stop === reached else stop.chosen
+    TurnDial(glide, turning, onNotch, onClose)
     val chosen = sections.mapIndexedNotNull { index, section ->
-        section.stops.indexOfFirst { it.chosen }.takeIf { it >= 0 }?.let { plan.stop(index, it) }
+        section.stops.indexOfFirst { shown(section, it) }.takeIf { it >= 0 }?.let { plan.stop(index, it) }
     }
     val needles = chosen.mapIndexed { index, along -> animateFloatAsState(along, label = "repère $index") }
     Box(modifier.background(Tones.Recess).testTag(TestTags.DIAL)) {
@@ -64,10 +86,30 @@ fun Dial(sections: List<Section>, lay: Lay, onClose: () -> Unit, modifier: Modif
         sections.forEachIndexed { index, section ->
             DialTitle(section.title, plan.title(index), lay)
             Box(Modifier.selectableGroup()) {
-                section.stops.forEachIndexed { place, stop -> DialStop(stop, plan.stop(index, place), plan.width, lay) }
+                section.stops.forEachIndexed { place, stop -> DialStop(stop, shown(section, stop), plan.stop(index, place), plan.width, lay) }
             }
         }
         CloseDial(lay, onClose)
+    }
+}
+
+/** Un cran se sent en passant, et se choisit quand le doigt se lève. Sans changement, la réglette reste ouverte, comme après un toucher. */
+@Composable
+private fun TurnDial(glide: Glide, turning: Turning, onNotch: () -> Unit, onClose: () -> Unit) {
+    val current by rememberUpdatedState(turning)
+    val notch by rememberUpdatedState(onNotch)
+    val close by rememberUpdatedState(onClose)
+    LaunchedEffect(glide) {
+        snapshotFlow { glide.distance?.let { current.index(it) } }.filterNotNull().distinctUntilChanged().drop(1).collect { notch() }
+    }
+    LaunchedEffect(glide) {
+        glide.onEnd { distance ->
+            val stop = current.reached(distance)
+            if (!stop.chosen) {
+                stop.pick()
+                close()
+            }
+        }
     }
 }
 
@@ -100,7 +142,7 @@ private fun DialTitle(title: String, along: Float, lay: Lay) {
 }
 
 @Composable
-private fun DialStop(stop: Stop, along: Float, width: Float, lay: Lay) {
+private fun DialStop(stop: Stop, shown: Boolean, along: Float, width: Float, lay: Lay) {
     val say = stop.say
     val height = lay.depth.value - RulerDraw.NEEDLE_TOP
     Box(
@@ -112,8 +154,8 @@ private fun DialStop(stop: Stop, along: Float, width: Float, lay: Lay) {
         Text(
             stop.label,
             Modifier.clearAndSetSemantics {}.then(if (lay.upright) Modifier.padding(top = LABEL_TOP.dp) else Modifier.padding(horizontal = LABEL_TOP.dp + 4.dp)),
-            style = if (stop.chosen) Type.ChoiceStrong else Type.Choice,
-            color = if (stop.chosen) Tones.Ink else Tones.Body,
+            style = if (shown) Type.ChoiceStrong else Type.Choice,
+            color = if (shown) Tones.Ink else Tones.Body,
             maxLines = 1,
             softWrap = false,
         )
@@ -129,13 +171,27 @@ private fun CloseDial(lay: Lay, onClose: () -> Unit) {
     }
 }
 
-/** L'exposition se règle au tiers d'EV, en glissant ou en touchant une graduation. */
+/**
+ * L'exposition se règle au tiers d'EV, en glissant ou en touchant une graduation. L'image change en même temps.
+ *
+ * @param onNotch le doigt qui glisse depuis la barre vient de passer un tiers.
+ */
 @Composable
-fun ExposureDial(thirds: Int, most: Int, lay: Lay, onChange: (Int) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun ExposureDial(
+    thirds: Int,
+    most: Int,
+    lay: Lay,
+    glide: Glide,
+    onChange: (Int) -> Unit,
+    onNotch: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val spread = lay.length.value - 2 * EXPOSURE_EDGE
     val middle = lay.length.value / 2
     val step = spread / (2 * most.coerceAtLeast(1))
     val needle = animateFloatAsState(middle + thirds * step, label = "exposition")
+    TurnExposure(glide, step, onChange, onNotch, onClose)
     val name = stringResource(R.string.exposure)
     val value = exposureText(thirds)
     val whole = (-most / THIRDS..most / THIRDS).associate { it * THIRDS to exposureText(it * THIRDS) }
@@ -167,6 +223,28 @@ fun ExposureDial(thirds: Int, most: Int, lay: Lay, onChange: (Int) -> Unit, onCl
     }
 }
 
+@Composable
+private fun TurnExposure(glide: Glide, step: Float, onChange: (Int) -> Unit, onNotch: () -> Unit, onClose: () -> Unit) {
+    val change by rememberUpdatedState(onChange)
+    val notch by rememberUpdatedState(onNotch)
+    val close by rememberUpdatedState(onClose)
+    LaunchedEffect(glide, step) {
+        snapshotFlow { glide.distance?.let { (it / step).roundToInt() } }.filterNotNull().distinctUntilChanged().drop(1).collect {
+            change(glide.from + it)
+            notch()
+        }
+    }
+    LaunchedEffect(glide, step) {
+        glide.onEnd { distance ->
+            val moved = (distance / step).roundToInt()
+            if (moved != 0) {
+                change(glide.from + moved)
+                close()
+            }
+        }
+    }
+}
+
 private fun Modifier.exposureGestures(lay: Lay, middle: Float, step: Float, onChange: (Int) -> Unit) = pointerInput(lay, middle, step) {
     awaitEachGesture {
         fun read(along: Float) = onChange(((along - middle) / step).roundToInt())
@@ -187,3 +265,6 @@ private const val LABEL_TOP = 19f
 private const val EXPOSURE_EDGE = 46f
 private const val TITLE_AT = 20f
 private const val THIRDS = 3
+
+/** Chemin du doigt d'un cran au suivant : jamais plus long qu'un pouce ne va sans effort. */
+private const val LONGEST_NOTCH = 44f

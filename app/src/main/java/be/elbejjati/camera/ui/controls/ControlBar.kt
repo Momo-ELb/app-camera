@@ -6,8 +6,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -19,7 +22,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import be.elbejjati.camera.R
-import be.elbejjati.camera.model.Flash
 import be.elbejjati.camera.model.Format
 import be.elbejjati.camera.ui.Glyph
 import be.elbejjati.camera.ui.Glyphs
@@ -37,33 +39,52 @@ import be.elbejjati.camera.ui.theme.Tones
 import be.elbejjati.camera.ui.theme.Type
 
 /** Un bouton de la barre : le pictogramme dit quoi, le mot dit où on en est. En bleu quand ce n'est pas la valeur habituelle. */
-private class Cell(val tag: String, val name: String, val value: String, val icon: String, val usual: Boolean, val open: Boolean, val pick: () -> Unit)
+private class Cell(val panel: Panel?, val name: String, val value: String, val icon: String, val usual: Boolean) {
+    val tag: String get() = panel?.let(TestTags::panel) ?: TestTags.SETTINGS
+}
 
-/** Les quatre réglages de la photo et les réglages de l'app, toujours au même endroit. */
+/**
+ * Les quatre réglages de la photo et les réglages de l'app, toujours au même endroit. Un réglage s'ouvre au toucher, ou se
+ * change d'un seul geste en glissant depuis son bouton.
+ *
+ * @param onGlide ouvre ce réglage, ou rend false quand ce n'est pas le moment.
+ */
 @Composable
-fun ControlBar(state: ScreenState, lay: Lay, onPanel: (Panel) -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
+fun ControlBar(
+    state: ScreenState,
+    lay: Lay,
+    glide: Glide,
+    onPanel: (Panel) -> Unit,
+    onGlide: (Panel) -> Boolean,
+    onSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val cells = listOf(
-        cell(state, Panel.FLASH, stringResource(R.string.flash), stringResource(state.flash.short), Glyphs.FLASH, state.flash == Flash.OFF, onPanel),
-        cell(state, Panel.TIMER, stringResource(R.string.timer), timerText(state.timer), Glyphs.TIMER, state.timer == Timer(), onPanel),
-        cell(
-            state, Panel.FORMAT, stringResource(R.string.format), state.format.label, Glyphs.FORMATS[state.format.ordinal],
-            state.format == Format.FOUR_THIRDS, onPanel,
-        ),
-        cell(state, Panel.EXPOSURE, stringResource(R.string.exposure), exposureText(state.exposure), Glyphs.SUN, state.exposure == 0, onPanel),
-        Cell(TestTags.SETTINGS, stringResource(R.string.settings), stringResource(R.string.settings), Glyphs.SLIDERS, usual = true, open = false, pick = onSettings),
+        Cell(Panel.FLASH, stringResource(R.string.flash), stringResource(state.flash.short), Glyphs.FLASH, state.flashUsual),
+        Cell(Panel.TIMER, stringResource(R.string.timer), timerText(state.timer), Glyphs.TIMER, state.timer == Timer()),
+        Cell(Panel.FORMAT, stringResource(R.string.format), state.format.label, Glyphs.FORMATS[state.format.ordinal], state.format == Format.FOUR_THIRDS),
+        Cell(Panel.EXPOSURE, stringResource(R.string.exposure), exposureText(state.exposure), Glyphs.SUN, state.exposure == 0),
+        Cell(null, stringResource(R.string.settings), stringResource(R.string.settings), Glyphs.SLIDERS, usual = true),
     )
-    Box(modifier) {
+    val exposure by rememberUpdatedState(state.exposure)
+    val begin by rememberUpdatedState(onGlide)
+    Box(modifier.systemGestureExclusion()) {
         val length = lay.length / cells.size
-        cells.forEachIndexed { index, cell -> BarCell(cell, lay, lay.place(length * index, 0.dp, length, lay.depth)) }
+        cells.forEachIndexed { index, cell ->
+            val panel = cell.panel
+            val touch = if (panel == null) {
+                Modifier.clickable(role = Role.Button, onClick = onSettings)
+            } else {
+                Modifier.clickable(role = Role.Button) { onPanel(panel) }.glides(lay, glide, { exposure }) { begin(panel) }
+            }
+            BarCell(cell, open = panel != null && state.panel == panel, lay, lay.place(length * index, 0.dp, length, lay.depth), touch)
+        }
     }
 }
 
-private fun cell(state: ScreenState, panel: Panel, name: String, value: String, icon: String, usual: Boolean, onPanel: (Panel) -> Unit) =
-    Cell(TestTags.panel(panel), name, value, icon, usual, open = state.panel == panel) { onPanel(panel) }
-
 @Composable
-private fun BarCell(cell: Cell, lay: Lay, modifier: Modifier) {
-    val ink = if (cell.usual && !cell.open) Tones.Ink else Tones.Mark
+private fun BarCell(cell: Cell, open: Boolean, lay: Lay, modifier: Modifier, touch: Modifier) {
+    val ink = if (cell.usual && !open) Tones.Ink else Tones.Mark
     val name = cell.name
     val value = cell.value
     // Ouvert, le bouton rejoint la réglette : on voit d'où elle vient.
@@ -75,8 +96,8 @@ private fun BarCell(cell: Cell, lay: Lay, modifier: Modifier) {
     Column(
         modifier
             .testTag(cell.tag)
-            .background(if (cell.open) Tones.Recess else Tones.Ground, shape)
-            .clickable(role = Role.Button, onClick = cell.pick)
+            .background(if (open) Tones.Recess else Tones.Ground, shape)
+            .then(touch)
             .semantics(mergeDescendants = true) {
                 contentDescription = name
                 if (value != name) stateDescription = value

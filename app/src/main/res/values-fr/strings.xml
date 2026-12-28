@@ -227,7 +227,7 @@
     <string name="welcome_refused">Sans la caméra, l’app ne peut pas photographier. Autorise-la dans les réglages de l’app, à la ligne Autorisations.</string>
     <string name="welcome_open_settings">Ouvrir les réglages de l’app</string>
     <string name="tip_focus">Touche le sujet : le focus et la lumière se règlent dessus.</string>
-    <string name="tip_zoom">Glisse sur la réglette pour zoomer, ou touche un chiffre.</string>
+    <string name="tip_zoom">Glisse sur la réglette pour zoomer, ou depuis un réglage pour le changer.</string>
     <string name="tip_burst">Glisse le déclencheur vers la galerie pour prendre une rafale.</string>
     <string name="tip_burst_left">Glisse le déclencheur vers la gauche pour prendre une rafale.</string>
     <string name="tip_burst_right">Glisse le déclencheur vers la droite pour prendre une rafale.</string>

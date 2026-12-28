@@ -222,9 +222,14 @@ class RealCameraTest {
 
     @Test
     fun coucheLEcranTourneEtLaPhotoAussi() {
-        // L'app suit le capteur, pas le verrou d'Android. L'essai de l'APK livré, lui, penche vraiment le téléphone.
-        turn(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)
-        compose.waitUntil(START_MS) { compose.activity.resources.configuration.run { screenWidthDp > screenHeightDp } }
+        // L'app suit le capteur, qui est droit ici : la rotation bloquée garde l'écran couché une fois qu'il l'est. L'essai de
+        // l'APK livré, lui, penche vraiment le téléphone.
+        compose.runOnUiThread { model.change { copy(rotationLocked = true) } }
+        compose.waitUntil("écran couché", START_MS) {
+            val wide = compose.activity.resources.configuration.run { screenWidthDp > screenHeightDp }
+            if (!wide) turn(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)
+            wide
+        }
         waitForLive()
         SystemClock.sleep(SETTLE_MS)
         picture("paysage")
@@ -235,6 +240,7 @@ class RealCameraTest {
         press(TestTags.SHEET_CLOSE)
         val shot = photosAfter(1) { press(TestTags.SHUTTER) }.single()
         assertEquals("le sens de la photo suit le téléphone", state.photoRotation, shot.rotation)
+        compose.runOnUiThread { model.change { copy(rotationLocked = false) } }
     }
 
     @Test

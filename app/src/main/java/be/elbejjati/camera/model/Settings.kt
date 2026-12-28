@@ -72,6 +72,8 @@ data class Settings(
     val crashReports: Boolean = false,
     val format: Format = Format.FOUR_THIRDS,
     val flash: Flash = Flash.OFF,
+    /** En selfie, c'est l'écran qui éclaire : dans le noir, il le fait sans qu'on y pense. */
+    val selfieFlash: Flash = Flash.AUTO,
     val pinned: Set<Extra> = emptySet(),
     val memory: Memory = Memory(),
 ) {

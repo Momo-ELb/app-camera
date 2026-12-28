@@ -42,6 +42,7 @@ object SettingsJson {
         put("crashReports", settings.crashReports)
         put("format", settings.format.name)
         put("flash", settings.flash.name)
+        put("selfieFlash", settings.selfieFlash.name)
         put("pinned", names(settings.pinned))
         if (withMemory) {
             put("welcomed", settings.memory.welcomed)
@@ -81,6 +82,7 @@ object SettingsJson {
             crashReports = json.flag("crashReports", usual.crashReports),
             format = json.choice("format", usual.format),
             flash = json.choice("flash", usual.flash).takeUnless { it.isTorch } ?: usual.flash,
+            selfieFlash = json.choice("selfieFlash", usual.selfieFlash).takeUnless { it.isTorch } ?: usual.selfieFlash,
             pinned = json.choices("pinned", usual.pinned),
             memory = Memory(
                 welcomed = json.flag("welcomed", usual.memory.welcomed),

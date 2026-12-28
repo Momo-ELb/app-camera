@@ -214,6 +214,25 @@ class AppLifeTest {
     }
 
     @Test
+    fun `le flash du selfie et celui de l'arrière se règlent à part, et la batterie basse ne coupe pas l'écran`() = onBench {
+        open().model.flash(Flash.ON)
+        model.flip()
+        settle()
+        assertEquals(Flash.AUTO, state.flash)
+        assertTrue(state.flashUsual)
+        phone.phone.value = PhoneState(battery = 5)
+        settle()
+        assertEquals("c'est l'écran qui éclaire", Flash.AUTO, state.flash)
+        assertNull(state.note)
+        model.flash(Flash.OFF)
+        settle()
+        assertEquals(Flash.OFF to Flash.ON, settings.settings.value.run { selfieFlash to flash })
+        model.flip()
+        settle()
+        assertEquals("à l'arrière, c'est la LED : la batterie basse la coupe", NoteKind.LOW_BATTERY, state.note?.kind)
+    }
+
+    @Test
     fun `en charge, la batterie basse ne coupe rien`() = onBench(WELCOMED.copy(flash = Flash.ON)) {
         phone.phone.value = PhoneState(battery = 3, charging = true)
         open()
@@ -333,11 +352,11 @@ class AppLifeTest {
 
     @Test
     fun `un réglage ouvert se referme en y retouchant, ou par la croix`() = onBench {
-        open().model.open(Panel.FLASH)
+        open().model.toggle(Panel.FLASH)
         assertEquals(Panel.FLASH, state.panel)
-        model.open(Panel.TIMER)
+        model.toggle(Panel.TIMER)
         assertEquals(Panel.TIMER, state.panel)
-        model.open(Panel.TIMER)
+        model.toggle(Panel.TIMER)
         assertNull(state.panel)
         model.open(Panel.FORMAT)
         model.closePanel()

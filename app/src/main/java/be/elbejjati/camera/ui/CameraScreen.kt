@@ -42,6 +42,7 @@ import be.elbejjati.camera.model.ZoomScale
 import be.elbejjati.camera.ui.controls.BurstRuler
 import be.elbejjati.camera.ui.controls.ControlBar
 import be.elbejjati.camera.ui.controls.EmptyRuler
+import be.elbejjati.camera.ui.controls.Glide
 import be.elbejjati.camera.ui.controls.LensPill
 import be.elbejjati.camera.ui.controls.ModesRow
 import be.elbejjati.camera.ui.controls.PILL_LENGTH
@@ -83,10 +84,12 @@ private fun Controls(model: CameraViewModel, state: ScreenState, plan: ScreenPla
     val calm by animateFloatAsState(if (state.burst != null) RESTING else 1f, label = "réglages")
     StripRow(state, Lay.of(plan.strip, plan.portrait, hand), Modifier.area(plan.strip))
     Viewfinder(state, rotation, model, Modifier.area(plan.viewfinder))
-    Ruler(model, state, plan, mirrored)
+    val glide = remember { Glide() }
+    Ruler(model, state, plan, mirrored, glide)
     ControlBar(
-        state, Lay.of(plan.bar, plan.portrait, hand),
-        onPanel = { if (!state.busy) model.open(it) },
+        state, Lay.of(plan.bar, plan.portrait, hand), glide,
+        onPanel = { if (!state.busy) model.toggle(it) },
+        onGlide = { panel -> !state.busy.also { busy -> if (!busy) model.open(panel) } },
         onSettings = { if (!state.busy) model.open(Sheet.SETTINGS) },
         Modifier.area(plan.bar).graphicsLayer { alpha = calm },
     )
@@ -102,7 +105,7 @@ private fun Controls(model: CameraViewModel, state: ScreenState, plan: ScreenPla
 
 /** La réglette sert à tout : au zoom d'habitude, à un réglage quand il est ouvert, à la vitesse pendant une rafale. */
 @Composable
-private fun Ruler(model: CameraViewModel, state: ScreenState, plan: ScreenPlan, mirrored: Boolean) {
+private fun Ruler(model: CameraViewModel, state: ScreenState, plan: ScreenPlan, mirrored: Boolean, glide: Glide) {
     val camera = state.camera
     val lay = Lay.of(plan.scale, plan.portrait, state.settings.hand)
     val burst = state.burst
@@ -113,7 +116,7 @@ private fun Ruler(model: CameraViewModel, state: ScreenState, plan: ScreenPlan, 
         panel != null -> {
             // Couchés, les mots ont besoin de largeur : la réglette déborde un peu sur l'image, le temps du réglage.
             val area = if (plan.portrait) plan.scale else plan.scale.widened(DIAL_EXTRA, state.settings.hand)
-            PanelDial(panel, state, model, Lay.of(area, plan.portrait, state.settings.hand), Modifier.area(area))
+            PanelDial(panel, state, model, glide, Lay.of(area, plan.portrait, state.settings.hand), Modifier.area(area))
         }
         else -> {
             ZoomRuler(camera, state.zoom, lay, model.zoom, Modifier.area(plan.scale))

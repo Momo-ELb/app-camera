@@ -227,7 +227,7 @@
     <string name="welcome_refused">Zonder camera kan de app geen foto’s maken. Sta hem toe in de app-instellingen, bij Rechten.</string>
     <string name="welcome_open_settings">App-instellingen openen</string>
     <string name="tip_focus">Tik op je onderwerp: focus en licht passen zich eraan aan.</string>
-    <string name="tip_zoom">Schuif over de schaal om te zoomen, of tik op een getal.</string>
+    <string name="tip_zoom">Schuif over de schaal om te zoomen, of vanaf een instelling om die te wijzigen.</string>
     <string name="tip_burst">Schuif de ontspanner naar de galerij voor een reeks.</string>
     <string name="tip_burst_left">Schuif de ontspanner naar links voor een reeks.</string>
     <string name="tip_burst_right">Schuif de ontspanner naar rechts voor een reeks.</string>

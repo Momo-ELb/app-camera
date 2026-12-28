@@ -5,21 +5,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import be.elbejjati.camera.R
-import be.elbejjati.camera.model.Facing
 import be.elbejjati.camera.model.Flash
 import be.elbejjati.camera.model.Format
 import be.elbejjati.camera.ui.controls.Dial
 import be.elbejjati.camera.ui.controls.ExposureDial
+import be.elbejjati.camera.ui.controls.Glide
 import be.elbejjati.camera.ui.controls.Section
 import be.elbejjati.camera.ui.controls.Stop
 
 /** Le réglage ouvert, sur la réglette. */
 @Composable
-fun PanelDial(panel: Panel, state: ScreenState, model: CameraViewModel, lay: Lay, modifier: Modifier = Modifier) = when (panel) {
-    Panel.FLASH -> Dial(flashSections(state, model), lay, model::closePanel, modifier)
-    Panel.TIMER -> Dial(timerSections(state, model), lay, model::closePanel, modifier)
-    Panel.FORMAT -> Dial(listOf(formatSection(state, model)), lay, model::closePanel, modifier)
-    Panel.EXPOSURE -> ExposureDial(state.exposure, state.aimed?.exposureThirds ?: 0, lay, model::exposure, model::closePanel, modifier)
+fun PanelDial(panel: Panel, state: ScreenState, model: CameraViewModel, glide: Glide, lay: Lay, modifier: Modifier = Modifier) = when (panel) {
+    Panel.FLASH -> Dial(flashSections(state, model), lay, glide, model::notch, model::closePanel, modifier)
+    Panel.TIMER -> Dial(timerSections(state, model), lay, glide, model::notch, model::closePanel, modifier)
+    Panel.FORMAT -> Dial(listOf(formatSection(state, model)), lay, glide, model::notch, model::closePanel, modifier)
+    Panel.EXPOSURE -> ExposureDial(state.exposure, state.aimed?.exposureThirds ?: 0, lay, glide, model::exposure, model::notch, model::closePanel, modifier)
 }
 
 /** La lampe n'est proposée que là où il y en a une : en selfie, c'est l'écran qui éclaire. */
@@ -28,7 +28,7 @@ private fun flashSections(state: ScreenState, model: CameraViewModel): List<Sect
     val groups = Flash.entries.groupBy { it.isTorch }
     val flash = Section(stringResource(R.string.flash), groups.getValue(false).map { stop(it, state, model) })
     val torch = Section(stringResource(R.string.torch), groups.getValue(true).map { stop(it, state, model) })
-    return if (state.camera?.facing == Facing.FRONT || state.camera?.hasFlash != true) listOf(flash) else listOf(flash, torch)
+    return if (state.front || state.camera?.hasFlash != true) listOf(flash) else listOf(flash, torch)
 }
 
 @Composable
@@ -46,7 +46,8 @@ private fun timerSections(state: ScreenState, model: CameraViewModel): List<Sect
     val series = Timer.SERIES.map { photos ->
         Stop(photos.toString(), pluralStringResource(R.plurals.say_series, photos, photos), timer.photos == photos) { model.timer(timer.copy(photos = photos)) }
     }
-    return listOf(Section(stringResource(R.string.timer), delays), Section(stringResource(R.string.series), series))
+    // Le glissement ne tourne que le délai : la série est un autre choix.
+    return listOf(Section(stringResource(R.string.timer), delays), Section(stringResource(R.string.series), series, turns = false))
 }
 
 @Composable

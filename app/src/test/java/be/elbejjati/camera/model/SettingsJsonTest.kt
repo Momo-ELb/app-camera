@@ -11,7 +11,7 @@ class SettingsJsonTest {
         tap = TapAction.FOCUS_AND_SHOOT, faces = false, macro = false, codes = false, selfieLight = SelfieLight.WARM,
         volumeKeys = VolumeKeys.EXPOSURE, zoomSpeed = ZoomSpeed.FAST, sounds = Sounds.ALL, vibrations = false, storage = Storage.CARD,
         naming = Naming.NUMBER, position = true, sleep = SleepDelay.NEVER, crashReports = true, format = Format.SQUARE,
-        flash = Flash.ON, pinned = setOf(Extra.LENS), memory = Memory(welcomed = true, nextNumber = 42, photoBytes = 3),
+        flash = Flash.ON, selfieFlash = Flash.OFF, pinned = setOf(Extra.LENS), memory = Memory(welcomed = true, nextNumber = 42, photoBytes = 3),
     )
 
     @Test

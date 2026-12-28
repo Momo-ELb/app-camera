@@ -134,8 +134,18 @@ data class ScreenState(
 
     val batteryLow: Boolean get() = phone.battery <= PhoneState.LOW_BATTERY && !phone.charging
 
-    /** Le flash ou la lampe tels qu'ils servent en ce moment. */
-    val flash: Flash get() = (torch ?: settings.flash).takeUnless { batteryLow && !flashAnyway || it.isTorch && camera?.hasFlash != true } ?: Flash.OFF
+    val front: Boolean get() = camera?.facing == Facing.FRONT
+
+    /** Le flash ou la lampe tels qu'ils servent en ce moment. La batterie basse ne coupe pas l'éclairage par l'écran. */
+    val flash: Flash
+        get() {
+            val wanted = torch ?: if (front) settings.selfieFlash else settings.flash
+            val impossible = batteryLow && !flashAnyway && !front || wanted.isTorch && camera?.hasFlash != true
+            return if (impossible) Flash.OFF else wanted
+        }
+
+    /** Le flash est réglé comme à l'origine. */
+    val flashUsual: Boolean get() = flash == if (front) Flash.AUTO else Flash.OFF
 
     val photoRotation: Int get() = camera?.let { SensorView.photoRotation(it.sensorOrientation, it.facing, turn) } ?: 0
 

@@ -188,7 +188,7 @@ class ShootingTest {
     }
 
     @Test
-    fun `en selfie, l'écran éclaire avant la photo et s'éteint après`() = onBench(WELCOMED.copy(flash = Flash.ON, selfieLight = SelfieLight.WARM)) {
+    fun `en selfie, l'écran éclaire avant la photo et s'éteint après`() = onBench(WELCOMED.copy(selfieFlash = Flash.ON, selfieLight = SelfieLight.WARM)) {
         open().model.flip()
         settle()
         assertEquals(Facing.FRONT, state.camera?.facing)
@@ -202,7 +202,7 @@ class ShootingTest {
     }
 
     @Test
-    fun `en selfie automatique, l'écran n'éclaire que dans le noir`() = onBench(WELCOMED.copy(flash = Flash.AUTO)) {
+    fun `sans rien régler, l'écran éclaire les selfies dans le noir et seulement là`() = onBench {
         open().model.flip()
         model.shutter.press()
         settle()

@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import be.elbejjati.camera.data.Clock
 import be.elbejjati.camera.data.CrashReports
+import be.elbejjati.camera.data.Cue
 import be.elbejjati.camera.data.Feedback
 import be.elbejjati.camera.data.MotionSource
 import be.elbejjati.camera.data.PhoneWatch
@@ -109,7 +110,7 @@ class CameraViewModel @Inject constructor(
         viewModelScope.launch { state.map { it.controls(zoom.macroFocal) }.distinctUntilChanged().filterNotNull().collect(engine::control) }
         viewModelScope.launch { state.map { it.lookout() }.distinctUntilChanged().collect(engine::look) }
         viewModelScope.launch { state.map { it.aimed?.id to it.format }.distinctUntilChanged().collect { focus.release() } }
-        viewModelScope.launch { state.map { it.batteryLow && it.settings.flash != Flash.OFF && !it.flashAnyway }.distinctUntilChanged().collect(::batteryWarning) }
+        viewModelScope.launch { state.map { it.batteryLow && it.settings.flash != Flash.OFF && !it.front && !it.flashAnyway }.distinctUntilChanged().collect(::batteryWarning) }
         viewModelScope.launch {
             state.map { it.settings.position && it.stage == Stage.CAMERA }.distinctUntilChanged().collectLatest { wanted ->
                 shutter.place = null
@@ -236,9 +237,14 @@ class CameraViewModel @Inject constructor(
         screen.edit { copy(panel = null, note = note?.takeIf { it.kind.lasts == null }) }
     }
 
-    fun open(panel: Panel) = screen.edit { copy(panel = panel.takeIf { it != this.panel }, mark = mark?.copy(shown = false)) }
+    fun open(panel: Panel) = screen.edit { copy(panel = panel, mark = mark?.copy(shown = false)) }
 
     fun closePanel() = screen.edit { copy(panel = null) }
+
+    fun toggle(panel: Panel) = if (state.value.panel == panel) closePanel() else open(panel)
+
+    /** Un cran passe sous le doigt. */
+    fun notch() = screen.cue(Cue.NOTCH)
 
     fun open(sheet: Sheet) = screen.edit { copy(sheet = sheet, panel = null) }
 
@@ -246,7 +252,8 @@ class CameraViewModel @Inject constructor(
 
     fun flash(flash: Flash) {
         screen.edit { copy(torch = flash.takeIf { it.isTorch }) }
-        if (!flash.isTorch) change { copy(flash = flash) }
+        val front = state.value.front
+        if (!flash.isTorch) change { if (front) copy(selfieFlash = flash) else copy(flash = flash) }
     }
 
     fun flashAnyway() = screen.edit { copy(flashAnyway = true, note = null) }
