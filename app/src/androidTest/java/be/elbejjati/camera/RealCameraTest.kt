@@ -72,13 +72,13 @@ class RealCameraTest {
         compose.waitUntil(START_MS) { exists(TestTags.ALLOW) || exists(TestTags.TIPS_READ) || exists(TestTags.SHUTTER) }
         if (exists(TestTags.ALLOW)) {
             picture("accueil")
-            click(TestTags.ALLOW)
+            press(TestTags.ALLOW)
             compose.waitUntil(START_MS) { exists(TestTags.TIPS_READ) }
         }
         if (exists(TestTags.TIPS_READ)) {
             waitForLive()
             picture("aides")
-            click(TestTags.TIPS_READ)
+            press(TestTags.TIPS_READ)
         }
         waitForLive()
     }
@@ -91,7 +91,7 @@ class RealCameraTest {
 
     private fun exists(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
 
-    private fun click(tag: String) {
+    private fun press(tag: String) {
         compose.waitUntilAtLeastOneExists(hasTestTag(tag), SHORT_MS)
         compose.onNodeWithTag(tag).performClick()
     }
@@ -144,7 +144,7 @@ class RealCameraTest {
     @Test
     fun unePhotoArriveDansLaGalerie() {
         picture("viseur")
-        val shot = photosAfter(1) { click(TestTags.SHUTTER) }.single()
+        val shot = photosAfter(1) { press(TestTags.SHUTTER) }.single()
         assertTrue(shot.name, Regex("""\d{8}_\d{6}(_\d+)?\.jpg""").matches(shot.name))
         assertEquals("DCIM/Camera/", shot.folder)
         val wanted = state.camera!!.photos.getValue(Format.FOUR_THIRDS)
@@ -157,14 +157,14 @@ class RealCameraTest {
 
     @Test
     fun leRetardateurPrendSaSerie() {
-        click(TestTags.panel(Panel.TIMER))
+        press(TestTags.panel(Panel.TIMER))
         picture("retardateur")
         compose.runOnUiThread {
             model.closePanel()
             model.timer(Timer(seconds = 2, photos = 3))
         }
         val shots = photosAfter(3) {
-            click(TestTags.SHUTTER)
+            press(TestTags.SHUTTER)
             picture("compte-a-rebours")
         }
         assertEquals(3, shots.map { it.name }.toSet().size)
@@ -200,10 +200,10 @@ class RealCameraTest {
             compose.runOnUiThread { model.format(format) }
             SystemClock.sleep(SETTLE_MS)
             waitForLive()
-            val shot = photosAfter(1) { click(TestTags.SHUTTER) }.single()
+            val shot = photosAfter(1) { press(TestTags.SHUTTER) }.single()
             assertEquals("$format", format.ratio, shot.ratio, 0.02f)
         }
-        click(TestTags.panel(Panel.FORMAT))
+        press(TestTags.panel(Panel.FORMAT))
         picture("format")
         compose.runOnUiThread { model.format(Format.FOUR_THIRDS) }
     }
@@ -211,14 +211,14 @@ class RealCameraTest {
     @Test
     fun leSelfiePhotographieAussi() {
         if (!state.hasFront) return
-        click(TestTags.FLIP)
+        press(TestTags.FLIP)
         compose.waitUntil(SHORT_MS) { state.camera?.facing == Facing.FRONT }
         SystemClock.sleep(SETTLE_MS)
         waitForLive()
         picture("selfie")
-        val shot = photosAfter(1) { click(TestTags.SHUTTER) }.single()
+        val shot = photosAfter(1) { press(TestTags.SHUTTER) }.single()
         assertTrue("${shot.width} × ${shot.height}, ${shot.rotation}°", shot.upright)
-        click(TestTags.FLIP)
+        press(TestTags.FLIP)
         compose.waitUntil(SHORT_MS) { state.camera?.facing == Facing.BACK }
         waitForLive()
     }
@@ -230,12 +230,12 @@ class RealCameraTest {
         waitForLive()
         SystemClock.sleep(SETTLE_MS)
         picture("paysage")
-        click(TestTags.panel(Panel.FLASH))
+        press(TestTags.panel(Panel.FLASH))
         picture("paysage-flash")
-        click(TestTags.SETTINGS)
+        press(TestTags.SETTINGS)
         picture("paysage-reglages")
-        click(TestTags.SHEET_CLOSE)
-        val shot = photosAfter(1) { click(TestTags.SHUTTER) }.single()
+        press(TestTags.SHEET_CLOSE)
+        val shot = photosAfter(1) { press(TestTags.SHUTTER) }.single()
         assertEquals("le sens de la photo suit le téléphone", state.photoRotation, shot.rotation)
     }
 
@@ -252,15 +252,15 @@ class RealCameraTest {
         compose.waitUntil(SHORT_MS) { state.zoom.mm > 30 }
         SystemClock.sleep(SETTLE_MS)
         picture("zoom")
-        photosAfter(1) { click(TestTags.SHUTTER) }
-        click(TestTags.panel(Panel.EXPOSURE))
+        photosAfter(1) { press(TestTags.SHUTTER) }
+        press(TestTags.panel(Panel.EXPOSURE))
         picture("exposition")
-        click(TestTags.SETTINGS)
+        press(TestTags.SETTINGS)
         picture("reglages")
-        click(TestTags.SHEET_CLOSE)
-        click(TestTags.MORE)
+        press(TestTags.SHEET_CLOSE)
+        press(TestTags.MORE)
         picture("plus")
-        click(TestTags.SHEET_CLOSE)
+        press(TestTags.SHEET_CLOSE)
     }
 
     @Test
@@ -284,7 +284,7 @@ class RealCameraTest {
         assertTrue("la caméra est rendue aux autres apps", !state.live)
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         waitForLive()
-        photosAfter(1) { click(TestTags.SHUTTER) }
+        photosAfter(1) { press(TestTags.SHUTTER) }
     }
 
     @Test
@@ -292,7 +292,7 @@ class RealCameraTest {
         device.pressHome()
         app.startActivity(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).setPackage(app.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         waitForLive()
-        photosAfter(1) { click(TestTags.SHUTTER) }
+        photosAfter(1) { press(TestTags.SHUTTER) }
     }
 
     private companion object {

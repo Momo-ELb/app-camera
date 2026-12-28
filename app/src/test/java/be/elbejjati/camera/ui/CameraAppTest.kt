@@ -152,7 +152,7 @@ class CameraAppTest {
 
     private fun tag(tag: String) = compose.onNodeWithTag(tag)
 
-    private fun click(tag: String) {
+    private fun press(tag: String) {
         tag(tag).performClick()
         compose.waitForIdle()
     }
@@ -179,7 +179,7 @@ class CameraAppTest {
 
     @Test
     fun `appuyer prend une photo, et la galerie la montre`() {
-        click(TestTags.SHUTTER)
+        press(TestTags.SHUTTER)
         after(1_000)
         assertEquals(1, fakePhotos.saved.size)
         compose.onNodeWithContentDescription(text(R.string.gallery)).performClick()
@@ -191,7 +191,7 @@ class CameraAppTest {
 
     @Test
     fun `le flash se choisit sur la réglette, et la barre dit où on en est`() {
-        click(TestTags.panel(Panel.FLASH))
+        press(TestTags.panel(Panel.FLASH))
         tag(TestTags.DIAL).assertIsDisplayed()
         compose.onNodeWithContentDescription(text(R.string.say_flash_off)).assertIsSelected()
         checkButtons()
@@ -208,15 +208,15 @@ class CameraAppTest {
 
     @Test
     fun `le retardateur s'affiche en grand et se règle avec la série`() {
-        click(TestTags.panel(Panel.TIMER))
+        press(TestTags.panel(Panel.TIMER))
         compose.onNodeWithContentDescription(plural(R.plurals.say_seconds, 3)).performClick()
         compose.onNodeWithContentDescription(plural(R.plurals.say_series, 5)).performClick()
         compose.waitForIdle()
         checkButtons()
-        click(TestTags.SHUTTER)
+        press(TestTags.SHUTTER)
         tag(TestTags.COUNTDOWN).assertIsDisplayed()
         compose.onNodeWithText("3").assertExists()
-        click(TestTags.SHUTTER)
+        press(TestTags.SHUTTER)
         assertTrue(compose.onAllNodesWithTag(TestTags.COUNTDOWN).fetchSemanticsNodes().isEmpty())
         assertEquals(0, fakePhotos.saved.size)
     }
@@ -225,7 +225,7 @@ class CameraAppTest {
 
     @Test
     fun `le format change le cadre et la photo`() {
-        click(TestTags.panel(Panel.FORMAT))
+        press(TestTags.panel(Panel.FORMAT))
         compose.onNodeWithContentDescription(text(R.string.say_format_1_1)).performClick()
         after(300)
         assertEquals(Format.SQUARE, fakeEngine.aim?.format)
@@ -233,7 +233,7 @@ class CameraAppTest {
 
     @Test
     fun `l'exposition se règle au doigt ou par TalkBack`() {
-        click(TestTags.panel(Panel.EXPOSURE))
+        press(TestTags.panel(Panel.EXPOSURE))
         compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
         after(50)
         assertEquals(4, fakeEngine.controls.exposureSteps)
@@ -280,8 +280,8 @@ class CameraAppTest {
         after(300)
         tag(TestTags.LOCK_FOCUS).assertIsOn()
         checkButtons()
-        click(TestTags.LOCK_FOCUS)
-        click(TestTags.LOCK_EXPOSURE)
+        press(TestTags.LOCK_FOCUS)
+        press(TestTags.LOCK_EXPOSURE)
         assertTrue(compose.onAllNodesWithTag(TestTags.MARK).fetchSemanticsNodes().isEmpty())
     }
 
@@ -328,9 +328,9 @@ class CameraAppTest {
         }
         after(100)
         assertEquals("1", fakeEngine.aim?.camera?.id)
-        click(TestTags.panel(Panel.FLASH))
+        press(TestTags.panel(Panel.FLASH))
         assertTrue("pas de lampe devant", compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(text(R.string.say_torch_low)))).fetchSemanticsNodes().isEmpty())
-        click(TestTags.FLIP)
+        press(TestTags.FLIP)
         after(50)
         assertEquals("0", fakeEngine.aim?.camera?.id)
     }
@@ -348,7 +348,7 @@ class CameraAppTest {
         assertTrue("${fakePhotos.saved.size}", fakePhotos.saved.size in 15..25)
         compose.onNodeWithText(plural(R.plurals.note_burst_done, fakePhotos.saved.size)).assertIsDisplayed()
         checkButtons()
-        click(TestTags.NOTE_ACTION)
+        press(TestTags.NOTE_ACTION)
         assertEquals("image/jpeg", shadowOf(compose.activity).nextStartedActivity.type)
         after(400)
         assertTrue(compose.onAllNodesWithTag(TestTags.NOTE).fetchSemanticsNodes().isEmpty())
@@ -356,9 +356,9 @@ class CameraAppTest {
 
     @Test
     fun `les réglages se changent sur place et se cherchent par un mot`() {
-        click(TestTags.SETTINGS)
+        press(TestTags.SETTINGS)
         tag(TestTags.SHEET).assertIsDisplayed()
-        click(TestTags.option("grid", 1))
+        press(TestTags.option("grid", 1))
         assertEquals(Grid.THIRDS, fakeSettings.settings.value.grid)
         checkButtons()
         tag(TestTags.SEARCH).performTextInput("horizon")
@@ -373,14 +373,14 @@ class CameraAppTest {
         tag(TestTags.SEARCH).performTextInput("zzz")
         after(50)
         compose.onNodeWithText(text(R.string.search_nothing, "zzz")).assertExists()
-        click(TestTags.SHEET_CLOSE)
+        press(TestTags.SHEET_CLOSE)
         after(300)
         assertTrue(compose.onAllNodesWithTag(TestTags.SHEET).fetchSemanticsNodes().isEmpty())
     }
 
     @Test
     fun `chaque réglage se trouve et répond`() {
-        click(TestTags.SETTINGS)
+        press(TestTags.SETTINGS)
         val before = fakeSettings.settings.value
         fun find(word: String) {
             compose.onNodeWithContentDescription(text(R.string.search)).performTextInput(word)
@@ -409,21 +409,21 @@ class CameraAppTest {
             before.crashReports to after.crashReports, before.strip to after.strip,
         ).forEach { (old, new) -> assertTrue("$old n'a pas changé", old != new) }
         find(text(R.string.reset))
-        click(TestTags.row("reset"))
-        click(TestTags.option("reset", 0))
+        press(TestTags.row("reset"))
+        press(TestTags.option("reset", 0))
         after(50)
         assertEquals(before, fakeSettings.settings.value.copy(memory = before.memory))
     }
 
     @Test
     fun `Google Lens s'ouvre, et s'épingle à côté des modes`() {
-        click(TestTags.MORE)
+        press(TestTags.MORE)
         checkButtons()
-        click(TestTags.option("lens", 0))
+        press(TestTags.option("lens", 0))
         assertEquals(setOf(Extra.LENS), fakeSettings.settings.value.pinned)
-        click(TestTags.SHEET_CLOSE)
+        press(TestTags.SHEET_CLOSE)
         after(300)
-        click(TestTags.extra(Extra.LENS))
+        press(TestTags.extra(Extra.LENS))
         after(50)
         val opened = shadowOf(compose.activity).nextStartedActivity
         assertEquals("google://lens", opened.dataString)
@@ -435,7 +435,7 @@ class CameraAppTest {
         fakeEngine.sight.value = Sight(listOf(Face(SensorBox(0.5f, 0.4f, 0.7f, 0.7f), emptyList(), 0.9f)), hit)
         after(50)
         compose.onNodeWithText(text(R.string.code_link, "cafeduport.example")).assertIsDisplayed()
-        click(TestTags.NOTE_ACTION)
+        press(TestTags.NOTE_ACTION)
         assertEquals("https://cafeduport.example/menu", shadowOf(compose.activity).nextStartedActivity.dataString)
         fakeEngine.sight.value = Sight()
         fakeEngine.state.update { it.copy(distance = 10f, focus = Sharpness.SEARCHING) }
@@ -443,7 +443,7 @@ class CameraAppTest {
         fakeEngine.state.update { it.copy(distance = 9.9f) }
         after(300)
         checkButtons()
-        click(TestTags.MACRO)
+        press(TestTags.MACRO)
         assertTrue(compose.onAllNodesWithTag(TestTags.MACRO).fetchSemanticsNodes().isEmpty())
     }
 
@@ -458,21 +458,21 @@ class CameraAppTest {
         fakeEngine.state.update { it.copy(live = false, trouble = Trouble.IN_USE) }
         after(300)
         compose.onNodeWithText(text(R.string.note_camera_busy)).assertIsDisplayed()
-        click(TestTags.NOTE_ACTION)
+        press(TestTags.NOTE_ACTION)
         assertEquals(1, fakeEngine.retries)
     }
 
     @Test
     fun `les aides se revoient, à leur place sur l'écran`() {
-        click(TestTags.SETTINGS)
+        press(TestTags.SETTINGS)
         tag(TestTags.SEARCH).performTextInput(text(R.string.tips_again))
         after(50)
-        click(TestTags.row("tips"))
+        press(TestTags.row("tips"))
         after(300)
         compose.onNodeWithText(text(R.string.tip_focus)).assertIsDisplayed()
         compose.onNodeWithText(text(R.string.tip_zoom)).assertIsDisplayed()
         compose.onNodeWithText(text(R.string.tip_burst_left)).assertIsDisplayed()
-        click(TestTags.TIPS_READ)
+        press(TestTags.TIPS_READ)
         after(50)
         assertNull(compose.onAllNodesWithTag(TestTags.TIPS_READ).fetchSemanticsNodes().firstOrNull())
     }
@@ -489,7 +489,7 @@ class CameraAppTest {
     @Config(qualifiers = "+fr")
     fun `l'app parle français`() {
         compose.onNodeWithContentDescription("Réglages").assertIsDisplayed()
-        click(TestTags.panel(Panel.FLASH))
+        press(TestTags.panel(Panel.FLASH))
         compose.onNodeWithContentDescription("Lampe douce").assertIsDisplayed()
         checkButtons()
     }
@@ -502,11 +502,11 @@ class CameraAppTest {
         for ((a, first) in boxes) for ((b, second) in boxes) if (a < b) assertTrue("$a et $b", !first.deflate(1f).overlaps(second.deflate(1f)))
         assertTrue(boxes.getValue(TestTags.SHUTTER).left > boxes.getValue(TestTags.VIEWFINDER).right)
         checkButtons()
-        click(TestTags.panel(Panel.FLASH))
+        press(TestTags.panel(Panel.FLASH))
         compose.onNodeWithContentDescription(text(R.string.say_torch_high)).assertIsDisplayed()
-        click(TestTags.SETTINGS)
+        press(TestTags.SETTINGS)
         after(300)
-        click(TestTags.SHEET_CLOSE)
+        press(TestTags.SHEET_CLOSE)
         after(300)
         fakeSettings.settings.update { it.copy(hand = Hand.LEFT) }
         after(50)
