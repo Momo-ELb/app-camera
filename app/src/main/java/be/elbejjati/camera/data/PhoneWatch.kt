@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import java.io.File
 
@@ -28,21 +29,28 @@ interface PhoneWatch {
 class SystemPhoneWatch(private val context: Context) : PhoneWatch {
     private val rounds = MutableStateFlow(0)
 
-    private val battery: Flow<Intent> = callbackFlow {
+    private val battery: Flow<Intent> = announcements(IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+
+    /** Carte SD mise ou retirée. Ces annonces portent une adresse « file: » : sans la nommer, le filtre ne les verrait pas. */
+    private val card: Flow<Intent?> = announcements(
+        IntentFilter(Intent.ACTION_MEDIA_MOUNTED).apply {
+            addAction(Intent.ACTION_MEDIA_UNMOUNTED)
+            addDataScheme("file")
+        },
+    )
+
+    private fun announcements(filter: IntentFilter): Flow<Intent> = callbackFlow {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 trySend(intent)
             }
         }
-        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED).apply {
-            addAction(Intent.ACTION_MEDIA_MOUNTED)
-            addAction(Intent.ACTION_MEDIA_UNMOUNTED)
-        }
         context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)?.let(::trySend)
         awaitClose { context.unregisterReceiver(receiver) }
     }
 
-    override val phone: Flow<PhoneState> = combine(battery, rounds) { state, _ -> read(state) }.flowOn(Dispatchers.IO)
+    override val phone: Flow<PhoneState> =
+        combine(battery, card.onStart { emit(null) }, rounds) { state, _, _ -> read(state) }.flowOn(Dispatchers.IO)
 
     override fun refresh() = rounds.update { it + 1 }
 

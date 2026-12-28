@@ -4,20 +4,28 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.BatteryManager
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import be.elbejjati.camera.model.Grid
 import be.elbejjati.camera.model.Memory
+import be.elbejjati.camera.model.PhoneState
 import be.elbejjati.camera.model.Settings
 import be.elbejjati.camera.support.FakeCrashReports
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -64,12 +72,33 @@ class StoresTest {
         assertNull(files.load(Uri.fromFile(File(context.cacheDir, "absent.json"))))
     }
 
+    @Suppress("DEPRECATION")
+    private fun battery(level: Int, scale: Int) = context.sendStickyBroadcast(
+        Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_LEVEL, level).putExtra(BatteryManager.EXTRA_SCALE, scale).putExtra(BatteryManager.EXTRA_PLUGGED, 0),
+    )
+
+    @Test
+    fun `une carte retirée pendant que l'app est ouverte se voit tout de suite`() = runBlocking {
+        battery(level = 41, scale = 50)
+        val seen = Channel<PhoneState>(Channel.UNLIMITED)
+        val watching = launch(Dispatchers.IO) { SystemPhoneWatch(context).phone.collect(seen::send) }
+        assertEquals(82, seen.receive().battery)
+        var again: PhoneState? = null
+        withTimeout(5_000) {
+            while (again == null) {
+                context.sendBroadcast(Intent(Intent.ACTION_MEDIA_UNMOUNTED, Uri.parse("file:///storage/CARTE")))
+                shadowOf(Looper.getMainLooper()).idle()
+                delay(20)
+                again = seen.tryReceive().getOrNull()
+            }
+        }
+        assertEquals("la batterie n'est pas confondue avec la carte", 82, again?.battery)
+        watching.cancel()
+    }
+
     @Test
     fun `la batterie et la place libre se lisent`() = runBlocking {
-        @Suppress("DEPRECATION")
-        context.sendStickyBroadcast(
-            Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_LEVEL, 41).putExtra(BatteryManager.EXTRA_SCALE, 50).putExtra(BatteryManager.EXTRA_PLUGGED, 0),
-        )
+        battery(level = 41, scale = 50)
         val phone = SystemPhoneWatch(context)
         phone.refresh()
         val state = phone.phone.first()
