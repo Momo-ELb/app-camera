@@ -26,4 +26,7 @@ else
   python3 scripts/print_test_failures.py "$module/build/outputs/androidTest-results"
   grep -E "AndroidRuntime|TestRunner|CameraService| Camera  | Photos | Declencheur " e2e/logcat.txt | tail -80
 fi
+if [ "$module" = app ]; then
+  scripts/print_pictures.sh e2e/Download/ecran-*.png e2e/livre-*.png e2e/photos/*.jpg
+fi
 exit "$status"

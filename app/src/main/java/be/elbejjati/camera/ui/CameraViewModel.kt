@@ -78,6 +78,9 @@ class CameraViewModel @Inject constructor(
     val effects: Flow<Effect> = _effects.receiveAsFlow()
 
     private var cameras: Cameras? = null
+
+    /** Le téléphone a répondu, et il n'a aucune caméra à donner. */
+    private val noCamera: Boolean get() = cameras?.run { back ?: front } == null && cameras != null
     private var allowed = false
     private var stoppedAt: Long? = null
     private var sleeping: Job? = null
@@ -91,7 +94,7 @@ class CameraViewModel @Inject constructor(
         viewModelScope.launch {
             engine.state.collect {
                 screen.edit { copy(live = it.live) }
-                notes.trouble(it.trouble)
+                notes.trouble(it.trouble ?: Trouble.FAILED.takeIf { noCamera })
                 zoom.follow(it)
             }
         }
