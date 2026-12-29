@@ -17,8 +17,16 @@ data class LensAim(val lens: String, val zoom: Float)
  *
  * @param frames de la plus ancienne à la plus récente, puis les poses courtes.
  * @param sensor celui de l'objectif actif. @param gatheredMs temps passé à réunir ces images depuis l'appui.
+ * @param seen clarté que le téléphone donne à l'image de l'éclair, de 0 à 1, pour une photo au flash.
  */
-class RawBurst(val frames: List<RawFrame>, val sensor: RawSensor, val aim: LensAim, val gatheredMs: Long, private val streams: AutoCloseable) : AutoCloseable {
+class RawBurst(
+    val frames: List<RawFrame>,
+    val sensor: RawSensor,
+    val aim: LensAim,
+    val gatheredMs: Long,
+    private val streams: AutoCloseable,
+    val seen: Float? = null,
+) : AutoCloseable {
     /** Éclairée par le flash. */
     val lit: Boolean get() = frames.first().reading.lit
 

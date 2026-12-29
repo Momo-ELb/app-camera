@@ -13,6 +13,8 @@ import be.elbejjati.camera.model.Glance
 import be.elbejjati.camera.model.MotionMeter
 import be.elbejjati.camera.model.ShutterRule
 import be.elbejjati.camera.model.YuvPlanes
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -39,6 +41,14 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
     @Volatile
     var middle: Float? = null
         private set
+
+    /** Une image à ne pas manquer, et sa clarté dès qu'elle est lue. */
+    private class Awaited(val time: Long) {
+        val middle = CompletableDeferred<Float?>()
+    }
+
+    @Volatile
+    private var awaited: Awaited? = null
 
     /** Garder aussi une image plus fine, pour la comparer à une image RAW. */
     @Volatile
@@ -69,6 +79,14 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
         }, handler)
     }
 
+    /**
+     * La clarté du milieu de l'image prise à cet instant, qui n'est pas encore arrivée. Le téléphone la développe lui-même : une photo
+     * au flash n'a pas d'autre repère.
+     *
+     * @return null si l'image n'est pas venue.
+     */
+    fun glimpse(time: Long): Deferred<Float?> = Awaited(time).also { awaited = it }.middle
+
     fun forget() = handler.post {
         glances.clear()
         view = null
@@ -80,7 +98,8 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
 
     private fun look(reader: ImageReader) {
         val image = try {
-            reader.acquireLatestImage()
+            // D'habitude, seule la dernière compte. Celle qu'on attend ne doit pas être sautée.
+            if (awaited == null) reader.acquireLatestImage() else reader.acquireNextImage()
         } catch (_: IllegalStateException) {
             // Le lecteur vient d'être fermé.
             null
@@ -89,6 +108,10 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
     }
 
     private fun read(image: Image) {
+        awaited?.takeIf { image.timestamp >= it.time }?.let {
+            it.middle.complete(if (image.timestamp == it.time) image.yuv().glance(image.timestamp).middle() else null)
+            awaited = null
+        }
         val now = SystemClock.elapsedRealtime()
         val wanted = lookout
         val before = _sight.value

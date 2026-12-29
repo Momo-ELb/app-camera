@@ -18,6 +18,7 @@ import be.elbejjati.camera.model.GeoPoint
 import be.elbejjati.camera.model.Pose
 import be.elbejjati.camera.model.SensorPoint
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -158,14 +159,14 @@ class Shooter(
     /**
      * Prend de quoi faire une photo du mode Auto. Le viseur continue.
      *
-     * @param onShutter appelé dès que l'image est choisie, ou à l'éclair du flash.
+     * @param glimpse donne la clarté de l'image du viseur prise à cet instant. @param onShutter appelé dès que l'image est choisie.
      * @return null si la caméra n'a pas de quoi le faire maintenant.
      */
-    suspend fun auto(request: PhotoRequest, contrast: Boolean, onShutter: () -> Unit): RawBurst? {
+    suspend fun auto(request: PhotoRequest, contrast: Boolean, glimpse: (Long) -> Deferred<Float?>, onShutter: () -> Unit): RawBurst? {
         val ring = streams.ring ?: return null
         asked.update { it + 1 }
         try {
-            return if (flashes) lit(ring, onShutter) else still(ring, request, contrast, onShutter)
+            return if (flashes) lit(ring, glimpse, onShutter) else still(ring, request, contrast, onShutter)
         } finally {
             asked.update { it - 1 }
         }
@@ -194,14 +195,16 @@ class Shooter(
     }
 
     /** Une seule image RAW, prise pendant l'éclair. */
-    private suspend fun lit(ring: Ring<Image>, onShutter: () -> Unit): RawBurst? {
+    private suspend fun lit(ring: Ring<Image>, glimpse: (Long) -> Deferred<Float?>, onShutter: () -> Unit): RawBurst? {
         if (trials.avoids(flash)) return null
         val pressed = SystemClock.elapsedRealtime()
         awaitSharp()
         measureFlash()
         val taken = CompletableDeferred<Long?>()
+        var seen: Deferred<Float?>? = null
         val watcher = object : Watcher() {
             override fun onCaptureStarted(session: CameraCaptureSession, request: CaptureRequest, timestamp: Long, frameNumber: Long) {
+                seen = glimpse(timestamp)
                 onShutter()
                 taken.complete(timestamp)
             }
@@ -211,7 +214,8 @@ class Shooter(
                 taken.complete(null)
             }
         }
-        val capture = requests.photo(device, controls, spot, listOf(checkNotNull(streams.raw).surface, streams.preview)) {
+        val targets = listOfNotNull(streams.raw?.surface, streams.preview, streams.sight?.surface)
+        val capture = requests.photo(device, controls, spot, targets) {
             // Une image déjà en mémoire n'aurait pas l'éclair.
             if (spec.instantPhoto) set(CaptureRequest.CONTROL_ENABLE_ZSL, false)
             setTag(Requests.LIT)
@@ -221,9 +225,15 @@ class Shooter(
         val frame = withTimeoutOrNull(LIT_MS) { taken.await()?.let { received(ring, it) } } ?: return null
         trials.works(flash)
         trials.end(flash)
-        val sensor = part(frame.reading).raw
-        if (sensor == null) frame.image.release()
-        return sensor?.let { RawBurst(listOf(frame), it, aim(frame.reading), SystemClock.elapsedRealtime() - pressed, streams.retain()) }
+        var burst: RawBurst? = null
+        try {
+            val sensor = part(frame.reading).raw ?: return null
+            val light = withTimeoutOrNull(GLIMPSE_MS) { seen?.await() }
+            burst = RawBurst(listOf(frame), sensor, aim(frame.reading), SystemClock.elapsedRealtime() - pressed, streams.retain(), light)
+        } finally {
+            if (burst == null) frame.image.release()
+        }
+        return burst
     }
 
     /** L'image RAW de cet instant, dès qu'elle et sa description sont arrivées. */
@@ -265,8 +275,9 @@ class Shooter(
         // Le focus automatique est peut-être en route : une demi-seconde d'attente vaut mieux qu'une photo floue.
         val patience = if (fresh) FRESH_MS else SHARP_MS
         if (sharp().size < if (fresh) FRESH_IMAGES else 1) withTimeoutOrNull(patience) { ring.await { sharp().size >= if (fresh) FRESH_IMAGES else 1 } }
-        // La session vient peut-être de s'ouvrir : sa première image arrive.
+        // La session vient peut-être de s'ouvrir : sa première image arrive, et quelques-unes de plus réduisent le bruit.
         if (known().isEmpty()) withTimeoutOrNull(FIRST_MS) { ring.await { known().isNotEmpty() } }
+        if (known().size < FRESH_IMAGES) withTimeoutOrNull(YOUNG_MS) { ring.await { known().size >= FRESH_IMAGES } }
         return sharp().ifEmpty { known() }.ifEmpty { null }
     }
 
@@ -429,12 +440,14 @@ class Shooter(
         const val EXPOSURE_MS = 800L
         const val SHARP_MS = 500L
         const val FIRST_MS = 2_000L
+        const val YOUNG_MS = 150L
         const val FRESH_MS = 900L
 
         /** Images à attendre quand la lumière vient de changer : de quoi réduire le bruit sans faire patienter. */
         const val FRESH_IMAGES = 4
         const val BRIEF_MS = 700L
         const val LIT_MS = 3_000L
+        const val GLIMPSE_MS = 300L
         const val CLOSE = 10
         const val POLL_MS = 10L
         const val FLASH_START_MS = 400L

@@ -11,6 +11,7 @@ import be.elbejjati.camera.model.BurstSpeed
 import be.elbejjati.camera.model.CameraInfo
 import be.elbejjati.camera.model.ExifWriter
 import be.elbejjati.camera.model.Format
+import be.elbejjati.camera.model.HdrLevel
 import be.elbejjati.camera.model.Journal
 import be.elbejjati.camera.model.Lens
 import be.elbejjati.camera.model.Recipe
@@ -196,21 +197,23 @@ class Camera2Engine(
         val focal = focal()
         val seen = watchman.middle
         var millis = 0L
-        val burst = shooter.auto(request, sight.value.scene.contrast) {
+        val burst = shooter.auto(request, sight.value.scene.contrast, watchman::glimpse) {
             millis = System.currentTimeMillis()
             onShutter()
         } ?: return null
         val shown = when {
-            // L'éclair ne se voit pas dans le viseur : l'app choisit seule la clarté de la photo.
-            burst.lit -> null
+            // L'éclair change tout : la photo suit la clarté que le téléphone donne à cette image-là. Presque noire, elle ne dit rien.
+            burst.lit -> burst.seen?.takeIf { it > DARK }
             // Quand la lumière vient de changer pour cette photo, celle de l'appui ne compte plus.
             request.fresh -> watchman.middle
             else -> seen
         }
         val frame = surveyor.frame(burst.aim.lens, burst.aim.zoom)
         val info = ShotInfo(millis, request.rotation, focal = focal, place = request.place)
+        // Au flash, remonter les ombres éclaircirait trop ce qui est tout près.
+        val look = if (burst.lit) recipe.copy(hdr = HdrLevel.OFF) else recipe
         return try {
-            Taken(darkroom.photo(burst, recipe, frame, ViewPart.of(aim.format), shown, size, info), millis)
+            Taken(darkroom.photo(burst, look, frame, ViewPart.of(aim.format), shown, size, info), millis)
         } catch (failed: CameraFailure) {
             journal.note("Photo Auto impossible : ${failed.told()}")
             null
@@ -406,6 +409,7 @@ class Camera2Engine(
 
         /** La première image met une demi-seconde sur le Xperia : bien au-delà, elle ne viendra plus. */
         const val PATIENCE_MS = 4_000L
+        const val DARK = 0.12f
         const val TENTHS = 10f
         const val NANOS_PER_MICRO = 1_000L
     }

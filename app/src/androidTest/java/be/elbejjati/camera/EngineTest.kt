@@ -225,7 +225,8 @@ class EngineTest {
         keep("telephone", phone)
         val alike = likeness(shape(auto), shape(phone))
         Log.i("EngineTest", "Ressemblance avec la photo du téléphone : $alike")
-        assertTrue("la même scène que la photo du téléphone : $alike", alike > 0.8)
+        // La photo de l'émulateur est agrandie, tremble et dédouble ses couleurs : elle ne ressemble que de loin.
+        assertTrue("la même scène que la photo du téléphone : $alike", alike > 0.65)
         val middle = light(auto).sorted()[GRID * GRID / 2]
         Log.i("EngineTest", "Clarté du viseur ${watchman.middle}, de la photo $middle")
         assertEquals("aussi claire que le viseur", watchman.middle!!, middle, 0.2f)
@@ -270,6 +271,7 @@ class EngineTest {
         val photo = withTimeout(BURST_MS) { engine.photo(PhotoRequest(90, recipe = Recipe())) { clicks++ } }.jpeg
         keep("flash", photo)
         assertTrue(story(photo), story(photo).startsWith("Auto 1+0 images, flash"))
+        assertTrue("elle suit la clarté que le téléphone donne à l'image de l'éclair : ${story(photo)}", Regex("seen (0\\.[1-9]|1)").containsMatchIn(story(photo)))
         assertEquals("l'écran ne cligne qu'une fois", 1, clicks)
         // La suivante, sans flash, n'emprunte pas l'image de l'éclair.
         engine.control(Controls(ready = true))

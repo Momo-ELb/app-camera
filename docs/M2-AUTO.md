@@ -15,7 +15,8 @@ panne), sa photo JPEG le remplace. Le viseur s'arrête alors un instant, le temp
    décalée de moins d'un pixel n'adoucit pas les matières. Les poses courtes remplacent ce qui sature.
 4. **Le développement** (`Negative.develop`, C++). Couleurs, bruit, tons, netteté, puis JPEG avec ses informations.
 
-Au flash, la photo est une seule image RAW, prise pendant l'éclair, et développée de la même façon.
+Au flash, la photo est une seule image RAW, prise pendant l'éclair. Elle suit la clarté que le téléphone donne à cette même image
+dans le flux d'analyse, et ses ombres ne remontent pas : ce qui est tout près deviendrait trop clair.
 
 Les deux dernières étapes ont chacune leur fil (`Darkroom`) : les images retournent vite à la caméra, et les photos suivantes
 attendent sans bloquer le déclencheur.
