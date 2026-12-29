@@ -201,7 +201,7 @@ class FakeEngine(found: Cameras? = Cameras(BACK_CAMERA, FRONT_CAMERA), private v
         fun picture(): Bitmap = Bitmap.createBitmap(IntArray(WIDE * TALL) { if (it / WIDE < TALL / 2) SKY else MEADOW }, WIDE, TALL, Bitmap.Config.ARGB_8888)
 
         fun roll(recipe: Recipe) = Roll(
-            RollSheet(recipe, 0.5f, ViewFrame(), ViewPart(0.8f, 0.6f), Pixels(4000, 3000), ShotInfo(NOON, 90), List(12) { 1f }, IMAGES),
+            RollSheet(recipe, 0.5f, ViewFrame(), ViewPart(0.8f, 0.6f), Pixels(4000, 3000), ShotInfo(NOON, 90, 4000, 3000), List(12) { 1f }, IMAGES),
             before = ByteArrayOutputStream().also { picture().compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray(),
             negative = byteArrayOf(1, 2, 3),
         )
@@ -261,10 +261,6 @@ class FakeRollStore : RollStore {
     override suspend fun mark(photo: Uri, recipe: Recipe) {
         marks += photo to recipe
         kept[photo]?.let { kept[photo] = Roll(it.sheet.copy(recipe = recipe), it.before, it.negative) }
-    }
-
-    override suspend fun forget(photo: Uri) {
-        kept -= photo
     }
 }
 

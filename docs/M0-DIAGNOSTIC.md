@@ -40,6 +40,10 @@ téléphone la libère.
 | `zoompart.<id>`, `zoompair.<id>`, `zoomall.<id>`, `zoomsessions.<id>` | Zoom de la caméra combinée avec le RAW d'un, deux ou trois objectifs, ou une session neuve pour chacun | M2 |
 | `zoomshutter.<id>` | Vitesse imposée pendant le RAW | M2 |
 | `zoomraw.<id>` | Zoom de la caméra combinée avec son propre RAW. Comme les autres, il s'arrête au premier silence | M2 |
+| `zoomstart.<id>` | Caméra combinée, une session neuve ouverte déjà zoomée sur l'autre objectif | M2 |
+| `zoomrest.<id>` | Caméra combinée, RAW au repos pendant le changement d'objectif | M2 |
+| `zoomduo.<a>.<b>` | Deux caméras ouvertes en même temps : la seconde démarre pendant que la première continue | M2 |
+| `zoomduofull.<id>` | La même chose, la première gardant tous ses flux, RAW compris | M2 |
 | `fullres.<id>` | 48 MP en JPEG puis en RAW, avec trois secondes d'attente pour voir si la caméra survit | M3 |
 | `beyond.<id>` | Poses plus longues que la limite, par les commandes privées puis par Android | M4 |
 
@@ -66,4 +70,6 @@ commandes privées, la session à 120 fps, le HLG et les 48 MP n'existent que su
 Deux passages sur le téléphone, le 28 décembre 2026, ont répondu à toutes les questions sauf aux accessoires. Les mesures
 utiles au développement sont dans `XPERIA-1-VIII.md`.
 
-La 0.3.0 ajoute les essais `zoom…` : ils disent si le mode Auto peut zoomer sans arrêter l'image entre deux objectifs.
+La 0.3.0 ajoute les essais `zoom…` : le mode Auto peut-il zoomer sans arrêter l'image entre deux objectifs ? Réponse du 29 décembre 2026 :
+pas avec la caméra combinée et son RAW, qui se tait au changement d'objectif. Chaque objectif ouvert seul marche, avec un arrêt de 0,7 s.
+La 0.3.1 mesure les voies qui restent : `zoomduo`, `zoomduofull`, `zoomrest` et `zoomstart`.

@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
@@ -35,6 +36,7 @@ import be.elbejjati.camera.R
 import be.elbejjati.camera.ui.Glyph
 import be.elbejjati.camera.ui.Glyphs
 import be.elbejjati.camera.ui.Lay
+import be.elbejjati.camera.ui.Side
 import be.elbejjati.camera.ui.TestTags
 import be.elbejjati.camera.ui.exposureText
 import be.elbejjati.camera.ui.theme.Tones
@@ -147,6 +149,12 @@ fun DialTitle(title: String, along: Float, lay: Lay) {
 private fun DialStop(stop: Stop, shown: Boolean, along: Float, width: Float, lay: Lay) {
     val say = stop.say
     val height = lay.depth.value - RulerDraw.NEEDLE_TOP
+    // Couché, le mot va jusqu'au bord : les plus longs en ont besoin.
+    val apart = when (lay.side) {
+        Side.UPRIGHT -> Modifier.padding(top = LABEL_TOP.dp)
+        Side.RIGHT -> Modifier.absolutePadding(left = LABEL_BESIDE.dp)
+        Side.LEFT -> Modifier.absolutePadding(right = LABEL_BESIDE.dp)
+    }
     Box(
         lay.place((along - width / 2).dp, RulerDraw.NEEDLE_TOP.dp, width.dp, height.dp)
             .selectable(selected = stop.chosen, role = Role.RadioButton, onClick = stop.pick)
@@ -155,7 +163,7 @@ private fun DialStop(stop: Stop, shown: Boolean, along: Float, width: Float, lay
     ) {
         Text(
             stop.label,
-            Modifier.clearAndSetSemantics {}.then(if (lay.upright) Modifier.padding(top = LABEL_TOP.dp) else Modifier.padding(horizontal = LABEL_TOP.dp + 4.dp)),
+            Modifier.clearAndSetSemantics {}.then(apart),
             style = if (shown) Type.ChoiceStrong else Type.Choice,
             color = if (shown) Tones.Ink else Tones.Body,
             maxLines = 1,
@@ -264,6 +272,7 @@ private fun Modifier.exposureGestures(lay: Lay, middle: Float, step: Float, onCh
 
 private const val DIVIDER_END = 60f
 private const val LABEL_TOP = 19f
+private const val LABEL_BESIDE = 23f
 private const val EXPOSURE_EDGE = 46f
 private const val TITLE_AT = 20f
 private const val THIRDS = 3

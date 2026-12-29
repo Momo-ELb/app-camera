@@ -123,7 +123,7 @@ std::vector<uint8_t> squeeze(const std::vector<uint16_t>& rows, int width, int g
             const int to = std::min(from + GROUP, width);
             uint32_t sum = 0;
             for (int x = from; x < to; ++x) sum += gaps[x];
-            const int bits = std::min(static_cast<int>(std::bit_width(sum * 11 >> 8)), 15);
+            const int bits = std::min<int>(std::bit_width(sum * 11 >> 8), 15);
             out.put(static_cast<uint32_t>(bits), WIDTH_BITS);
             for (int x = from; x < to; ++x) {
                 const auto high = static_cast<int>(std::min<uint32_t>(gaps[x] >> bits, LONGEST));

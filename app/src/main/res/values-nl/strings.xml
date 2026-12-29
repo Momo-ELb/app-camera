@@ -260,7 +260,7 @@
     <string name="rendering">Stijl</string>
     <string name="rendering_help">Kan ook nog veranderen op een genomen foto</string>
     <string name="rendering_natural">Natuurlijk</string>
-    <string name="rendering_contrasted">Contrastrijk</string>
+    <string name="rendering_contrasted">Contrast</string>
     <string name="say_rendering_natural">Natuurlijke stijl</string>
     <string name="say_rendering_contrasted">Contrastrijke stijl</string>
     <string name="motion">Beweging</string>

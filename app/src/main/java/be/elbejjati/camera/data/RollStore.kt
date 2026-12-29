@@ -31,7 +31,6 @@ interface RollStore {
 
     /** La photo a maintenant ce rendu. */
     suspend fun mark(photo: Uri, recipe: Recipe)
-    suspend fun forget(photo: Uri)
 }
 
 /**
@@ -95,8 +94,6 @@ class CacheRollStore(context: Context, private val most: Int = MOST) : RollStore
             it.writeByte(recipe.rendering.ordinal)
         }
     }
-
-    override suspend fun forget(photo: Uri): Unit = trying(Unit) { file(photo).delete() }
 
     /** Sans ce fichier, la photo garde simplement le rendu qu'elle a. */
     private suspend fun <T> trying(otherwise: T, work: () -> T): T = withContext(filing) {

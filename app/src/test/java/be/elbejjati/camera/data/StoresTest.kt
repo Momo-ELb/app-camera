@@ -145,8 +145,6 @@ class StoresTest {
         store.mark(photo(1), chosen)
         assertEquals(chosen, CacheRollStore(context).find(photo(1))?.sheet?.recipe)
         assertArrayEquals("le reste n'a pas bougé", roll.negative, store.load(photo(1))?.negative)
-        store.forget(photo(1))
-        assertNull(store.find(photo(1)))
     }
 
     @Test

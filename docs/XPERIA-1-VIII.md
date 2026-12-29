@@ -1,6 +1,6 @@
 # Ce que la caméra du Xperia 1 VIII fait vraiment
 
-Mesuré par le diagnostic (0.1.0 puis 0.2.0) sur un XQ-GE74 sous Android 17, le 28 décembre 2026, puis par le journal de l'app. À lire
+Mesuré par le diagnostic (0.1.0 à 0.3.0) et par le journal de l'app sur un XQ-GE74 sous Android 17, les 28 et 29 décembre 2026. À lire
 avant d'écrire du code caméra : plusieurs demandes acceptées ailleurs bloquent ce téléphone.
 
 ## Caméras
@@ -16,9 +16,11 @@ avant d'écrire du code caméra : plusieurs demandes acceptées ailleurs bloquen
 - Correction d'exposition : de −2 à +2 EV, par pas de 1/12.
 - Sur la caméra 0, l'ultra grand-angle sert sous ×1, le principal jusqu'à ×2,9 et le téléobjectif dès ×3. À 70 mm (×2,92), c'est donc
   encore le principal, recadré. Android donne l'objectif actif (`LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID`).
-- Passer d'une caméra à l'autre prend 0,65 à 0,75 s : 290 à 390 ms pour fermer et ouvrir, puis 340 à 360 ms jusqu'à la première image.
-  La première image RAW arrive 400 ms après l'ouverture de la session.
-- L'avant et l'arrière s'ouvrent ensemble (caméras 0 et 1).
+- Passer d'une caméra à l'autre prend 0,65 à 0,75 s : 290 à 350 ms pour fermer et ouvrir, 7 à 30 ms pour la session, puis 320 à 400 ms
+  jusqu'à la première image. `abortCaptures` avant de fermer n'y change rien. La première image RAW arrive 400 ms après l'ouverture de la session.
+- Un zoom demandé se voit environ 300 ms plus tard.
+- Au plus près, le focus annonce exactement 10 dioptries (principal), 6,67 (téléobjectif) et 20 (ultra grand-angle).
+- L'avant et l'arrière s'ouvrent ensemble (caméras 0 et 1). C'est la seule paire qu'Android annonce.
 
 ## Ce qu'il ne faut jamais faire
 
@@ -31,10 +33,10 @@ avant d'écrire du code caméra : plusieurs demandes acceptées ailleurs bloquen
 - **Demander plus de trois flux avec du RAW.** Viseur, analyse et RAW : c'est ce qu'Android garantit. La 0.2.0-essai1 en demandait
   cinq, avec le JPEG et le YUV entiers, et son viseur est resté vide, sans la moindre erreur. `isSessionConfigurationSupported` ne
   suffit donc pas : seule la première image dit qu'une session marche.
-- **Zoomer sur la caméra 0 pendant que le RAW tourne.** La 0.2.0-essai2 s'est figée au moment d'aller à 200 mm, sans erreur. Android
-  prévoit qu'une caméra combinée à qui l'on demande du RAW reste sur son objectif d'origine
-  ([documentation](https://source.android.com/docs/core/camera/multi-camera)) ; la première vitesse imposée est tombée au même moment, et
-  le journal ne les départage pas. L'app ouvre la caméra de chaque objectif. Le diagnostic 0.3.0 mesure les autres voies.
+- **Changer d'objectif sur la caméra 0 pendant que le RAW tourne.** Elle devient muette, sans erreur, quelle que soit la vitesse imposée.
+  Android prévoit d'ailleurs qu'une caméra combinée à qui l'on demande du RAW reste sur son objectif d'origine
+  ([documentation](https://source.android.com/docs/core/camera/multi-camera)). Demander à la caméra 0 le RAW de chaque objectif est
+  refusé. L'app ouvre donc la caméra de chaque objectif : seuls, tous zooment à 30 images par seconde avec leur RAW.
 - **Attendre une réponse sans limite.** Une session peut devenir muette. L'app compte les images, en change quand le silence dure, et
   s'en souvient (`Pulse`, `Trials`).
 - **Compter sur un retour à la normale.** La tone curve et la white balance manuelles restent en place quand on cesse de les

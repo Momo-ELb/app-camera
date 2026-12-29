@@ -9,7 +9,9 @@ panne), sa photo JPEG le remplace. Le viseur s'arrête alors un instant, le temp
    (`Ring`). `Watchman` mesure le contraste et le mouvement :
    un sujet rapide fait raccourcir la pose, par la priorité à la vitesse.
 2. **L'appui.** L'app garde les images déjà prises : cinq à 100 ISO ou moins, huit au-delà. Une scène contrastée ajoute trois poses
-   courtes, à −2,2, −2,2 et −4,6 EV (`AutoPlan`). La photo date donc de l'appui.
+   courtes, à −2,2, −2,2 et −4,6 EV (`AutoPlan`). La photo date donc de l'appui. Une caméra qui vient de s'ouvrir règle d'abord sa
+   lumière, et un focus qui cherche encore a droit à une demi-seconde : l'app attend quatre images nettes plutôt que d'en développer
+   une seule, pleine de bruit (`Moment`).
 3. **L'assemblage** (`Fusion.assemble`, C++). La plus nette des trois dernières images sert de référence. Les autres s'alignent sur
    elle, carreau par carreau, puis comptent selon leur ressemblance : un sujet qui bouge ne laisse pas de trace, et une image
    décalée de moins d'un pixel n'adoucit pas les matières. Les poses courtes remplacent ce qui sature.
@@ -19,7 +21,40 @@ Au flash, la photo est une seule image RAW, prise pendant l'éclair. Elle suit l
 dans le flux d'analyse, et ses ombres ne remontent pas : ce qui est tout près deviendrait trop clair.
 
 Les deux dernières étapes ont chacune leur fil (`Darkroom`) : les images retournent vite à la caméra, et les photos suivantes
-attendent sans bloquer le déclencheur.
+attendent sans bloquer le déclencheur. Chaque étape se dit à l'écran (`Step`) : la photo est prise, une image seule est prête à être
+montrée, tant d'images sont assemblées.
+
+## Ce que l'app fait d'elle-même
+
+Une pastille sur l'image l'annonce : HDR quand la scène est contrastée, Mouvement avec la vitesse choisie quand le sujet bouge. Un
+toucher la refuse. Le refus vaut pour cette scène : trois secondes après qu'elle a changé, il s'oublie. Le HDR et le rendu habituels
+sont dans les réglages.
+
+Les poses courtes se prennent même quand le HDR est coupé : il peut ainsi se remettre après coup.
+
+## La photo ouverte
+
+La vignette ouvre la dernière photo à la place du viseur, même si elle n'est pas finie (`ReviewHandler`, `ui/review/`).
+
+- **Tout de suite, une image seule**, sans traitement. Puis la réglette compte les images assemblées, et la photo prend sa place. Le cadre de la
+  vignette se remplit pendant ce temps, avec le nombre de photos en attente quand il y en a plusieurs.
+- **Le HDR et le rendu se changent après coup.** L'app garde la rafale assemblée des vingt dernières photos (`RollStore`) : six à neuf
+  mégaoctets chacune, dans le cache. Android peut le vider quand la place manque ; la réglette le dit alors, et la photo reste telle quelle. Un
+  aperçu répond d'abord ; la photo est refaite en entier 0,6 s après le dernier changement, à la même place dans la galerie, avec les
+  mêmes informations.
+- **Avant** montre l'image seule. Un doigt posé sur la photo aussi, le temps qu'il y reste.
+- **Supprimer** met la photo dans la corbeille de la galerie, et Annuler l'en sort.
+- Un glissement vers la gauche montre la photo d'avant. Le déclencheur, la touche photo, le retour et « Photo » ramènent au viseur.
+- Téléphone verrouillé, seules les photos prises depuis qu'il l'est se voient.
+
+La rafale gardée (`fusion/roll.h`) est arrondie bien en dessous de son bruit, puis codée par différences. Sur les scènes de test, la photo
+refaite s'écarte de l'originale de 0,1 niveau sur 255 en moyenne, et de 2 au plus.
+
+## Quand on quitte l'app
+
+- Les photos en route vont au bout. Un court service (`FinishingService`) demande à Android de ne pas arrêter l'app. Sa notification ne se
+  montre qu'au-delà de dix secondes, et seulement si l'utilisateur a autorisé celles de l'app ; elle ne le lui demande pas.
+- Un téléphone très chaud (`THERMAL_STATUS_SEVERE`) assemble quatre images au lieu de huit, et le dit.
 
 ## Le zoom
 
@@ -31,7 +66,8 @@ propre caméra (`CameraInfo.parts`). En changer arrête l'image pendant 0,7 s :
 - La dernière image reste à l'écran, grandit ou rapetisse avec le zoom, puis s'efface sur la suivante (`Still`). Après trois secondes, ou
   en cas de panne, elle s'en va : une image figée ferait croire que tout marche.
 - Une photo demandée pendant ce temps vient du nouvel objectif. Une rafale garde le sien jusqu'au bout.
-- La macro automatique ouvre l'ultra grand-angle, au même cadrage.
+- La macro automatique ouvre l'ultra grand-angle, au même cadrage. Elle part quand le principal arrive au bout de son focus (10 cm), ou
+  presque et sans être net, entre ×1 et ×2 (`MacroWatch`).
 
 Tout cela se décide dans `ScreenState.zoomed`. Un téléphone qui ne montre que sa caméra combinée garde le zoom d'avant.
 
@@ -40,7 +76,8 @@ Tout cela se décide dans `ScreenState.zoomed`. Un téléphone qui ne montre que
 - `Pulse` compte les images de chaque session. Sans première image en quatre secondes, ou après une seconde et demie de silence une fois
   lancée, la session est dite en panne. Une caméra lente a droit à plus : 45 fois l'intervalle entre deux de ses images.
 - `Trials` note chaque demande risquée avant de la faire : une session, une vitesse imposée, des poses courtes, un flash en RAW. Quand une
-  session qui marchait tombe, ce qu'elle essayait de nouveau est suspect avant elle : elle reprend sans. Une demande qui échoue sans avoir
+  session qui marchait tombe, ce qu'elle essayait de nouveau est suspect avant elle : elle reprend sans. Une demande faite une seule fois
+  n'est plus suspecte après dix secondes. Une demande qui échoue sans avoir
   jamais marché n'est plus essayée, jusqu'à la mise à jour suivante de l'app ou du téléphone. Une session qui se fige deux fois depuis le
   démarrage du téléphone attend le suivant.
 - Quand `AUTO` reste muette, l'app va droit à `PHOTO`, la plus simple : sur le Xperia, `READY` est restée muette aussi.
@@ -70,19 +107,23 @@ Tout cela se décide dans `ScreenState.zoomed`. Un téléphone qui ne montre que
 
 ## Essais sur le téléphone
 
-La 0.2.0-essai1 n'affichait aucune image sur le Xperia (29 décembre 2026). La 0.2.0-essai2 revient aux trois flux garantis : l'image arrive
-en 0,5 s, le RAW suit à 30 images par seconde, et une photo en selfie prend 0,7 s de l'appui au JPEG. Elle s'est figée dix secondes en
-zoomant à 200 mm, puis a continué sans le mode Auto. La 0.2.0-essai3 ouvre les objectifs un par un.
+- **0.2.0-essai1** (29 décembre 2026) : aucune image, cinq flux étaient de trop.
+- **0.2.0-essai2** : l'image arrive en 0,5 s, le RAW suit à 30 images par seconde. Elle s'est figée en zoomant à 200 mm.
+- **0.2.0-essai3** : les objectifs s'ouvrent un par un, avec un arrêt de 0,7 s. La macro ne partait pas, et certaines photos n'avaient
+  qu'une image.
+- **0.2.0-essai4** : corrige les deux. L'arrêt entre deux objectifs gêne : le diagnostic 0.3.1 cherche comment s'en passer.
 
 | Essai | Ce qui doit se passer |
 | --- | --- |
-| Toucher 16, 24, 70, 200 (0.2.0-essai3) | Entre deux objectifs, l'image reste figée moins d'une seconde, puis la nouvelle arrive au bon cadrage |
-| Zoomer lentement à deux doigts, de bout en bout (0.2.0-essai3) | L'objectif change quand les doigts s'arrêtent |
-| Approcher un objet à moins de 10 cm, puis reculer (0.2.0-essai3) | La macro prend le relais une fois, et s'en va une fois |
+| Approcher un objet à moins de 10 cm, puis reculer | La macro prend le relais une fois, et s'en va une fois |
+| Une fenêtre dans une pièce sombre | La pastille HDR s'affiche ; le ciel garde sa couleur, la pièce reste lisible |
+| Toucher la pastille, puis photographier | Le ciel est blanc ; remettre le HDR sur la photo le retrouve |
+| Un enfant ou un animal qui court | La pastille Mouvement donne la vitesse ; la photo est nette, sans double contour |
+| Cinq photos d'affilée, puis la vignette | Le déclencheur suit ; la vignette compte, et chaque photo se finit à l'écran |
+| Changer le rendu, puis ouvrir la galerie | La photo y a changé, à la même place |
+| Supprimer, puis Annuler | La photo revient |
+| Photographier et quitter aussitôt | La photo est dans la galerie |
 | Une photo au flash | Un seul éclair pour la photo, des couleurs normales |
 | La même scène avec l'app et avec l'app d'origine | Même cadrage et même clarté que le viseur, plus de détail dans l'ombre et dans le ciel |
-| Contre-jour, fenêtre dans une pièce | Le ciel garde sa couleur, la pièce reste lisible |
-| Un enfant ou un animal qui court | Net, et sans double contour |
 | Chaque objectif, et des zooms entre deux | Le cadrage de la photo est celui du viseur |
-| Dix photos d'affilée | Le déclencheur suit ; toutes arrivent dans la galerie |
 | Cinq minutes de viseur | Le téléphone chauffe-t-il ? |

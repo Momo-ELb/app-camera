@@ -29,12 +29,13 @@ Avant d'écrire du code caméra : `docs/XPERIA-1-VIII.md`. Il donne les mesures 
 
 ```
 model/      décisions pures, sans Android : zoom, objectifs, cadrage, niveau, macro, noms de fichiers, réglages en JSON
-engine/     la caméra : ouverture, sessions, photo, rafale, visages, QR codes
-data/       galerie, réglages, capteurs, position, sons et vibrations, rapports de crash
+engine/     la caméra : ouverture, sessions, photo, rafale, visages, QR codes ; la chambre noire du mode Auto
+data/       galerie, rafales gardées, réglages, capteurs, position, sons et vibrations, rapports de crash
 di/         Hilt : le seul endroit où l'on choisit les vraies versions de engine/ et data/
-ui/         état de l'écran, ViewModel et ses morceaux (focus, zoom, déclencheur, messages)
+ui/         état de l'écran, ViewModel et ses morceaux (focus, zoom, déclencheur, photo ouverte, messages)
   controls/    ce qu'on touche : réglettes, barre de réglages, déclencheur, modes
-  viewfinder/  ce qu'on voit : aperçu, grilles, niveau, cadres, gestes sur l'image
+  viewfinder/  ce qu'on voit : aperçu, grilles, niveau, cadres, pastilles, gestes sur l'image
+  review/      la photo ouverte à la place du viseur
   sheets/      les volets : réglages, « Plus », accueil, aides
 ```
 
@@ -64,7 +65,10 @@ ui/         état de l'écran, ViewModel et ses morceaux (focus, zoom, déclench
 - La photo Auto est faite par l'app, à partir d'images RAW : `docs/M2-AUTO.md`. Sans elles, la photo JPEG du téléphone sert.
 - Le moteur est en C++ (`app/src/main/cpp`), sans Android : il se teste sur un ordinateur.
   `cmake -S app/src/main/cpp -B build && cmake --build build && ctest --test-dir build`
-- `Ring` garde les dernières images RAW, `Shooter.auto` choisit celles de la photo, `Darkroom` les assemble et les développe.
+- `Ring` garde les dernières images RAW, `Moment` choisit celles de la photo, `Darkroom` les assemble et les développe. `Step` dit où elle en
+  est : l'écran reçoit chaque étape, pas seulement la prise de vue.
+- `RollStore` garde de quoi refaire les vingt dernières photos. Changer ce que contient un `Roll` change aussi `RollJson` et `MAGIC`.
+- Une photo demandée va au bout même quand l'app se ferme : ce qui la fait tourne dans la portée `Lasting`, et `Backstage` prévient Android.
 - Une image de la caméra se prête (`Lent`) : chaque emprunteur la rend. Un oubli bloque le flux RAW au bout de quelques photos.
 - Un réglage du rendu se juge sur de vraies rafales (`hdrplus.yml`), pas sur les scènes calculées.
 
@@ -99,7 +103,8 @@ ui/         écran unique, ViewModel
 - Sur une branche : `gh workflow run build.yml --ref <branche>`. Le journal du job `e2e app` contient les captures d'écran
   (`scripts/print_pictures.sh`).
 - Tests de l'écran : `Bench` pour le ViewModel, `CameraAppTest` pour la vraie app avec une fausse caméra, `RealCameraTest` avec
-  les caméras de l'émulateur. Un élément se retrouve par `TestTags`, jamais par son texte.
+  les caméras de l'émulateur. Un élément se retrouve par `TestTags`, jamais par son texte. `CameraAppTest.picture` capture ce que
+  l'émulateur ne peut pas montrer ; ces images sont dans le journal du job `build`.
 - Un APK d'essai depuis une branche : `gh workflow run build.yml --ref <branche> -f trial=true`. Il devient une pré-version.
 - `security.yml` : secrets (gitleaks) et vulnérabilités des dépendances (OSV), sur `main` et chaque lundi.
 - Le code qui parle à la caméra ou aux capteurs (`engine/` dans l'app, `camera/` et `probes/` dans le diagnostic) est exclu de
