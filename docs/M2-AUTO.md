@@ -1,0 +1,49 @@
+# M2, Auto de jour
+
+L'app fait elle-même ses photos, à partir d'images RAW. Le téléphone garde le relais : si le moteur ne peut pas (flash, mémoire
+pleine, panne), sa photo JPEG le remplace.
+
+## Le chemin d'une photo
+
+1. **Avant l'appui.** Le viseur remplit une mémoire de huit images RAW (`Ring`). `Watchman` mesure le contraste et le mouvement :
+   un sujet rapide fait raccourcir la pose, par la priorité à la vitesse.
+2. **L'appui.** L'app garde les images déjà prises : cinq à 100 ISO ou moins, huit au-delà. Une scène contrastée ajoute trois poses
+   courtes, à −2,2, −2,2 et −4,6 EV (`AutoPlan`). La photo date donc de l'appui.
+3. **L'assemblage** (`Fusion.assemble`, C++). La plus nette des trois dernières images sert de référence. Les autres s'alignent sur
+   elle, carreau par carreau, puis comptent selon leur ressemblance : un sujet qui bouge ne laisse pas de trace, et une image
+   décalée de moins d'un pixel n'adoucit pas les matières. Les poses courtes remplacent ce qui sature.
+4. **Le développement** (`Negative.develop`, C++). Couleurs, bruit, tons, netteté, puis JPEG avec ses informations.
+
+Les deux dernières étapes ont chacune leur fil (`Darkroom`) : les images retournent vite à la caméra, et les photos suivantes
+attendent sans bloquer le déclencheur.
+
+## Choix
+
+- **Le bruit est mesuré, pas supposé.** Le modèle de bruit du Xperia est une valeur par défaut. Chaque rafale mesure le sien, du
+  centre aux coins.
+- **La photo a le cadrage du viseur.** Le Xperia recadre et redresse le viseur, sans dire comment, et laisse ses RAW bruts.
+  `Surveyor` compare de temps en temps les deux images pour le retrouver.
+- **Elle a aussi sa clarté.** Le milieu de l'image est aussi clair que dans le viseur : la photo ressemble à ce qu'on a vu, et suit
+  la correction d'exposition. En HDR Auto, une scène sombre remonte de la moitié de ce qui lui manque.
+- **Les couleurs viennent du capteur.** La matrice que le Xperia joint à chaque image est trop douce. `Palette` la mélange à
+  moitié avec celles qu'il annonce pour deux lumières de référence.
+- **Une lampe garde sa couleur.** Une couleur saturée est déduite des deux autres. Seul ce qui sature en entier devient blanc.
+
+## Comparer
+
+- `scripts/compare_hdrplus.py` développe des rafales RAW que Google a publiées en 2017, à côté de son propre résultat. Dans la CI :
+  `gh workflow run hdrplus.yml --ref <branche> -f bursts=10`. Les images sont dans le journal, sous licence CC BY-SA 4.0.
+- `develop_burst` développe une rafale décrite par un fichier texte, sur un ordinateur.
+- Le commentaire EXIF d'une photo Auto dit comment elle a été faite : images, bruit, cadre, clarté, durées, couleurs annoncées.
+  `exiftool -UserComment photo.jpg`
+
+## Essais sur le téléphone
+
+| Essai | Ce qui doit se passer |
+| --- | --- |
+| La même scène avec l'app et avec l'app d'origine | Même cadrage et même clarté que le viseur, plus de détail dans l'ombre et dans le ciel |
+| Contre-jour, fenêtre dans une pièce | Le ciel garde sa couleur, la pièce reste lisible |
+| Un enfant ou un animal qui court | Net, et sans double contour |
+| Chaque objectif, et des zooms entre deux | Le cadrage de la photo est celui du viseur |
+| Dix photos d'affilée | Le déclencheur suit ; toutes arrivent dans la galerie |
+| Cinq minutes de viseur | Le téléphone chauffe-t-il ? |

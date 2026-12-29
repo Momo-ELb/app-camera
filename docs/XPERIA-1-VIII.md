@@ -31,6 +31,9 @@ code caméra : plusieurs demandes acceptées ailleurs bloquent ce téléphone.
 - **Faire un bracketing avec `TEMPLATE_STILL_CAPTURE`.** Ce modèle rend d'abord une image déjà en mémoire, et toute la série
   est décalée d'un cran. Avec `TEMPLATE_PREVIEW`, les poses sont exactes.
 - **Se fier au modèle de bruit et à la carte d'ombrage.** Ce sont des valeurs par défaut, à mesurer nous-mêmes.
+- **Développer un RAW avec la seule matrice de couleur du résultat** (`COLOR_CORRECTION_TRANSFORM`). Elle est trop douce : le
+  téléphone ajoute des couleurs ensuite. Les matrices des caractéristiques (`SENSOR_FORWARD_MATRIX1` et `2`) sont les vraies. Les
+  gains, eux, sont justes.
 
 ## Débits
 

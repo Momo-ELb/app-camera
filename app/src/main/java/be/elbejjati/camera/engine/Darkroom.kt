@@ -7,6 +7,7 @@ import android.os.Process
 import android.os.SystemClock
 import be.elbejjati.camera.model.ExifWriter
 import be.elbejjati.camera.model.Pixels
+import be.elbejjati.camera.model.RawSensor
 import be.elbejjati.camera.model.Recipe
 import be.elbejjati.camera.model.ShotInfo
 import be.elbejjati.camera.model.ViewFrame
@@ -42,12 +43,12 @@ class Darkroom(private val fusion: Fusion, private val exif: ExifWriter) {
         return negative.use {
             withContext(developing) {
                 val reading = readings[negative.reference]
-                val jpeg = watch.lap { guarded { print(size) { negative.develop(reading.colors ?: NEUTRAL, recipe, seen, frame, part, it) } } }
+                val jpeg = watch.lap { guarded { print(size) { negative.develop(colors(reading, burst.sensor), recipe, seen, frame, part, it) } } }
                 exif.insert(
                     jpeg,
                     info.copy(
                         width = size.width, height = size.height, exposureNs = reading.exposureNs, iso = reading.iso, aperture = reading.aperture,
-                        focalMm = reading.focalMm, making = story(burst, negative, frame, seen, recipe, watch),
+                        focalMm = reading.focalMm, making = story(burst, negative, frame, seen, recipe, watch) + tint(reading),
                     ),
                 )
             }
@@ -84,6 +85,9 @@ class Darkroom(private val fusion: Fusion, private val exif: ExifWriter) {
         )
     }
 
+    /** Les couleurs que le téléphone annonce avec l'image : de quoi refaire le calcul sans lui. */
+    private fun tint(reading: Reading) = reading.colors?.joinToString(" ", prefix = ", colors ") { "%.3f".format(Locale.ROOT, it) }.orEmpty()
+
     private fun assemble(burst: RawBurst): Fusion.Negative {
         val usual = burst.frames.filter { !it.reading.brief }
         val shots = burst.frames.map { frame ->
@@ -91,8 +95,10 @@ class Darkroom(private val fusion: Fusion, private val exif: ExifWriter) {
             RawShot(plane.buffer, plane.rowStride, frame.amount, if (frame.reading.brief) 0f else preference(usual.lastIndex - usual.indexOf(frame)))
         }
         val last = usual.last().reading
-        return fusion.assemble(shots, burst.sensor, noise(last.iso ?: BASE_ISO), last.colors ?: NEUTRAL)
+        return fusion.assemble(shots, burst.sensor, noise(last.iso ?: BASE_ISO), colors(last, burst.sensor))
     }
+
+    private fun colors(reading: Reading, sensor: RawSensor): FloatArray = reading.colors?.let { sensor.palette?.improve(it) ?: it } ?: NEUTRAL
 
     private inline fun print(size: Pixels, develop: (Bitmap) -> Unit): ByteArray {
         val bitmap = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)

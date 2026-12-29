@@ -54,6 +54,15 @@ ui/         état de l'écran, ViewModel et ses morceaux (focus, zoom, déclench
 - Le modèle de visages (BlazeFace) et ses licences sont dans `app/src/main/assets`.
 - Essais à faire sur le téléphone, et choix de M1 : `docs/M1-PHOTO.md`.
 
+### Le mode Auto
+
+- La photo Auto est faite par l'app, à partir d'images RAW : `docs/M2-AUTO.md`. Sans elles, la photo JPEG du téléphone sert.
+- Le moteur est en C++ (`app/src/main/cpp`), sans Android : il se teste sur un ordinateur.
+  `cmake -S app/src/main/cpp -B build && cmake --build build && ctest --test-dir build`
+- `Ring` garde les dernières images RAW, `Shooter.auto` choisit celles de la photo, `Darkroom` les assemble et les développe.
+- Une image de la caméra se prête (`Lent`) : chaque emprunteur la rend. Un oubli bloque le flux RAW au bout de quelques photos.
+- Un réglage du rendu se juge sur de vraies rafales (`hdrplus.yml`), pas sur les scènes calculées.
+
 ## Le diagnostic
 
 ```
@@ -86,6 +95,7 @@ ui/         écran unique, ViewModel
   (`scripts/print_pictures.sh`).
 - Tests de l'écran : `Bench` pour le ViewModel, `CameraAppTest` pour la vraie app avec une fausse caméra, `RealCameraTest` avec
   les caméras de l'émulateur. Un élément se retrouve par `TestTags`, jamais par son texte.
+- Un APK d'essai depuis une branche : `gh workflow run build.yml --ref <branche> -f trial=true`. Il devient une pré-version.
 - `security.yml` : secrets (gitleaks) et vulnérabilités des dépendances (OSV), sur `main` et chaque lundi.
 - Le code qui parle à la caméra ou aux capteurs (`engine/` dans l'app, `camera/` et `probes/` dans le diagnostic) est exclu de
   la couverture JVM : les tests end-to-end l'exécutent sur de vraies sessions.

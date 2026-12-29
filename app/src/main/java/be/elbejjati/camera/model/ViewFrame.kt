@@ -6,8 +6,9 @@ import kotlin.math.abs
  * Un capteur tel que ses images RAW le montrent.
  *
  * @param mosaic couleur des quatre pixels du motif, ligne par ligne : 0 rouge, 1 vert, 2 bleu.
+ * @param palette ses vraies couleurs, si le téléphone les donne.
  */
-data class RawSensor(val size: Pixels, val mosaic: List<Int>, val black: Float, val white: Float)
+data class RawSensor(val size: Pixels, val mosaic: List<Int>, val black: Float, val white: Float, val palette: Palette? = null)
 
 /**
  * Où lire, dans une image RAW, ce que montre le viseur. Le téléphone recadre et redresse l'image du viseur ; ses images RAW

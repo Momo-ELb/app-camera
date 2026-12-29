@@ -5,6 +5,7 @@ import android.graphics.Rect
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.params.ColorSpaceTransform
 import android.util.Range
 import android.util.Size
 import android.view.SurfaceHolder
@@ -12,8 +13,11 @@ import be.elbejjati.camera.model.CameraInfo
 import be.elbejjati.camera.model.Facing
 import be.elbejjati.camera.model.Focal
 import be.elbejjati.camera.model.Format
+import be.elbejjati.camera.model.KnownLight
 import be.elbejjati.camera.model.Lens
 import be.elbejjati.camera.model.LensRole
+import be.elbejjati.camera.model.Matrix
+import be.elbejjati.camera.model.Palette
 import be.elbejjati.camera.model.Pixels
 import be.elbejjati.camera.model.PoseLimits
 import be.elbejjati.camera.model.RawSensor
@@ -99,8 +103,29 @@ class CameraSpec(val id: String, private val info: CameraCharacteristics) {
         val mosaic = MOSAICS[info[CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT]] ?: return null
         val white = info[CameraCharacteristics.SENSOR_INFO_WHITE_LEVEL] ?: return null
         val black = info[CameraCharacteristics.SENSOR_BLACK_LEVEL_PATTERN]?.let { pattern -> (0 until 4).map { pattern.getOffsetForIndex(it % 2, it / 2) }.average() } ?: 0.0
-        return RawSensor(size, mosaic, black.toFloat(), white.toFloat())
+        return RawSensor(size, mosaic, black.toFloat(), white.toFloat(), palette())
     }
+
+    /** Les matrices que le téléphone donne pour deux lumières de référence : ce que tout logiciel de RAW utilise. */
+    private fun palette(): Palette? {
+        val first = known(
+            info[CameraCharacteristics.SENSOR_REFERENCE_ILLUMINANT1], info[CameraCharacteristics.SENSOR_COLOR_TRANSFORM1],
+            info[CameraCharacteristics.SENSOR_CALIBRATION_TRANSFORM1], info[CameraCharacteristics.SENSOR_FORWARD_MATRIX1],
+        )
+        val second = known(
+            info[CameraCharacteristics.SENSOR_REFERENCE_ILLUMINANT2]?.toInt(), info[CameraCharacteristics.SENSOR_COLOR_TRANSFORM2],
+            info[CameraCharacteristics.SENSOR_CALIBRATION_TRANSFORM2], info[CameraCharacteristics.SENSOR_FORWARD_MATRIX2],
+        )
+        return if (first == null || second == null || first.kelvin == second.kelvin) null else Palette(first, second)
+    }
+
+    private fun known(light: Int?, sees: ColorSpaceTransform?, own: ColorSpaceTransform?, shows: ColorSpaceTransform?): KnownLight? {
+        val kelvin = KELVINS[light] ?: return null
+        val general = sees?.matrix() ?: return null
+        return KnownLight(kelvin, own?.let { it.matrix() * general } ?: general, shows?.matrix() ?: return null)
+    }
+
+    private fun ColorSpaceTransform.matrix() = Matrix(FloatArray(CELLS) { getElement(it % SIDE, it / SIDE).toFloat() })
 
     private val photos = map?.getOutputSizes(ImageFormat.JPEG).pixels()
     private val frames = map?.getOutputSizes(ImageFormat.YUV_420_888).pixels()
@@ -154,6 +179,22 @@ class CameraSpec(val id: String, private val info: CameraCharacteristics) {
         val DEFAULT_ISO = 100..1600
 
         /** Rouge 0, vert 1, bleu 2. */
+        const val SIDE = 3
+        const val CELLS = 9
+
+        /** Température des lumières de référence qu'un téléphone peut citer. */
+        val KELVINS = mapOf(
+            CameraMetadata.SENSOR_REFERENCE_ILLUMINANT1_DAYLIGHT to 5_500f,
+            CameraMetadata.SENSOR_REFERENCE_ILLUMINANT1_TUNGSTEN to 2_850f,
+            CameraMetadata.SENSOR_REFERENCE_ILLUMINANT1_STANDARD_A to 2_856f,
+            CameraMetadata.SENSOR_REFERENCE_ILLUMINANT1_STANDARD_B to 4_874f,
+            CameraMetadata.SENSOR_REFERENCE_ILLUMINANT1_STANDARD_C to 6_774f,
+            CameraMetadata.SENSOR_REFERENCE_ILLUMINANT1_D55 to 5_503f,
+            CameraMetadata.SENSOR_REFERENCE_ILLUMINANT1_D65 to 6_504f,
+            CameraMetadata.SENSOR_REFERENCE_ILLUMINANT1_D75 to 7_504f,
+            CameraMetadata.SENSOR_REFERENCE_ILLUMINANT1_D50 to 5_003f,
+            CameraMetadata.SENSOR_REFERENCE_ILLUMINANT1_ISO_STUDIO_TUNGSTEN to 3_200f,
+        )
         val MOSAICS = mapOf(
             CameraMetadata.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB to listOf(0, 1, 1, 2),
             CameraMetadata.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GRBG to listOf(1, 0, 2, 1),

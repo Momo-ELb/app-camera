@@ -8,6 +8,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      trial:
+        description: Livrer aussi l'APK, en version d'essai
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -210,7 +215,7 @@ jobs:
             e2e/
 
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.trial
     needs: [build, engine, e2e]
     runs-on: ubuntu-latest
     permissions:
@@ -226,14 +231,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(basename out/app/*-debug.apk | sed -E 's/Camera-(.*)-debug.apk/\1/')
-          gh release create "camera-v${version}-build${{ github.run_number }}" out/app/*.apk \
+          # Une version d'essai, faite sur une branche, ne prend pas la place de la dernière version livrée.
+          trial=()
+          [ "$GITHUB_REF" = refs/heads/main ] || trial=(--prerelease)
+          gh release create "camera-v${version}-build${{ github.run_number }}" out/app/*.apk "${trial[@]}" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "Caméra ${version} (build ${{ github.run_number }})" \
             --notes "À installer sur le téléphone : Camera-${version}.apk. La version -debug sert au dépannage."
 
       - name: Release du diagnostic
-        if: needs.build.outputs.diagnostic == 'true'
+        if: needs.build.outputs.diagnostic == 'true' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
