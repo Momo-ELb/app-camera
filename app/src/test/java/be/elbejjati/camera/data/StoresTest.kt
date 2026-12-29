@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Looper
+import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import be.elbejjati.camera.engine.Outcome
@@ -28,6 +29,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
@@ -41,6 +43,13 @@ import java.io.File
 @Config(application = android.app.Application::class)
 class StoresTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
+
+    /** Chaque test a ses propres dossiers, mais FileProvider retient ceux du premier qui s'en sert. */
+    @Before
+    fun forgetFolders() {
+        val known = FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.get(null)
+        (known as MutableMap<*, *>).clear()
+    }
 
     @Test
     fun `les réglages se retrouvent au prochain lancement`() = runBlocking {
