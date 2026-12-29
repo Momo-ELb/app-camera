@@ -65,6 +65,10 @@ class Fusion {
         /** Lumière la plus forte que la rafale sait mesurer, le blanc de la référence valant 1. */
         val limit: Float get() = facts[1]
 
+        /** Bruit d'une image, tel que la rafale l'a mesuré, et sa hausse dans les coins. */
+        val noise: RawNoise get() = RawNoise(facts[2], facts[3])
+        val corners: Float get() = facts[4]
+
         /** Tire une photo de la taille de [into]. */
         fun develop(colors: FloatArray, hdr: HdrLevel, rendering: Rendering, frame: ViewFrame, part: ViewPart, into: Bitmap) {
             check(address != 0L) { "Négatif déjà fermé" }

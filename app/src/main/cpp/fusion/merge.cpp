@@ -15,6 +15,9 @@ constexpr float FULL_TO = .97f;
 constexpr float LAST_RESORT = 1e-3f;
 constexpr float EMPTY = 2 * LAST_RESORT;
 
+/** Poids d'une lampe qui sature même la pose courte : on sait au moins qu'elle est plus claire que tout le reste, et sa couleur. */
+constexpr float BLINDING = 4 * LAST_RESORT;
+
 /** Part du blanc sous laquelle une pose courte n'apprend rien : il n'y reste que du bruit, coupé au noir. */
 constexpr float DIM_FROM = .02f;
 constexpr float DIM_TO = .08f;
@@ -141,7 +144,12 @@ void Merger::add(const Shot& shot, const Motion& motion) {
                         const float gap = .25f * (square(oa[x] - a) + square(ob[x] - b) + square(oc[x] - c) + square(od[x] - d));
                         bright *= 1 - ramp(gap / (expected.at(.25f * (a + b + c + d)) * rise[x]), 2.5f, 7);
                     }
-                    share[x] += bright * full * (1 - ramp(raw, FULL_FROM, FULL_TO)) * exposure;
+                    const float blinding = ramp(raw, FULL_FROM, FULL_TO);
+                    share[x] += bright * full * (1 - blinding) * exposure;
+                    if (bright < 1 || weight[x] > BLINDING) continue;
+                    // Rien de sûr jusqu'ici : cette pose repart de zéro.
+                    if (blinding == 1) share[x] = BLINDING;
+                    if (share[x] >= BLINDING) top[2 * x] = top[2 * x + 1] = bottom[2 * x] = bottom[2 * x + 1] = weight[x] = 0;
                 }
             }
             for (int x = 0; x < width; ++x) {
@@ -166,9 +174,8 @@ Plane<float> Merger::finish(const std::array<float, 3>& gains) {
             }
         }
     });
-    // Sans pose courte, tout ce qui sature devient blanc au développement. Avec, un carré saturé que rien n'a remplacé prend la
-    // lumière de ses voisins. Si eux non plus ne la connaissent pas, il devient blanc, et non rose comme le voudrait la white
-    // balance.
+    // Avec des poses courtes, un carré saturé dont elles montrent autre chose (le sujet a bougé) prend la lumière de ses voisins.
+    // Si eux non plus ne la connaissent pas, il devient blanc, et non rose comme le voudrait la white balance.
     if (!brief_) return std::move(sum_);
     const float white = std::max({gains[0], gains[1], gains[2]});
     crew_.rows(height, [&](int from, int to) {

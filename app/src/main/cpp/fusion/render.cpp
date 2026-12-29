@@ -13,6 +13,9 @@ constexpr float FLOOR = 2e-4f;
 /** Lumière, comparée à celle d'un gris moyen de 0,18, au-delà de laquelle l'écran montre du blanc. */
 constexpr float WHITE = 2.2f;
 
+/** Une couleur trop vive pour l'écran doit perdre de sa clarté ou de sa vivacité : part de la seconde. */
+constexpr float PALER = .35f;
+
 /** Une exposition automatique normale demande cet éclaircissement au développement. */
 constexpr float USUAL = 1.35f;
 
@@ -24,14 +27,25 @@ struct Range {
     float high, low, lift, most;
 };
 
-Range range(Hdr hdr) { return hdr == Hdr::STRONG ? Range{1.15f, -1.7f, .72f, 4.2f} : Range{1.8f, -2.5f, .55f, 3.2f}; }
+Range range(Hdr hdr) { return hdr == Hdr::STRONG ? Range{1.25f, -2.3f, .72f, 4.2f} : Range{1.9f, -3.4f, .55f, 3.2f}; }
+
+/** Ramène au plus [most] EV ce qui en était à [far] du gris moyen. Près du gris, rien ne change : un visage garde son contraste. */
+class Squeeze {
+public:
+    Squeeze() = default;
+    Squeeze(float far, float most) : bend_(far > most ? (far - most) / (far * most) : 0) {}
+    float operator()(float ev) const { return ev / (1 + std::fabs(ev) * bend_); }
+
+private:
+    float bend_ = 0;
+};
 
 struct Finish {
     float contrast, saturation, black, detail, sharpness;
 };
 
 Finish finish(const Style& style) {
-    Finish f = style.look == Look::CONTRASTED ? Finish{1.48f, 1.16f, .006f, 1.16f, .55f} : Finish{1.16f, 1.05f, 0, 1.05f, .42f};
+    Finish f = style.look == Look::CONTRASTED ? Finish{1.62f, 1.18f, .003f, 1.16f, .6f} : Finish{1.42f, 1.08f, 0, 1.08f, .5f};
     // Une seule courbe pour toute l'image : avec le même contraste, les ombres se boucheraient.
     if (style.hdr == Hdr::OFF) f.contrast -= .1f, f.black *= .15f;
     return f;
@@ -62,7 +76,35 @@ float encode(float x) {
 
 float highest(float a, float b, float c) { return std::max(std::max(a, b), c); }
 
+float lowest(float a, float b, float c) { return std::min(std::min(a, b), c); }
+
 float luminance(float r, float g, float b) { return .2126f * r + .7152f * g + .0722f * b; }
+
+/**
+ * L'objectif répand un peu de lumière partout : sans correction, rien n'est jamais noir. On retire ce voile, mesuré là où l'image
+ * est la plus sombre, sans toucher à ce qui dépasse [KNEE].
+ */
+class Veil {
+public:
+    explicit Veil(float darkest) : light_(std::clamp(.85f * darkest, 0.f, KNEE / 6)) {}
+    float operator()(float light) const { return std::max(light - light_ * square(std::max(1 - light * (1 / KNEE), 0.f)), 0.f); }
+
+private:
+    static constexpr float KNEE = .05f;
+    float light_;
+};
+
+/** Mesure le voile sur l'image réduite, et l'en retire. */
+Veil unveil(Plane<float>& level, const Crew& crew) {
+    std::vector<float> seen;
+    seen.reserve(static_cast<size_t>(level.width() / 2 + 1) * (level.height() / 2 + 1));
+    for (int y = 0; y < level.height(); y += 2) for (int x = 0; x < level.width(); x += 2) seen.push_back(level.row(y)[x]);
+    const Veil veil(std::exp2(rank(seen, .002)) - FLOOR);
+    crew.rows(level.height(), [&](int from, int to) {
+        for (int y = from; y < to; ++y) for (float *l = level.row(y), *end = l + level.width(); l < end; ++l) *l = std::log2(veil(std::exp2(*l) - FLOOR) + FLOOR);
+    });
+    return veil;
+}
 
 /** Clarté locale : ce qui fait qu'un ciel est clair et une pièce sombre, sans le détail. En EV. */
 struct Base {
@@ -126,20 +168,22 @@ void render(Picture& picture, const Light& light, const Style& style, float scal
     });
 
     const Finish f = finish(style);
+    const Veil veil = unveil(small, crew);
     const Base base = measure(small, crew);
     const float usual = std::log2(USUAL / GRAY) + style.exposure;
-    float gain = usual, high = 1, low = 1, most = 1;
+    float gain = usual, most = 1;
+    Squeeze sky, shade;
     if (style.hdr != Hdr::OFF) {
         const Range r = range(style.hdr);
         // Un contre-jour laisse le sujet trop sombre : on remonte l'ensemble, mais jamais jusqu'à effacer l'ambiance.
         gain += std::clamp(-r.lift * (base.middle + usual - style.exposure + .4f), -.25f, 1.6f);
-        high = std::min(1.f, r.high / std::max(base.bright + gain, .01f));
+        sky = {base.bright + gain, r.high};
+        shade = {-base.dark - gain, -r.low};
         most = r.most;
-        low = base.dark + gain < 0 ? std::min(1.f, r.low / std::min(base.dark + gain, -.01f)) : 1.f;
     }
 
     // Sans pose courte, ce que le capteur n'a pas su mesurer est blanc : une photo simple n'a pas de ciel gris.
-    const float white = picture.limit > 1.05f && style.hdr != Hdr::OFF ? WHITE : std::clamp(GRAY * std::exp2((std::log2(picture.limit) + gain) * high) * .98f, .7f, WHITE);
+    const float white = picture.limit > 1.05f && style.hdr != Hdr::OFF ? WHITE : std::clamp(GRAY * std::exp2(sky(std::log2(picture.limit) + gain)) * .98f, .7f, WHITE);
     const Curve curve(f, white);
     const float gray = std::log2(GRAY), fullFrom = .84f * picture.limit, fullTo = .99f * picture.limit;
     Plane<float> luma(width, height), soft(width, height);
@@ -151,24 +195,25 @@ void render(Picture& picture, const Light& light, const Style& style, float scal
             float *r = picture.red.row(y), *g = picture.green.row(y), *b = picture.blue.row(y), *l = luma.row(y);
             for (int x = 0; x < width; ++x) {
                 seen[x] = std::max(luminance(r[x], g[x], b[x]), 0.f);
-                const float level = quickLog2(seen[x] + FLOOR), around = slope[x] * level + offset[x], ev = around + gain;
-                // Le ciel redescend, l'ombre remonte ; entre les deux, le passage est progressif.
-                const float up = 1 / (1 + quickExp2(-3.2f * ev)), change = ev * (high * up + low * (1 - up)) - ev, rise = std::max(change, 0.f);
-                tone[x] = curve(gray + ev + std::min(change, 0.f) + rise / std::sqrt(1 + square(rise / most)) + (level - around) * f.detail);
+                const float level = quickLog2(veil(seen[x]) + FLOOR), around = slope[x] * level + offset[x], ev = around + gain;
+                // Le ciel redescend, l'ombre remonte.
+                const float held = ev > 0 ? sky(ev) : shade(ev), rise = std::max(held - ev, 0.f);
+                tone[x] = curve(gray + std::min(held, ev) + rise / std::sqrt(1 + square(rise / most)) + (level - around) * f.detail);
             }
             for (int x = 0; x < width; ++x) {
                 const float toned = tone[x], k = toned / (seen[x] + 1e-7f);
                 // Plus c'est clair, plus la couleur s'efface : un blanc reste blanc.
                 const float s = f.saturation * (1 - .35f * std::clamp((toned - .6f) * 2.5f, 0.f, 1.f));
                 const float red = toned + (r[x] * k - toned) * s, green = toned + (g[x] * k - toned) * s, blue = toned + (b[x] * k - toned) * s;
-                // Tout près de la limite du capteur, une lampe ou le soleil finissent en blanc, sans bord net.
-                const float full = ramp(highest(r[x], g[x], b[x]), fullFrom, fullTo);
+                // Tout près de la limite du capteur, une lampe ou le soleil finissent en blanc, sans bord net. Une lampe rouge reste
+                // rouge : il faut que les trois couleurs y soient.
+                const float full = ramp(lowest(r[x], g[x], b[x]), fullFrom, fullTo);
                 const float red1 = red + (1 - red) * full, green1 = green + (1 - green) * full, blue1 = blue + (1 - blue) * full;
-                // Une couleur trop vive pour l'écran rejoint le gris de même clarté, au lieu de changer de teinte.
-                const float peak = highest(red1, green1, blue1), over = std::clamp((peak - 1) / std::max(peak - toned, 1e-6f), 0.f, 1.f);
-                r[x] = red1 + (toned - red1) * over;
-                g[x] = green1 + (toned - green1) * over;
-                b[x] = blue1 + (toned - blue1) * over;
+                // Une couleur trop vive pour l'écran s'assombrit un peu et pâlit un peu, sans changer de teinte.
+                const float peak = highest(red1, green1, blue1), over = std::clamp((peak - 1) / std::max(peak - toned, 1e-6f), 0.f, 1.f), darker = (1 - PALER) / std::max(peak, 1.f);
+                r[x] = red1 * darker + (red1 + (toned - red1) * over) * PALER;
+                g[x] = green1 * darker + (green1 + (toned - green1) * over) * PALER;
+                b[x] = blue1 * darker + (blue1 + (toned - blue1) * over) * PALER;
             }
             for (float* color : {r, g, b}) {
                 for (int x = 0; x < width; ++x) color[x] = encode(std::clamp(color[x], 0.f, 1.f));

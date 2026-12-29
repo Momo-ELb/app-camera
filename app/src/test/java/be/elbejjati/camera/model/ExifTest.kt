@@ -57,6 +57,12 @@ class ExifTest {
     }
 
     @Test
+    fun `une photo Auto dit comment elle a été faite`() {
+        assertEquals("ASCII\u0000\u0000\u0000Auto, 8 images", read(info.copy(making = "Auto, 8 images")).text(0x9286))
+        assertNull(read(info).text(0x9286))
+    }
+
+    @Test
     fun `les photos d'une rafale portent le même identifiant`() {
         val bytes = writer.insert(jpeg, info, "a1b2", ZoneId.of("UTC"))
         assertTrue("BurstID=\"a1b2\"" in bytes.toString(Charsets.ISO_8859_1))

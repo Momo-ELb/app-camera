@@ -167,6 +167,9 @@ class EngineTest {
         val exif = ExifInterface(ByteArrayInputStream(auto))
         assertEquals(ExifInterface.ORIENTATION_ROTATE_90, exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, 0))
         assertTrue("la pose est inscrite", exif.getAttributeDouble(ExifInterface.TAG_EXPOSURE_TIME, 0.0) > 0)
+        val story = exif.getAttribute(ExifInterface.TAG_USER_COMMENT).orEmpty()
+        Log.i("EngineTest", story)
+        assertTrue("la façon dont elle est faite aussi : $story", "Auto" in story)
         val phone = engine.photo(PhotoRequest(90)).jpeg
         val alike = likeness(shape(auto), shape(phone))
         Log.i("EngineTest", "Ressemblance avec la photo du téléphone : $alike")

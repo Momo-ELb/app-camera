@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
+import android.os.SystemClock
 import be.elbejjati.camera.model.ExifWriter
 import be.elbejjati.camera.model.Pixels
 import be.elbejjati.camera.model.Recipe
@@ -13,6 +14,7 @@ import be.elbejjati.camera.model.ViewPart
 import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.util.Locale
 import kotlin.math.pow
 
 /**
@@ -32,15 +34,52 @@ class Darkroom(private val fusion: Fusion, private val exif: ExifWriter) {
      * @param info ce qu'on sait de la photo, à part sa pose et sa taille.
      */
     suspend fun photo(burst: RawBurst, recipe: Recipe, frame: ViewFrame, part: ViewPart, size: Pixels, info: ShotInfo): ByteArray {
-        val frames = burst.frames.map { it.reading }
-        val negative = burst.use { withContext(assembling) { guarded { assemble(it) } } }
+        val readings = burst.frames.map { it.reading }
+        val watch = Stopwatch()
+        val negative = burst.use { withContext(assembling) { watch.lap { guarded { assemble(it) } } } }
         return negative.use {
             withContext(developing) {
-                val reading = frames[negative.reference]
-                val jpeg = guarded { print(size) { negative.develop(reading.colors ?: NEUTRAL, recipe.hdr, recipe.rendering, frame, part, it) } }
-                exif.insert(jpeg, info.copy(width = size.width, height = size.height, exposureNs = reading.exposureNs, iso = reading.iso, aperture = reading.aperture, focalMm = reading.focalMm))
+                val reading = readings[negative.reference]
+                val jpeg = watch.lap { guarded { print(size) { negative.develop(reading.colors ?: NEUTRAL, recipe.hdr, recipe.rendering, frame, part, it) } } }
+                exif.insert(
+                    jpeg,
+                    info.copy(
+                        width = size.width, height = size.height, exposureNs = reading.exposureNs, iso = reading.iso, aperture = reading.aperture,
+                        focalMm = reading.focalMm, making = story(burst, negative, frame, recipe, watch),
+                    ),
+                )
             }
         }
+    }
+
+    /** Note le temps d'attente avant chaque étape, puis sa durée. */
+    private class Stopwatch {
+        private var last = SystemClock.elapsedRealtime()
+        val laps = ArrayList<Long>()
+
+        inline fun <T> lap(work: () -> T): T {
+            mark()
+            return work().also { mark() }
+        }
+
+        fun mark() {
+            val now = SystemClock.elapsedRealtime()
+            laps += now - last
+            last = now
+        }
+    }
+
+    /**
+     * Comment la photo a été faite, pour comprendre un défaut sans avoir le téléphone en main : les images, le bruit mesuré, le cadre,
+     * et les durées en millisecondes (réunir, attendre, assembler, attendre, développer).
+     */
+    private fun story(burst: RawBurst, negative: Fusion.Negative, frame: ViewFrame, recipe: Recipe, watch: Stopwatch): String {
+        val brief = burst.frames.count { it.reading.brief }
+        val times = (listOf(burst.gatheredMs) + watch.laps).joinToString(" ")
+        return "Auto %d+%d images, reference %d, limit %.1f, noise %.1e %.1e x%.1f, lens %s x%.2f, frame %.3f %.3f %.3f %.3f %.3f, %s %s, ms %s".format(
+            Locale.ROOT, burst.frames.size - brief, brief, negative.reference, negative.limit, negative.noise.shot, negative.noise.read, negative.corners,
+            burst.aim.lens, burst.aim.zoom, frame.scale, frame.x, frame.y, frame.bend, frame.curl, recipe.hdr, recipe.rendering, times,
+        )
     }
 
     private fun assemble(burst: RawBurst): Fusion.Negative {

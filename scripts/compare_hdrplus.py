@@ -18,6 +18,7 @@ import urllib.request
 import cv2
 import numpy as np
 import rawpy
+import tifffile
 
 BUCKET = "hdrplusdata"
 ROOT = "20171106_subset"
@@ -64,16 +65,16 @@ def shaded(raw, shading):
     return pixels[: height // 4 * 4, : width // 4 * 4]
 
 
-def metered(pixels):
-    """Exposition qu'aurait choisie un téléphone qui règle la lumière moyenne : Google, lui, sous-expose pour garder le ciel."""
-    low, high = 1.0, 16.0
-    for _ in range(24):
-        middle = (low * high) ** 0.5
-        if np.minimum(pixels[::4, 1::4] * middle, 1).mean() < 0.15:
-            low = middle
-        else:
-            high = middle
-    return low
+def shading_map(path):
+    """Éclaircissement des coins : rouge, les deux verts, bleu, sur une petite grille."""
+    values = tifffile.imread(path).astype(np.float32)
+    return np.moveaxis(values, 0, -1) if values.shape[0] == 4 else values
+
+
+def light(image, share=50):
+    """Lumière que montre l'image, en linéaire : la médiane, ou une autre part des pixels."""
+    small = cv2.cvtColor(cv2.resize(image, None, fx=0.125, fy=0.125, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+    return (np.percentile(small, share) / 255) ** 2.2
 
 
 def develop(tool, burst, folder, out):
@@ -84,30 +85,39 @@ def develop(tool, burst, folder, out):
     frames = sorted(n for n in files if n.endswith(".dng"))
     order = [reference] + [i for i in range(len(frames)) if i != reference]
     order = order[:1] + sorted(order[1:], key=lambda i: abs(i - reference))[: MOST_FRAMES - 1]
-    lines, gains, size, flip, gain, pattern = [], None, None, 0, 1.0, ""
+    lines, gains, size, flip, pattern = [], None, None, 0, ""
     for rank, index in enumerate(order):
         path = fetch(frames[index], folder)
         maps = [n for n in files if n.endswith(".tiff") and pathlib.PurePosixPath(n).stem.split("_N")[-1] == path.stem.split("_N")[-1]]
-        shading = cv2.imread(str(fetch(maps[0], folder)), cv2.IMREAD_UNCHANGED) if maps else None
-        if shading is not None:
-            shading = shading[..., [2, 1, 0, 3]] if shading.shape[2] == 4 else None
+        shading = shading_map(fetch(maps[0], folder)) if maps else None
         with rawpy.imread(str(path)) as raw:
             pixels = shaded(raw, shading)
             if rank == 0:
                 balance = np.array(raw.camera_whitebalance[:3], np.float32)
-                gains, size, flip, gain = balance / balance[1], pixels.shape, raw.sizes.flip, metered(pixels)
+                gains, size, flip = balance / balance[1], pixels.shape, raw.sizes.flip
                 pattern = "".join("RGBG"[raw.raw_pattern[y][x]] for y in range(2) for x in range(2))
         (np.clip(pixels, 0, 1) * 65535 + 0.5).astype("<u2").tofile(folder / f"{rank}.raw")
         path.unlink()
         lines.append(f"1 {folder / f'{rank}.raw'}")
     listing_file = folder / "rafale.txt"
     listing_file.write_text(f"{size[1]} {size[0]} {pattern} 0 65535 2e-4 1e-6\n" + " ".join(map(str, gains)) + "\n" + " ".join(map(str, matrix)) + "\n" + "\n".join(lines) + "\n")
-    done = subprocess.run([tool, listing_file, folder / "sortie.ppm", "auto", "naturel", f"gain={gain:.3f}"], capture_output=True, text=True, check=True)
-    ours = cv2.imread(str(folder / "sortie.ppm"))
+    # Google sous-expose pour garder le ciel : on cherche l'exposition qui donne la même clarté moyenne, pour ne comparer que le reste.
+    gain = 1.0
+    for _ in range(4):
+        done = subprocess.run([tool, listing_file, folder / "sortie.ppm", "auto", "naturel", f"gain={gain:.3f}"], capture_output=True, text=True, check=True)
+        ours = cv2.imread(str(folder / "sortie.ppm"))
+        gap = light(google) / light(ours)
+        if abs(gap - 1) < 0.04:
+            break
+        gain = float(np.clip(gain * gap, 0.5, 24))
     turn = {3: cv2.ROTATE_180, 5: cv2.ROTATE_90_COUNTERCLOCKWISE, 6: cv2.ROTATE_90_CLOCKWISE}.get(flip)
     if turn is not None:
         ours = cv2.rotate(ours, turn)
     print(f"{burst} : {len(order)} images, exposition ×{gain:.2f} ; {done.stdout.strip()}", flush=True)
+    for name, image in (("Google", google), ("app", ours)):
+        levels = " ".join(f"{255 * light(image, share) ** (1 / 2.2):.0f}" for share in (1, 5, 25, 50, 75, 95, 99))
+        vivid = cv2.cvtColor(cv2.resize(image, None, fx=0.125, fy=0.125, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2LAB).astype(np.float32)[..., 1:] - 128
+        print(f"    {name:6} niveaux à 1, 5, 25, 50, 75, 95, 99 % : {levels} ; couleur {np.hypot(vivid[..., 0], vivid[..., 1]).mean():.1f}", flush=True)
     height = 900
     pair = [cv2.resize(image, (round(image.shape[1] * height / image.shape[0]), height), interpolation=cv2.INTER_AREA) for image in (google, ours)]
     cv2.imwrite(str(out / f"{burst}.jpg"), np.concatenate([pair[0], np.full((height, 12, 3), 255, np.uint8), pair[1]], 1), [cv2.IMWRITE_JPEG_QUALITY, 80])

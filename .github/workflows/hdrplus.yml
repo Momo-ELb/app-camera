@@ -29,7 +29,7 @@ jobs:
           BURSTS: ${{ inputs.bursts }}
         run: |
           python3 -m venv outils
-          outils/bin/pip install --quiet numpy opencv-python-headless rawpy
+          outils/bin/pip install --quiet numpy opencv-python-headless rawpy tifffile imagecodecs
           # shellcheck disable=SC2086 # plusieurs noms, séparés par des espaces
           outils/bin/python scripts/compare_hdrplus.py build/develop_burst comparaison $BURSTS
 

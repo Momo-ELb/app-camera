@@ -11,6 +11,7 @@ import android.location.Location
 import android.media.Image
 import android.media.ImageReader
 import android.os.Handler
+import android.os.SystemClock
 import android.view.Surface
 import be.elbejjati.camera.model.AutoPlan
 import be.elbejjati.camera.model.GeoPoint
@@ -150,6 +151,7 @@ class Shooter(
      */
     suspend fun auto(request: PhotoRequest, contrast: Boolean, onShutter: () -> Unit): RawBurst? {
         val ring = streams.ring?.takeIf { controls.ready && !flashes } ?: return null
+        val pressed = SystemClock.elapsedRealtime()
         asked.update { it + 1 }
         try {
             val known = moment(ring, request.fresh) ?: return null
@@ -163,7 +165,7 @@ class Shooter(
                 if (before.isEmpty()) return null
                 onShutter()
                 val after = if (plan.briefs.isEmpty()) emptyList() else briefs(ring, plan.briefs)
-                burst = RawBurst(before + after, sensor, aim(newest), streams.retain())
+                burst = RawBurst(before + after, sensor, aim(newest), SystemClock.elapsedRealtime() - pressed, streams.retain())
             } finally {
                 // Interrompue avant la fin, la photo rend ses images.
                 if (burst == null) before.forEach { it.image.release() }

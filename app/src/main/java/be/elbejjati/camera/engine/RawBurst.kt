@@ -16,9 +16,9 @@ data class LensAim(val lens: String, val zoom: Float)
  * Tout ce qu'il faut pour faire une photo sans la caméra : elle peut continuer, ou se fermer.
  *
  * @param frames de la plus ancienne à la plus récente, puis les poses courtes.
- * @param sensor celui de l'objectif actif.
+ * @param sensor celui de l'objectif actif. @param gatheredMs temps passé à réunir ces images depuis l'appui.
  */
-class RawBurst(val frames: List<RawFrame>, val sensor: RawSensor, val aim: LensAim, private val streams: AutoCloseable) : AutoCloseable {
+class RawBurst(val frames: List<RawFrame>, val sensor: RawSensor, val aim: LensAim, val gatheredMs: Long, private val streams: AutoCloseable) : AutoCloseable {
     override fun close() {
         frames.forEach { it.image.release() }
         // Le lecteur se ferme après ses images : dans l'autre ordre, elles disparaîtraient pendant qu'on les lit.

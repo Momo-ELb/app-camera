@@ -11,7 +11,11 @@ import kotlin.math.roundToLong
 
 data class GeoPoint(val latitude: Double, val longitude: Double, val altitude: Double?, val millis: Long)
 
-/** Ce qu'on sait d'une photo au moment où elle est prise. */
+/**
+ * Ce qu'on sait d'une photo au moment où elle est prise.
+ *
+ * @param making comment l'app l'a faite, en anglais et sans accent : le commentaire de l'EXIF n'accepte sûrement que ça.
+ */
 data class ShotInfo(
     val millis: Long,
     val rotation: Int,
@@ -23,6 +27,7 @@ data class ShotInfo(
     val focalMm: Float? = null,
     val focal: Int? = null,
     val place: GeoPoint? = null,
+    val making: String? = null,
 )
 
 /**
@@ -67,6 +72,7 @@ class ExifWriter(private val maker: String, private val model: String, private v
         exif.raw(0x9000, "0232".toByteArray()).text(0x9003, date).text(0x9004, date)
             .text(0x9010, offset).text(0x9011, offset).raw(0x9101, byteArrayOf(1, 2, 3, 0))
         info.focalMm?.let { exif.rational(0x920A, (it * CENTI).roundToLong(), CENTI.toLong()) }
+        info.making?.let { exif.raw(0x9286, COMMENT + it.toByteArray(Charsets.US_ASCII)) }
         exif.text(0x9291, "%03d".format(Locale.ROOT, time.nano / NANOS_PER_MILLI)).short(0xA001, 1)
         if (info.width > 0) exif.long(0xA002, info.width.toLong()).long(0xA003, info.height.toLong())
         info.focal?.let { exif.short(0xA405, it) }
@@ -123,6 +129,7 @@ class ExifWriter(private val maker: String, private val model: String, private v
         private const val SIXTY = 60
         private const val SECOND_PARTS = 10_000L
         private val EXIF = "Exif\u0000\u0000".toByteArray()
+        private val COMMENT = "ASCII\u0000\u0000\u0000".toByteArray()
         private val XMP = "http://ns.adobe.com/xap/1.0/\u0000".toByteArray()
         private val DATE = DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss", Locale.ROOT)
         private val GPS_DATE = DateTimeFormatter.ofPattern("yyyy:MM:dd", Locale.ROOT)
