@@ -6,6 +6,7 @@ import be.elbejjati.camera.data.Clock
 import be.elbejjati.camera.data.CrashReports
 import be.elbejjati.camera.data.Cue
 import be.elbejjati.camera.data.Feedback
+import be.elbejjati.camera.data.JournalStore
 import be.elbejjati.camera.data.LastPhoto
 import be.elbejjati.camera.data.MotionSource
 import be.elbejjati.camera.data.PhoneWatch
@@ -67,6 +68,9 @@ class FakeEngine(found: Cameras? = Cameras(BACK_CAMERA, FRONT_CAMERA), private v
     var sharp = true
     var failing = false
 
+    /** La caméra s'ouvre, mais n'envoie aucune image. */
+    var mute = false
+
     /** Temps que prend le développement, après la prise de vue. */
     var developing = 0L
 
@@ -80,7 +84,7 @@ class FakeEngine(found: Cameras? = Cameras(BACK_CAMERA, FRONT_CAMERA), private v
     /** Comme la vraie : des images dès que l'app est ouverte et qu'une caméra est choisie. */
     private fun start() {
         val camera = aim?.camera ?: return
-        if (opened) state.update { it.copy(live = true, lens = camera.lenses.singleOrNull()?.id ?: "2", brightness = 10f) }
+        if (opened && !mute) state.update { it.copy(live = true, lens = camera.lenses.singleOrNull()?.id ?: "2", brightness = 10f) }
     }
 
     override fun close() {
@@ -237,6 +241,21 @@ class FakeCrashReports(override val available: Boolean = true) : CrashReports {
 
     override fun allow(allowed: Boolean) {
         this.allowed = allowed
+    }
+}
+
+class FakeJournal : JournalStore {
+    val lines = mutableListOf<String>()
+    var full = false
+
+    override fun note(text: String) {
+        lines += text
+    }
+
+    override suspend fun lend(): Uri = if (full) throw IOException("plein") else COPY
+
+    companion object {
+        val COPY: Uri = Uri.parse("content://journal/copie.txt")
     }
 }
 

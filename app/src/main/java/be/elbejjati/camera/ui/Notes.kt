@@ -69,6 +69,6 @@ class Notes(private val screen: ScreenStore, private val scope: CoroutineScope) 
 
     private companion object {
         const val CODE_LEAVES_MS = 4_000L
-        val TROUBLES = setOf(NoteKind.CAMERA_BUSY, NoteKind.CAMERA_DISABLED, NoteKind.CAMERA_FAILED)
+        val TROUBLES = setOf(NoteKind.CAMERA_SLOW, NoteKind.CAMERA_BUSY, NoteKind.CAMERA_DISABLED, NoteKind.CAMERA_FAILED)
     }
 }

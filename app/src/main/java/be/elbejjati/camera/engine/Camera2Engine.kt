@@ -5,12 +5,13 @@ import android.hardware.camera2.CameraManager
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
-import android.util.Log
+import android.os.SystemClock
 import android.view.Surface
 import be.elbejjati.camera.model.BurstSpeed
 import be.elbejjati.camera.model.CameraInfo
 import be.elbejjati.camera.model.ExifWriter
 import be.elbejjati.camera.model.Format
+import be.elbejjati.camera.model.Journal
 import be.elbejjati.camera.model.Lens
 import be.elbejjati.camera.model.Recipe
 import be.elbejjati.camera.model.SensorPoint
@@ -46,6 +47,8 @@ import kotlin.math.roundToInt
 /**
  * La caméra du téléphone. L'écran dit ce qu'il veut ; une seule boucle, sur un seul fil, ouvre, ferme et rouvre pour y
  * arriver. Deux demandes ne se croisent donc jamais.
+ *
+ * @param patience silence toléré d'une session, en millisecondes, avant d'en essayer une autre.
  */
 class Camera2Engine(
     manager: CameraManager,
@@ -53,6 +56,9 @@ class Camera2Engine(
     private val surveyor: Surveyor,
     private val darkroom: Darkroom,
     private val exif: ExifWriter,
+    private val trials: Trials,
+    private val journal: Journal,
+    private val patience: (Layout) -> Long = { PATIENCE_MS },
 ) : CameraEngine {
     private val handler = handler("camera", Process.THREAD_PRIORITY_URGENT_DISPLAY)
     private val frames = handler("frames", Process.THREAD_PRIORITY_DISPLAY)
@@ -66,6 +72,9 @@ class Camera2Engine(
     private val aim = MutableStateFlow<Aim?>(null)
     private val surface = MutableStateFlow<Surface?>(null)
     private val bursting = MutableStateFlow(false)
+
+    /** Photos que le téléphone doit faire lui-même. */
+    private val plain = MutableStateFlow(0)
     private val controls = MutableStateFlow(Controls())
     private val retries = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
@@ -76,14 +85,14 @@ class Camera2Engine(
     /** Flux en service. Ceux de la session précédente y restent jusqu'à ce que la suivante soit ouverte. */
     private val used = ArrayList<Streams>()
 
-    /** Une session, pour une caméra et un format. */
-    private data class Attempt(val id: String, val format: Format, val layout: Layout)
+    /** Les sessions que la caméra a refusées, pour ne pas les lui redemander. */
+    private val refused = HashSet<String>()
 
-    /** Celles que la caméra a refusées, pour ne pas les lui redemander. */
-    private val refused = HashSet<Attempt>()
+    /** Ce que la session doit savoir faire de plus que celle du viseur. */
+    private enum class Need { VIEW, PLAIN, BURST }
 
-    /** Celles pendant lesquelles elle est tombée : à éviter jusqu'à la prochaine ouverture de l'app. */
-    private val suspects = HashSet<Attempt>()
+    private data class Wanted(val surface: Surface, val format: Format, val need: Need)
+
     private var failures = 0
 
     private val _state = MutableStateFlow(CameraState())
@@ -108,7 +117,7 @@ class Camera2Engine(
 
     override fun open() {
         active.value = true
-        scope.launch { suspects.clear() }
+        scope.launch { trials.reopen() }
     }
 
     override fun close() {
@@ -145,24 +154,37 @@ class Camera2Engine(
             try {
                 shooters.value?.unfocus()
             } catch (gone: CameraFailure) {
-                Log.w(TAG, "Focus automatique", gone)
+                journal.note("Focus automatique : ${gone.told()}")
             }
         }
     }
 
     override suspend fun photo(request: PhotoRequest, onShutter: () -> Unit): Taken = withContext(dispatcher) {
-        val shooter = shooter { it.photo }
-        request.recipe?.let { auto(shooter, request, it, onShutter) } ?: simple(shooter, request, onShutter)
+        val shooter = shooter { it.photo || it.raw }
+        request.recipe?.let { auto(shooter, request, it, onShutter) } ?: simple(request, onShutter)
     }
 
-    /** La photo que le téléphone traite et compresse lui-même. */
-    private suspend fun simple(shooter: Shooter, request: PhotoRequest, onShutter: () -> Unit): Taken {
-        var millis = System.currentTimeMillis()
-        val jpeg = shooter.photo(request) {
-            millis = System.currentTimeMillis()
-            onShutter()
+    /**
+     * La photo que le téléphone traite et compresse lui-même. La session du mode Auto n'a pas de flux pour elle : le viseur s'arrête un
+     * instant, le temps de passer à une autre.
+     */
+    private suspend fun simple(request: PhotoRequest, onShutter: () -> Unit): Taken {
+        plain.update { it + 1 }
+        try {
+            val before = shooters.value
+            val shooter = shooter { it.photo }
+            // Une session qui vient de s'ouvrir cherche encore sa lumière.
+            if (shooter !== before) shooter.settle()
+            var millis = System.currentTimeMillis()
+            val jpeg = shooter.photo(request) {
+                millis = System.currentTimeMillis()
+                onShutter()
+            }
+            journal.note("Photo faite par le téléphone")
+            return Taken(jpeg, millis)
+        } finally {
+            plain.update { it - 1 }
         }
-        return Taken(jpeg, millis)
     }
 
     /** @return null si l'app ne peut pas faire sa propre photo maintenant : celle du téléphone la remplace. */
@@ -176,14 +198,19 @@ class Camera2Engine(
             millis = System.currentTimeMillis()
             onShutter()
         } ?: return null
-        // Quand la lumière vient de changer pour cette photo, celle de l'appui ne compte plus.
-        val shown = if (request.fresh) watchman.middle else seen
+        val shown = when {
+            // L'éclair ne se voit pas dans le viseur : l'app choisit seule la clarté de la photo.
+            burst.lit -> null
+            // Quand la lumière vient de changer pour cette photo, celle de l'appui ne compte plus.
+            request.fresh -> watchman.middle
+            else -> seen
+        }
         val frame = surveyor.frame(burst.aim.lens, burst.aim.zoom)
         val info = ShotInfo(millis, request.rotation, focal = focal, place = request.place)
         return try {
             Taken(darkroom.photo(burst, recipe, frame, ViewPart.of(aim.format), shown, size, info), millis)
         } catch (failed: CameraFailure) {
-            Log.w(TAG, "Photo Auto impossible", failed)
+            journal.note("Photo Auto impossible : ${failed.told()}")
             null
         }
     }
@@ -210,28 +237,36 @@ class Camera2Engine(
         failures = 0
         while (true) {
             _state.value = CameraState(trouble = _state.value.trouble)
+            val asked = SystemClock.elapsedRealtime()
+            var failure: CameraFailure? = null
             try {
-                opener.use(id) { device -> sessions(device, catalog.spec(id)) }
-            } catch (failure: CameraFailure) {
-                Log.w(TAG, "Caméra $id perdue", failure)
-                recover(id, failure.trouble)
+                opener.use(id) { device ->
+                    journal.note("Caméra $id : ouverte en ${SystemClock.elapsedRealtime() - asked} ms")
+                    sessions(device, catalog.spec(id))
+                }
+            } catch (lost: CameraFailure) {
+                failure = lost
             } finally {
+                // La caméra n'a peut-être pas supporté ce qu'on lui demandait : on s'en passera la prochaine fois.
+                if (failure?.trouble == Trouble.FAILED) trials.fail() else trials.endAll()
                 closeUsed()
                 watchman.forget()
                 _state.update { it.copy(live = false) }
             }
+            failure?.let { recover(id, it) }
         }
     }
 
-    private fun closeUsed() {
-        used.forEach { it.close() }
-        used.clear()
+    /** Rend les flux qui ne servent plus. @param kept ceux de la session qui vient de s'ouvrir. */
+    private fun closeUsed(kept: Streams? = null) {
+        used.filter { it !== kept }.forEach { it.close() }
+        used.retainAll { it === kept }
     }
 
     /** Une panne passe souvent toute seule : on réessaie avant d'en parler, puis on attend un geste ou que la caméra se libère. */
-    private suspend fun recover(id: String, trouble: Trouble) {
-        // Un pilote qui tombe a peut-être trop de flux à remplir : on lui en demandera moins la prochaine fois.
-        if (trouble == Trouble.FAILED) used.lastOrNull()?.let { suspects += Attempt(id, it.format, it.layout) }
+    private suspend fun recover(id: String, failure: CameraFailure) {
+        journal.note("Caméra $id perdue : ${failure.told()}")
+        val trouble = failure.trouble
         if (trouble != Trouble.DISABLED && failures++ < QUIET_TRIES) {
             delay(AGAIN_MS)
             return
@@ -241,22 +276,24 @@ class Camera2Engine(
     }
 
     private suspend fun sessions(device: CameraDevice, spec: CameraSpec) {
-        combine(surface, aim, bursting) { surface, aim, bursting ->
+        combine(surface, aim, bursting, plain) { surface, aim, bursting, plain ->
             val format = aim?.takeIf { it.camera.id == spec.id }?.format
-            if (surface == null || format == null) null else Triple(surface, format, bursting && !whole(spec, format).first().burst)
-        }.distinctUntilChanged().collectLatest { wanted ->
-            wanted?.let { (surface, format, burst) -> serve(device, spec, surface, format, burst) }
-        }
+            if (surface == null || format == null) return@combine null
+            val usual = whole(spec, format).first()
+            val need = if (bursting && !usual.burst) Need.BURST else if (plain > 0 && !usual.photo) Need.PLAIN else Need.VIEW
+            Wanted(surface, format, need)
+        }.distinctUntilChanged().collectLatest { wanted -> wanted?.let { serve(device, spec, it) } }
     }
 
-    private suspend fun serve(device: CameraDevice, spec: CameraSpec, surface: Surface, format: Format, burst: Boolean) {
+    private suspend fun serve(device: CameraDevice, spec: CameraSpec, wanted: Wanted) {
         val shooter = try {
-            start(device, spec, surface, format, burst)
+            start(device, spec, wanted)
         } catch (gone: IllegalArgumentException) {
             // L'écran s'est fermé pendant l'ouverture : la prochaine surface relancera tout.
-            Log.w(TAG, "Surface disparue", gone)
+            journal.note("Surface disparue : ${gone.message}")
             return
         }
+        val title = shooter.layout.title(spec.id, wanted.format)
         try {
             coroutineScope {
                 launch {
@@ -267,55 +304,82 @@ class Camera2Engine(
                     }
                 }
                 launch { surveyor.survey(shooter) }
+                launch {
+                    shooter.pulse.watch(patience(shooter.layout)) {
+                        trials.works(title)
+                        journal.note("$title : ${shooter.pulse.start}")
+                    }
+                }
                 shooters.value = shooter
                 awaitCancellation()
             }
         } finally {
             shooters.value = null
             withContext(NonCancellable) { shooter.finish() }
+            journal.note("$title : finie, ${shooter.pulse}")
             filled.value = null
         }
     }
 
-    private suspend fun start(device: CameraDevice, spec: CameraSpec, surface: Surface, format: Format, burst: Boolean): Shooter {
+    private suspend fun start(device: CameraDevice, spec: CameraSpec, wanted: Wanted): Shooter {
+        // La session d'avant s'est terminée sans panne.
+        trials.endAll()
         val parameters = ask("paramètres de session") { Requests(spec).session(device) }
-        for (layout in if (burst) listOf(Layout.BURST) else whole(spec, format)) {
-            val streams = Streams(layout, surface, spec, format)
-            // Les plus simples marchent partout : inutile de poser la question.
-            if (layout < Layout.PHOTO && !device.accepts(streams, executor, parameters)) {
-                refused += Attempt(spec.id, format, layout)
-                streams.close()
+        val layouts = when (wanted.need) {
+            Need.VIEW -> whole(spec, wanted.format)
+            Need.PLAIN -> listOf(Layout.PHOTO)
+            Need.BURST -> listOf(Layout.BURST)
+        }
+        for (layout in layouts) {
+            val title = layout.title(spec.id, wanted.format)
+            val streams = Streams(layout, wanted.surface, spec, wanted.format)
+            used += streams
+            // Android ne garantit pas ces quatre flux ensemble : mieux vaut demander avant.
+            if (layout == Layout.READY && !device.accepts(streams, executor, parameters)) {
+                refuse(title, streams)
                 continue
             }
+            trials.begin(title)
             try {
                 val session = device.session(streams.outputs(), executor, parameters)
-                closeUsed()
-                used += streams
-                filled.value = surface
-                watchman.watch(streams)
-                return Shooter(device, session, streams, spec, catalog::spec, executor, frames, ::read)
-            } catch (no: SessionRefused) {
-                Log.w(TAG, "Session $layout refusée", no)
-                refused += Attempt(spec.id, format, layout)
-                streams.close()
+                closeUsed(kept = streams)
+                filled.value = wanted.surface
+                val shooter = Shooter(session, streams, spec, catalog::spec, executor, frames, trials, ::read)
+                watchman.watch(streams, shooter.pulse::look)
+                return shooter
+            } catch (_: SessionRefused) {
+                refuse(title, streams)
             }
         }
         throw CameraFailure(Trouble.FAILED, "aucune session possible")
     }
 
+    private fun refuse(title: String, streams: Streams) {
+        journal.note("$title : refusée")
+        refused += title
+        trials.end(title)
+        used -= streams
+        streams.close()
+    }
+
     /**
-     * Les sessions qui montrent le viseur et photographient, de la plus complète à la plus simple. Si la meilleure ne prépare pas la
-     * rafale, celle-ci a sa propre session, et le viseur s'arrête un instant pour y passer.
+     * Les sessions qui montrent le viseur, de la meilleure à la plus simple. Si la meilleure ne prépare pas la rafale, celle-ci a sa
+     * propre session, et le viseur s'arrête un instant pour y passer.
      */
     private fun whole(spec: CameraSpec, format: Format): List<Layout> = Layout.entries.filter { layout ->
-        val attempt = Attempt(spec.id, format, layout)
-        layout.photo && layout.fits(spec, format) && (layout == Layout.PHOTO || attempt !in refused && attempt !in suspects)
+        val title = layout.title(spec.id, format)
+        layout.sight && layout.fits(spec, format) && (layout == Layout.PHOTO || title !in refused && !trials.avoids(title))
     }
+
+    private fun CameraFailure.told() = listOfNotNull(message, cause?.toString()).joinToString(", ")
 
     private fun read(reading: Reading) {
         failures = 0
-        // Une pose courte n'est pas ce que montre le viseur.
-        if (reading.brief) return
+        // Une pose courte ou un éclair ne sont pas ce que montre le viseur.
+        if (reading.apart) return
+        if (reading.lens != null && reading.lens != _state.value.lens) {
+            journal.note("Objectif ${reading.lens}, zoom ${reading.zoom}, ${reading.exposureNs?.div(NANOS_PER_MICRO)} µs, ISO ${reading.iso}")
+        }
         aim.value?.camera?.id?.let { watchman.metering = Metering(reading.brightness, reading.aperture ?: 0f, catalog.spec(reading.lens ?: it).poses.iso.first) }
         _state.update {
             it.copy(
@@ -330,12 +394,15 @@ class Camera2Engine(
     }
 
     private companion object {
-        const val TAG = "Camera"
         const val RELEASE_MS = 700L
         const val READY_MS = 6_000L
         const val CONTROL_MS = 16L
         const val AGAIN_MS = 400L
         const val QUIET_TRIES = 4
+
+        /** La première image met une demi-seconde sur le Xperia : bien au-delà, elle ne viendra plus. */
+        const val PATIENCE_MS = 4_000L
         const val TENTHS = 10f
+        const val NANOS_PER_MICRO = 1_000L
     }
 }

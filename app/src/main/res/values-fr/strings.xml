@@ -90,6 +90,7 @@
     <string name="note_level_failed">Le téléphone bouge ou penche trop. Pose-le bien droit, puis réessaie.</string>
     <string name="note_card_full">La carte SD est pleine ou absente : les photos vont dans le téléphone.</string>
     <string name="note_full">Plus de place pour les photos.</string>
+    <string name="note_camera_slow">La caméra tarde à répondre. L’app réessaie toute seule.</string>
     <string name="note_camera_busy">Une autre app utilise la caméra.</string>
     <string name="note_camera_disabled">L’app n’a pas le droit d’utiliser la caméra.</string>
     <string name="note_camera_failed">La caméra ne répond plus. Si ça dure, redémarre le téléphone.</string>
@@ -197,6 +198,9 @@
     <string name="never">Jamais</string>
     <string name="crash_reports">Envoyer les rapports de crash</string>
     <string name="crash_reports_help">Le modèle du téléphone et l’erreur, jamais tes photos</string>
+    <string name="journal">Journal de la caméra</string>
+    <string name="journal_help">Ce que la caméra a répondu, pour comprendre une panne. Ni photo ni position</string>
+    <string name="share">Partager</string>
     <string name="tips_again">Revoir les aides</string>
     <string name="backup">Sauvegarder ou restaurer</string>
     <string name="backup_file">reglages-camera</string>
@@ -231,6 +235,7 @@
     <string name="words_language">français anglais néerlandais traduction</string>
     <string name="words_sleep">batterie délai écran fermer</string>
     <string name="words_crashes">erreur vie privée données plantage</string>
+    <string name="words_journal">rapport panne problème bug technique</string>
     <string name="words_tips">aide tutoriel gestes</string>
     <string name="words_backup">exporter importer copie fichier</string>
     <string name="words_reset">défaut effacer usine réinitialiser</string>

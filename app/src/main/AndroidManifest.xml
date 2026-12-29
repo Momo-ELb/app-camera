@@ -73,7 +73,7 @@
             </intent-filter>
         </service>
 
-        <!-- Prête à Google Lens la photo qu'on lui envoie, et elle seule. -->
+        <!-- Prête un fichier à la fois : la photo envoyée à Google Lens, ou le journal technique que l'utilisateur partage. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.lent"
@@ -81,7 +81,7 @@
             android:grantUriPermissions="true">
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/lent_photos" />
+                android:resource="@xml/lent_files" />
         </provider>
     </application>
 </manifest>

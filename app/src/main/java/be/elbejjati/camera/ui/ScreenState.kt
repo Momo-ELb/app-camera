@@ -74,7 +74,7 @@ enum class NoteKind(val rank: Int, val lasts: Long?) {
     NO_APP(2, 5_000), COPIED(2, 3_000), LOCATION_REFUSED(2, 8_000), PHOTO_FAILED(2, 6_000),
     LEVEL_WAIT(2, null), LEVEL_SET(2, 4_000), LEVEL_FAILED(2, 7_000),
     CARD_FULL(3, 10_000), FULL(3, 10_000),
-    CAMERA_BUSY(4, null), CAMERA_DISABLED(4, null), CAMERA_FAILED(4, null);
+    CAMERA_SLOW(4, null), CAMERA_BUSY(4, null), CAMERA_DISABLED(4, null), CAMERA_FAILED(4, null);
 
     /** Répond à un geste : si ce geste vient d'un volet, la réponse s'y affiche. */
     val answers: Boolean get() = rank == 2
@@ -85,6 +85,7 @@ sealed interface Effect {
     data class ShowPhoto(val uri: Uri) : Effect
     data class OpenCode(val code: CodeContent) : Effect
     data class OpenLens(val photo: Uri) : Effect
+    data class ShareJournal(val copy: Uri) : Effect
     data object AskCamera : Effect
     data object AskLocation : Effect
     data object AddTile : Effect

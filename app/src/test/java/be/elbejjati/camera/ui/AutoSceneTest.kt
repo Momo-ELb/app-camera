@@ -63,12 +63,12 @@ class AutoSceneTest {
     }
 
     @Test
-    fun `la photo part en Auto, celle de Google Lens reste simple et rapide`() = onBench {
+    fun `la photo part en Auto, celle de Google Lens aussi - elles attendent déjà en mémoire`() = onBench {
         open().model.shutter.press()
         elapse(FakeEngine.PHOTO_MS)
         assertEquals(Recipe(HdrLevel.AUTO), engine.requests.single().recipe)
         model.lens.open()
         elapse(FakeEngine.PHOTO_MS)
-        assertNull(engine.requests.last().recipe)
+        assertEquals(Recipe(), engine.requests.last().recipe)
     }
 }

@@ -15,19 +15,26 @@ import be.elbejjati.camera.model.Format
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Ce que la session remplit en plus du viseur, du plus complet au plus simple. */
+/** Ce que la session remplit en plus du viseur. L'app les essaie dans cet ordre. */
 enum class Layout(val sight: Boolean, val photo: Boolean, val burst: Boolean, val raw: Boolean) {
-    /** Tout à la fois : le mode Auto part des images RAW, et la rafale part sans attendre. */
-    ALL(sight = true, photo = true, burst = true, raw = true),
-    RAW(sight = true, photo = true, burst = false, raw = true),
-    BURST_READY(sight = true, photo = true, burst = true, raw = false),
+    /**
+     * Le mode Auto : viseur, analyse et RAW, la seule combinaison de ces trois flux qu'Android garantit. Avec cinq, le viseur du Xperia
+     * est resté vide (docs/XPERIA-1-VIII.md).
+     */
+    AUTO(sight = true, photo = false, burst = false, raw = true),
+
+    /** Sans RAW : le téléphone fait les photos, et la rafale part sans attendre. */
+    READY(sight = true, photo = true, burst = true, raw = false),
     PHOTO(sight = true, photo = true, burst = false, raw = false),
 
-    /** La rafale seule, quand la caméra ne peut pas la préparer d'avance. */
+    /** La rafale seule, quand la session du viseur ne la prépare pas. */
     BURST(sight = false, photo = false, burst = true, raw = false);
 
     /** La caméra sait-elle seulement donner ces images ? */
     fun fits(spec: CameraSpec, format: Format) = (!raw || spec.raw != null) && (!burst || spec.burstSize(format) != null)
+
+    /** Son nom dans le journal et dans les essais. Le format n'y change rien quand elle n'a pas de photos entières. */
+    fun title(camera: String, format: Format) = "session $name, caméra $camera" + if (photo || burst) ", $format" else ""
 }
 
 /**

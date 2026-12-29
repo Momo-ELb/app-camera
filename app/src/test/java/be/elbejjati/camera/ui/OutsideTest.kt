@@ -13,6 +13,7 @@ import android.net.wifi.WifiNetworkSuggestion
 import android.provider.Settings
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import be.elbejjati.camera.model.CodeContent
+import be.elbejjati.camera.support.FakeJournal
 import be.elbejjati.camera.support.FakePhotoStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -115,6 +116,17 @@ class OutsideTest {
         assertEquals(photo, sent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java))
         assertEquals(photo, sent.clipData?.getItemAt(0)?.uri)
         assertTrue("Lens a le droit de lire cette image", sent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+    }
+
+    @Test
+    fun `le journal part à l'app que l'utilisateur choisit`() {
+        assertNull(outside.open(Effect.ShareJournal(FakeJournal.COPY)))
+        val asked = started()!!
+        assertEquals("Android demande à qui l'envoyer", Intent.ACTION_CHOOSER, asked.action)
+        val sent = asked.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!
+        assertEquals("text/plain", sent.type)
+        assertEquals(FakeJournal.COPY, sent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java))
+        assertTrue("elle a le droit de lire ce fichier", sent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
     }
 
     @Test

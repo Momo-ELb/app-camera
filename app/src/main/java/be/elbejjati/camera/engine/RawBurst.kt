@@ -19,6 +19,9 @@ data class LensAim(val lens: String, val zoom: Float)
  * @param sensor celui de l'objectif actif. @param gatheredMs temps passé à réunir ces images depuis l'appui.
  */
 class RawBurst(val frames: List<RawFrame>, val sensor: RawSensor, val aim: LensAim, val gatheredMs: Long, private val streams: AutoCloseable) : AutoCloseable {
+    /** Éclairée par le flash. */
+    val lit: Boolean get() = frames.first().reading.lit
+
     override fun close() {
         frames.forEach { it.image.release() }
         // Le lecteur se ferme après ses images : dans l'autre ordre, elles disparaîtraient pendant qu'on les lit.

@@ -175,4 +175,4 @@ private class Configuring(private val waiting: CancellableContinuation<CameraCap
 /** La caméra ne sait pas remplir tous ces flux à la fois. */
 class SessionRefused : Exception("combinaison de flux refusée")
 
-private const val SESSION_MS = 8_000L
+private const val SESSION_MS = 5_000L

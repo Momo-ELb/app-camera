@@ -8,6 +8,7 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import be.elbejjati.camera.engine.Taken
+import be.elbejjati.camera.engine.Trials
 import be.elbejjati.camera.model.Grid
 import be.elbejjati.camera.model.Memory
 import be.elbejjati.camera.model.PhoneState
@@ -83,6 +84,33 @@ class StoresTest {
         val second = store.lend(Taken(byteArrayOf(4), 20))
         assertArrayEquals(byteArrayOf(4), context.contentResolver.openInputStream(second)?.use { it.readBytes() })
         assertEquals("une seule attend dans le téléphone", listOf("20.jpg"), File(context.cacheDir, "lent").list()?.toList())
+    }
+
+    @Test
+    fun `le journal garde les dernières lignes et se prête à une autre app`() = runBlocking {
+        val journal = FileJournal(context)
+        journal.note("Caméra 0 : ouverte en 15 ms")
+        val shared = context.contentResolver.openInputStream(journal.lend())?.use { it.readBytes().decodeToString() }.orEmpty()
+        assertTrue(shared, Regex("""\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} Caméra 0 : ouverte en 15 ms\n""").matches(shared))
+        assertEquals("text/plain", context.contentResolver.getType(journal.lend()))
+        repeat(2_500) { journal.note("ligne $it ".padEnd(100, '.')) }
+        val lines = context.contentResolver.openInputStream(journal.lend())?.use { it.readBytes() }!!.decodeToString().lines()
+        assertTrue("il ne grandit pas sans fin : ${lines.size} lignes", lines.size in 500..2_000)
+        assertTrue("la plus récente est là", "ligne 2499 " in lines[lines.size - 2])
+        assertTrue("aucune n'est coupée : ${lines.first()}", lines.first().startsWith("20"))
+    }
+
+    @Test
+    fun `un essai de la caméra se retrouve au prochain lancement, et s'oublie à la mise à jour`() {
+        Trials(TrialPages(context, "4")).run {
+            begin("session A")
+            works("session A")
+            begin("session B")
+        }
+        val next = Trials(TrialPages(context, "4"))
+        assertFalse(next.avoids("session A"))
+        assertTrue("jamais finie : elle a bloqué l'app", next.avoids("session B"))
+        assertFalse("la mise à jour l'a peut-être corrigée", Trials(TrialPages(context, "5")).avoids("session B"))
     }
 
     @Suppress("DEPRECATION")

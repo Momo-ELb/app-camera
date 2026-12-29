@@ -6,6 +6,7 @@ import android.os.HandlerThread
 import android.os.Process
 import android.os.SystemClock
 import be.elbejjati.camera.model.ExifWriter
+import be.elbejjati.camera.model.Journal
 import be.elbejjati.camera.model.Pixels
 import be.elbejjati.camera.model.RawSensor
 import be.elbejjati.camera.model.Recipe
@@ -22,7 +23,7 @@ import kotlin.math.pow
  * La chambre noire du mode Auto : elle assemble une rafale d'images RAW, puis en tire la photo. Chaque étape a son fil. Les images
  * retournent donc à la caméra le plus vite possible, et les photos à développer attendent leur tour sans bloquer le déclencheur.
  */
-class Darkroom(private val fusion: Fusion, private val exif: ExifWriter) {
+class Darkroom(private val fusion: Fusion, private val exif: ExifWriter, private val journal: Journal) {
     private val assembling = thread("assemble", Process.THREAD_PRIORITY_DISPLAY)
     private val developing = thread("develop", Process.THREAD_PRIORITY_DEFAULT)
 
@@ -44,11 +45,13 @@ class Darkroom(private val fusion: Fusion, private val exif: ExifWriter) {
             withContext(developing) {
                 val reading = readings[negative.reference]
                 val jpeg = watch.lap { guarded { print(size) { negative.develop(colors(reading, burst.sensor), recipe, seen, frame, part, it) } } }
+                val story = story(burst, negative, frame, seen, recipe, watch)
+                journal.note("Photo $story")
                 exif.insert(
                     jpeg,
                     info.copy(
                         width = size.width, height = size.height, exposureNs = reading.exposureNs, iso = reading.iso, aperture = reading.aperture,
-                        focalMm = reading.focalMm, making = story(burst, negative, frame, seen, recipe, watch) + tint(reading),
+                        focalMm = reading.focalMm, making = story + tint(reading),
                     ),
                 )
             }
@@ -79,8 +82,8 @@ class Darkroom(private val fusion: Fusion, private val exif: ExifWriter) {
     private fun story(burst: RawBurst, negative: Fusion.Negative, frame: ViewFrame, seen: Float?, recipe: Recipe, watch: Stopwatch): String {
         val brief = burst.frames.count { it.reading.brief }
         val times = (listOf(burst.gatheredMs) + watch.laps).joinToString(" ")
-        return "Auto %d+%d images, reference %d, limit %.1f, noise %.1e %.1e x%.1f, lens %s x%.2f, frame %.3f %.3f %.3f %.3f %.3f, seen %.2f, %s %s, ms %s".format(
-            Locale.ROOT, burst.frames.size - brief, brief, negative.reference, negative.limit, negative.noise.shot, negative.noise.read, negative.corners,
+        return "Auto %d+%d images%s, reference %d, limit %.1f, noise %.1e %.1e x%.1f, lens %s x%.2f, frame %.3f %.3f %.3f %.3f %.3f, seen %.2f, %s %s, ms %s".format(
+            Locale.ROOT, burst.frames.size - brief, brief, if (burst.lit) ", flash" else "", negative.reference, negative.limit, negative.noise.shot, negative.noise.read, negative.corners,
             burst.aim.lens, burst.aim.zoom, frame.scale, frame.x, frame.y, frame.bend, frame.curl, seen ?: -1f, recipe.hdr, recipe.rendering, times,
         )
     }

@@ -1,6 +1,7 @@
 package be.elbejjati.camera.ui
 
 import android.net.Uri
+import android.util.Log
 import android.view.Surface
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -8,6 +9,7 @@ import be.elbejjati.camera.data.Clock
 import be.elbejjati.camera.data.CrashReports
 import be.elbejjati.camera.data.Cue
 import be.elbejjati.camera.data.Feedback
+import be.elbejjati.camera.data.JournalStore
 import be.elbejjati.camera.data.MotionSource
 import be.elbejjati.camera.data.PhoneWatch
 import be.elbejjati.camera.data.PhotoKeeper
@@ -46,6 +48,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import java.io.IOException
 import javax.inject.Inject
 
 /**
@@ -62,6 +65,7 @@ class CameraViewModel @Inject constructor(
     private val places: PlaceSource,
     private val files: SettingsFiles,
     private val crashReports: CrashReports,
+    private val journal: JournalStore,
     feedback: Feedback,
     private val clock: Clock,
     @Lasting keeping: CoroutineScope,
@@ -86,6 +90,7 @@ class CameraViewModel @Inject constructor(
     private var allowed = false
     private var stoppedAt: Long? = null
     private var sleeping: Job? = null
+    private var waiting: Job? = null
     private var turning: Job? = null
 
     init {
@@ -169,6 +174,7 @@ class CameraViewModel @Inject constructor(
         stoppedAt = clock.elapsed
         turning?.cancel()
         sleeping?.cancel()
+        waiting?.cancel()
         shutter.cancelTimer()
         shutter.release()
         lens.cancel()
@@ -185,7 +191,17 @@ class CameraViewModel @Inject constructor(
     }
 
     private fun openIfReady() {
-        if (allowed && stoppedAt == null && state.value.stage in SHOWING) engine.open()
+        if (!allowed || stoppedAt != null || state.value.stage !in SHOWING) return
+        engine.open()
+        waiting?.cancel()
+        waiting = viewModelScope.launch {
+            // Un viseur vide sans explication ferait croire que l'app est en panne.
+            state.map { it.live }.distinctUntilChanged().collectLatest { live ->
+                if (live) return@collectLatest
+                delay(SLOW_MS)
+                if (state.value.note?.kind?.rank != NoteKind.CAMERA_SLOW.rank) notes.show(Note(NoteKind.CAMERA_SLOW))
+            }
+        }
     }
 
     fun permission(granted: Boolean) {
@@ -328,6 +344,17 @@ class CameraViewModel @Inject constructor(
         }
     }
 
+    fun shareJournal() {
+        viewModelScope.launch {
+            try {
+                ask(Effect.ShareJournal(journal.lend()))
+            } catch (full: IOException) {
+                Log.w(TAG, "Journal pas prêté", full)
+                notes.show(Note(NoteKind.FULL))
+            }
+        }
+    }
+
     // Messages et actions vers Android
 
     fun ask(effect: Effect) {
@@ -364,7 +391,11 @@ class CameraViewModel @Inject constructor(
     override fun onCleared() = engine.close()
 
     private companion object {
+        const val TAG = "Ecran"
         const val MINUTE_MS = 60_000L
+
+        /** La caméra met d'habitude moins d'une seconde à montrer son image. */
+        const val SLOW_MS = 3_000L
 
         /** Absence au bout de laquelle l'app repart de zéro. */
         const val FORGET_MS = 10 * MINUTE_MS

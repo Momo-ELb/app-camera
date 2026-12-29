@@ -10,6 +10,7 @@ import be.elbejjati.camera.support.FakeCrashReports
 import be.elbejjati.camera.support.FakeEngine
 import be.elbejjati.camera.support.FakeFeedback
 import be.elbejjati.camera.support.FakeFiles
+import be.elbejjati.camera.support.FakeJournal
 import be.elbejjati.camera.support.FakeMotion
 import be.elbejjati.camera.support.FakePhoneWatch
 import be.elbejjati.camera.support.FakePhotoStore
@@ -42,10 +43,11 @@ class Bench(private val test: TestScope, settings: Settings, cameras: Cameras?) 
     val places = FakePlaces()
     val files = FakeFiles()
     val crashReports = FakeCrashReports()
+    val journal = FakeJournal()
     val feedback = FakeFeedback()
     private val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(test.testScheduler))
     val effects = mutableListOf<Effect>()
-    val model = CameraViewModel(engine, this.settings, photos, phone, motion, places, files, crashReports, feedback, clock, scope)
+    val model = CameraViewModel(engine, this.settings, photos, phone, motion, places, files, crashReports, journal, feedback, clock, scope)
     val state: ScreenState get() = model.state.value
 
     init {

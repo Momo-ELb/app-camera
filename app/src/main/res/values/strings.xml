@@ -99,6 +99,7 @@
     <string name="note_level_failed">The phone is moving or leaning too much. Put it down straight, then try again.</string>
     <string name="note_card_full">The SD card is full or missing: photos go to the phone.</string>
     <string name="note_full">No room left for photos.</string>
+    <string name="note_camera_slow">The camera is slow to answer. The app keeps trying on its own.</string>
     <string name="note_camera_busy">Another app is using the camera.</string>
     <string name="note_camera_disabled">The app may not use the camera.</string>
     <string name="note_camera_failed">The camera has stopped responding. If it stays that way, restart the phone.</string>
@@ -208,6 +209,9 @@
     <string name="never">Never</string>
     <string name="crash_reports">Send crash reports</string>
     <string name="crash_reports_help">The phone model and the error, never your photos</string>
+    <string name="journal">Camera log</string>
+    <string name="journal_help">What the camera answered, to track down a fault. No photos, no location</string>
+    <string name="share">Share</string>
     <string name="tips_again">See the tips again</string>
     <string name="backup">Back up or restore</string>
     <string name="backup_file">camera-settings</string>
@@ -244,6 +248,7 @@
     <string name="words_language">english french dutch translation</string>
     <string name="words_sleep">battery timeout screen close</string>
     <string name="words_crashes">error privacy data</string>
+    <string name="words_journal">log report bug fault problem</string>
     <string name="words_tips">help tutorial gestures</string>
     <string name="words_backup">export import copy settings file</string>
     <string name="words_reset">default erase factory</string>

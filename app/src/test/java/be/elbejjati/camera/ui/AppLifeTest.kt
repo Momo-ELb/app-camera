@@ -19,6 +19,7 @@ import be.elbejjati.camera.model.SleepDelay
 import be.elbejjati.camera.model.StripItem
 import be.elbejjati.camera.model.VolumeKeys
 import be.elbejjati.camera.support.BACK_CAMERA
+import be.elbejjati.camera.support.FakeJournal
 import be.elbejjati.camera.support.FakePhotoStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -153,6 +154,49 @@ class AppLifeTest {
         engine.state.value = engine.state.value.copy(live = true, trouble = null)
         settle()
         assertNull(state.note)
+    }
+
+    @Test
+    fun `une caméra muette ne laisse pas l'écran vide sans un mot`() = onBench {
+        engine.mute = true
+        open()
+        elapse(2_500)
+        assertNull("une ouverture normale prend moins d'une seconde", state.note)
+        elapse(1_000)
+        assertEquals(NoteKind.CAMERA_SLOW, state.note?.kind)
+        engine.state.value = engine.state.value.copy(trouble = Trouble.FAILED)
+        settle()
+        assertEquals("la panne est sûre : le message le dit", NoteKind.CAMERA_FAILED, state.note?.kind)
+        elapse(10_000)
+        assertEquals(NoteKind.CAMERA_FAILED, state.note?.kind)
+        engine.state.value = engine.state.value.copy(live = true, trouble = null)
+        settle()
+        assertNull("l'image est là", state.note)
+    }
+
+    @Test
+    fun `quitter l'app pendant l'attente n'affiche rien au retour`() = onBench {
+        engine.mute = true
+        open()
+        elapse(1_000)
+        model.stopped()
+        elapse(60_000)
+        assertNull(state.note)
+        engine.mute = false
+        open()
+        elapse(5_000)
+        assertNull(state.note)
+    }
+
+    @Test
+    fun `le journal de la caméra se partage, ou dit pourquoi il ne peut pas`() = onBench {
+        open().model.shareJournal()
+        settle()
+        assertEquals(listOf<Effect>(Effect.ShareJournal(FakeJournal.COPY)), effects)
+        journal.full = true
+        model.shareJournal()
+        settle()
+        assertEquals(NoteKind.FULL, state.note?.kind)
     }
 
     @Test

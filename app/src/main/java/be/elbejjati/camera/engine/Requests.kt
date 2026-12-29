@@ -12,10 +12,12 @@ import be.elbejjati.camera.model.SensorPoint
 import kotlin.math.roundToInt
 
 /**
- * Transforme les choix de l'écran en demandes à la caméra. Chaque réglage est redit à chaque demande : le Xperia garde les
- * anciens quand on cesse d'en parler.
+ * Transforme les choix de l'écran en demandes à la caméra, pour une session. Chaque réglage est redit à chaque demande : le Xperia
+ * garde les anciens quand on cesse d'en parler.
  */
 class Requests(private val spec: CameraSpec) {
+    /** La vitesse a déjà été imposée dans cette session : il faut dire quand elle ne l'est plus. */
+    private var imposed = false
 
     /** Demande du viseur, répétée en boucle. */
     fun preview(device: CameraDevice, controls: Controls, spot: SensorPoint?, targets: List<Surface>, more: CaptureRequest.Builder.() -> Unit = {}) =
@@ -87,9 +89,10 @@ class Requests(private val spec: CameraSpec) {
         if (torch != null && spec.torchStrength) set(CaptureRequest.FLASH_STRENGTH_LEVEL, torch)
     }
 
-    /** La vitesse est imposée, et le téléphone règle l'ISO. */
+    /** La vitesse est imposée, et le téléphone règle l'ISO. Tant qu'elle ne l'a jamais été, la caméra n'en entend pas parler. */
     private fun CaptureRequest.Builder.shutter(nanos: Long?) {
-        if (!spec.shutterPriority) return
+        if (!spec.shutterPriority || nanos == null && !imposed) return
+        imposed = true
         val mode = if (nanos == null) CameraMetadata.CONTROL_AE_PRIORITY_MODE_OFF else CameraMetadata.CONTROL_AE_PRIORITY_MODE_SENSOR_EXPOSURE_TIME_PRIORITY
         set(CaptureRequest.CONTROL_AE_PRIORITY_MODE, mode)
         nanos?.let { exposure(it) }
@@ -140,8 +143,9 @@ class Requests(private val spec: CameraSpec) {
     }
 
     companion object {
-        /** Étiquette des poses courtes, pour les reconnaître à l'arrivée. */
+        /** Étiquettes des images prises à part du viseur, pour les reconnaître à l'arrivée : poses courtes et photos au flash. */
         const val BRIEF = "brief"
+        const val LIT = "lit"
 
         /** Taille de la zone de focus autour du doigt, en part de l'image : celle du cadre affiché. */
         private const val FOCUS_SIZE = 0.14f

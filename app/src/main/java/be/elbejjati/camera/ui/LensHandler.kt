@@ -5,6 +5,7 @@ import be.elbejjati.camera.data.PhotoStore
 import be.elbejjati.camera.engine.CameraEngine
 import be.elbejjati.camera.engine.CameraFailure
 import be.elbejjati.camera.engine.PhotoRequest
+import be.elbejjati.camera.model.Recipe
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -30,7 +31,7 @@ class LensHandler(
         taking = scope.launch {
             try {
                 // Sans la position : elle ne regarde pas Google.
-                val photo = engine.photo(PhotoRequest(screen.now.photoRotation), screen::shot)
+                val photo = engine.photo(PhotoRequest(screen.now.photoRotation, recipe = Recipe()), screen::shot)
                 ask(Effect.OpenLens(photos.lend(photo)))
             } catch (failed: CameraFailure) {
                 Log.w(TAG, "Photo ratée", failed)

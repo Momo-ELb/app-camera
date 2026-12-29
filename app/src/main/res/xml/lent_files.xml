@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Seuls dossiers que l'app peut montrer à une autre, un fichier à la fois : l'image envoyée à Google Lens, et la copie du journal
+     technique que l'utilisateur partage. -->
+<paths>
+    <cache-path
+        name="lent"
+        path="lent/" />
+    <cache-path
+        name="journal"
+        path="journal/" />
+</paths>

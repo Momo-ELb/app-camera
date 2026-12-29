@@ -42,8 +42,11 @@ ui/         état de l'écran, ViewModel et ses morceaux (focus, zoom, déclench
   directement.
 - `Camera2Engine` tourne dans une seule boucle, sur un seul fil. Elle rouvre la caméra après une panne et attend la vraie
   fermeture avant de rouvrir. Une photo demandée va au bout même si on quitte l'app.
-- Une session remplit d'habitude quatre flux à la fois (viseur, analyse, JPEG, rafale). Si le téléphone refuse, la rafale a sa
-  propre session.
+- La session du mode Auto a trois flux (viseur, analyse, RAW) : avec du RAW, Android ne garantit rien de plus, et cinq ont laissé le
+  viseur du Xperia vide. La rafale et le JPEG du téléphone ont leur propre session (`Layout`).
+- Une session acceptée peut ne rien envoyer. `Pulse` compte ses images, `Trials` retient ce que le téléphone n'a pas supporté. Toute
+  nouvelle demande risquée passe par `Trials`.
+- Quand quelque chose ne va pas sur le téléphone : Réglages > Journal de la caméra > Partager.
 - Imposer un objectif ouvre sa caméra seule. La macro automatique est un zoom juste sous ×1 sur la caméra combinée.
 - Une commande se dessine une fois, dans le repère de `Lay` : `along`, de gauche à droite, et `across`, du viseur vers le bas.
   Couchée, elle tourne avec le téléphone. Ne pas écrire de version paysage à part.

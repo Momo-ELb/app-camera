@@ -22,15 +22,20 @@ import be.elbejjati.camera.engine.Aim
 import be.elbejjati.camera.engine.Camera2Engine
 import be.elbejjati.camera.engine.Controls
 import be.elbejjati.camera.engine.Darkroom
+import be.elbejjati.camera.engine.FlashUse
 import be.elbejjati.camera.engine.Fusion
+import be.elbejjati.camera.engine.Layout
 import be.elbejjati.camera.engine.Lookout
+import be.elbejjati.camera.engine.Outcome
 import be.elbejjati.camera.engine.PhotoRequest
 import be.elbejjati.camera.engine.Surveyor
+import be.elbejjati.camera.engine.Trials
 import be.elbejjati.camera.engine.Watchman
 import be.elbejjati.camera.model.BurstSpeed
 import be.elbejjati.camera.model.ExifWriter
 import be.elbejjati.camera.model.Format
 import be.elbejjati.camera.model.HdrLevel
+import be.elbejjati.camera.model.Journal
 import be.elbejjati.camera.model.Recipe
 import be.elbejjati.camera.model.Rendering
 import kotlinx.coroutines.async
@@ -43,12 +48,15 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayInputStream
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.sqrt
 
@@ -83,12 +91,35 @@ class EngineTest {
     )
     private val exif = ExifWriter("Test", "Test", "Test")
     private val fusion = Fusion()
-    private val engine = Camera2Engine(app.getSystemService(CameraManager::class.java), watchman, Surveyor(fusion, watchman), Darkroom(fusion, exif), exif)
+
+    /** Ce que l'app retient d'une ouverture à l'autre. */
+    private val pages = object : Trials.Pages {
+        @Volatile
+        var written = emptyMap<String, Outcome>()
+
+        override fun load() = written
+        override fun save(all: Map<String, Outcome>) {
+            written = all.toMap()
+        }
+    }
+    private val lines = CopyOnWriteArrayList<String>()
+
+    private fun engine(patience: (Layout) -> Long = { OPEN_MS }): Camera2Engine {
+        val journal = Journal {
+            Log.i("Camera", it)
+            lines += it
+        }
+        return Camera2Engine(
+            app.getSystemService(CameraManager::class.java), watchman, Surveyor(fusion, watchman), Darkroom(fusion, exif, journal), exif, Trials(pages), journal, patience,
+        )
+    }
+
+    private var engine = engine()
     private val handler = Handler(HandlerThread("viseur").apply { start() }.looper)
     private lateinit var viewfinder: ImageReader
 
     @Before
-    fun open() = runBlocking {
+    fun open(): Unit = runBlocking {
         val camera = withTimeout(OPEN_MS) { engine.cameras.filterNotNull().first() }.run { back ?: front }!!
         viewfinder = ImageReader.newInstance(camera.preview.width, camera.preview.height, ImageFormat.PRIVATE, 4, HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE)
         viewfinder.setOnImageAvailableListener({ it.acquireLatestImage()?.close() }, handler)
@@ -97,7 +128,6 @@ class EngineTest {
         engine.show(viewfinder.surface)
         engine.open()
         withTimeout(OPEN_MS) { engine.state.first { it.live } }
-        Unit
     }
 
     @After
@@ -105,6 +135,14 @@ class EngineTest {
         engine.close()
         engine.show(null)
         viewfinder.close()
+    }
+
+    /** Ferme l'app, puis la rouvre avec ce moteur. */
+    private fun relaunch(with: Camera2Engine) {
+        close()
+        lines.clear()
+        engine = with
+        open()
     }
 
     private fun seesAgain(moment: String) {
@@ -176,10 +214,12 @@ class EngineTest {
         val exif = ExifInterface(ByteArrayInputStream(auto))
         assertEquals(ExifInterface.ORIENTATION_ROTATE_90, exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, 0))
         assertTrue("la pose est inscrite", exif.getAttributeDouble(ExifInterface.TAG_EXPOSURE_TIME, 0.0) > 0)
-        val story = exif.getAttribute(ExifInterface.TAG_USER_COMMENT).orEmpty()
+        val story = story(auto)
         Log.i("EngineTest", story)
         assertTrue("la façon dont elle est faite aussi : $story", "Auto" in story)
+        // Le téléphone ne fait pas de photo dans la session du mode Auto : l'app passe à une autre, puis revient.
         val phone = engine.photo(PhotoRequest(90)).jpeg
+        waitFor("la session Auto revient") { lines.count { "session AUTO" in it && "première image" in it } >= 2 }
         keep("auto", auto)
         keep("telephone", phone)
         val alike = likeness(shape(auto), shape(phone))
@@ -189,6 +229,52 @@ class EngineTest {
         Log.i("EngineTest", "Clarté du viseur ${watchman.middle}, de la photo $middle")
         assertEquals("aussi claire que le viseur", watchman.middle!!, middle, 0.2f)
         seesAgain("après une photo Auto")
+    }
+
+    private fun waitFor(what: String, done: () -> Boolean) {
+        val limit = SystemClock.elapsedRealtime() + OPEN_MS
+        while (!done()) {
+            assertTrue("$what. Journal :\n${lines.joinToString("\n")}", SystemClock.elapsedRealtime() < limit)
+            SystemClock.sleep(50)
+        }
+    }
+
+    private fun story(jpeg: ByteArray) = ExifInterface(ByteArrayInputStream(jpeg)).getAttribute(ExifInterface.TAG_USER_COMMENT).orEmpty()
+
+    /** Sur le Xperia, une session acceptée n'a jamais rien envoyé : l'écran est resté vide (0.2.0-essai1). */
+    @Test
+    fun uneSessionMuetteCedeLaPlaceEtNEstPlusEssayee() = runBlocking {
+        // Aucune caméra n'est aussi rapide : la session du mode Auto paraît muette.
+        relaunch(engine { if (it == Layout.AUTO) 1 else OPEN_MS })
+        waitFor("une autre session donne l'image") { lines.any { "session AUTO" !in it && "première image" in it } }
+        assertTrue("$lines", lines.any { "perdue : aucune image" in it })
+        val photo = engine.photo(PhotoRequest(90, recipe = Recipe())).jpeg
+        assertTrue("la photo se fait quand même", photo.size > 10_000)
+        assertFalse("le téléphone l'a faite", "Auto" in story(photo))
+        assertEquals(Outcome.FAILS, pages.written.entries.single { "session AUTO" in it.key }.value)
+
+        relaunch(engine())
+        waitFor("l'image revient") { lines.any { "première image" in it } }
+        assertTrue("la session muette n'est plus essayée : $lines", lines.none { "session AUTO" in it })
+    }
+
+    @Test
+    fun unePhotoAuFlashSortAussiDuMoteurAuto() = runBlocking {
+        val camera = engine.cameras.value!!.run { back ?: front }!!
+        assumeTrue("la caméra a un flash", camera.hasFlash)
+        engine.look(Lookout(scene = true))
+        engine.control(Controls(ready = true, flash = FlashUse.ON))
+        SystemClock.sleep(1_000)
+        var clicks = 0
+        val photo = withTimeout(BURST_MS) { engine.photo(PhotoRequest(90, recipe = Recipe())) { clicks++ } }.jpeg
+        keep("flash", photo)
+        assertTrue(story(photo), story(photo).startsWith("Auto 1+0 images, flash"))
+        assertEquals("l'écran ne cligne qu'une fois", 1, clicks)
+        // La suivante, sans flash, n'emprunte pas l'image de l'éclair.
+        engine.control(Controls(ready = true))
+        SystemClock.sleep(100)
+        val next = engine.photo(PhotoRequest(90, recipe = Recipe())).jpeg
+        assertFalse(story(next), "flash" in story(next))
     }
 
     @Test
@@ -216,6 +302,7 @@ class EngineTest {
             seesAgain("tour $it")
             engine.close()
             withTimeout(OPEN_MS) { engine.state.first { state -> !state.live } }
+            assertTrue("quitter l'app n'est pas une panne : ${pages.written}", pages.written.values.none { outcome -> outcome != Outcome.WORKS })
             engine.open()
             withTimeout(OPEN_MS) { engine.state.first { state -> state.live } }
         }

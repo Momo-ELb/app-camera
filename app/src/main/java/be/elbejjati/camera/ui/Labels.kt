@@ -141,6 +141,7 @@ fun Note.text(): String = when (kind) {
     NoteKind.LEVEL_FAILED -> stringResource(R.string.note_level_failed)
     NoteKind.CARD_FULL -> stringResource(R.string.note_card_full)
     NoteKind.FULL -> stringResource(R.string.note_full)
+    NoteKind.CAMERA_SLOW -> stringResource(R.string.note_camera_slow)
     NoteKind.CAMERA_BUSY -> stringResource(R.string.note_camera_busy)
     NoteKind.CAMERA_DISABLED -> stringResource(R.string.note_camera_disabled)
     NoteKind.CAMERA_FAILED -> stringResource(R.string.note_camera_failed)

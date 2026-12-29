@@ -26,8 +26,14 @@ class Reading(val frame: Long, private val result: CaptureResult, private val fo
             return Pose(nanos, iso?.takeIf { it > 0 } ?: return null)
         }
 
-    /** Pose courte, prise pour les hautes lumières : elle ne montre pas ce que montre le viseur. */
+    /** Image prise pour une photo : elle ne montre pas ce que montre le viseur. */
+    val apart: Boolean get() = result.request.tag != null
+
+    /** Pose courte, prise pour les hautes lumières. */
     val brief: Boolean get() = result.request.tag == Requests.BRIEF
+
+    /** Photo au flash. */
+    val lit: Boolean get() = result.request.tag == Requests.LIT
 
     /**
      * Couleurs de la scène selon le téléphone : trois gains, celui du vert valant 1, puis la matrice du capteur vers le sRGB, ligne

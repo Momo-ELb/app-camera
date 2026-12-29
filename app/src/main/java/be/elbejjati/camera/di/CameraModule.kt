@@ -9,7 +9,9 @@ import be.elbejjati.camera.data.Clock
 import be.elbejjati.camera.data.ContentSettingsFiles
 import be.elbejjati.camera.data.CrashReports
 import be.elbejjati.camera.data.Feedback
+import be.elbejjati.camera.data.FileJournal
 import be.elbejjati.camera.data.FileSettingsStore
+import be.elbejjati.camera.data.JournalStore
 import be.elbejjati.camera.data.MediaPhotoStore
 import be.elbejjati.camera.data.MotionSource
 import be.elbejjati.camera.data.PhoneFeedback
@@ -22,12 +24,14 @@ import be.elbejjati.camera.data.SettingsStore
 import be.elbejjati.camera.data.SystemPhoneWatch
 import be.elbejjati.camera.data.SystemPlaceSource
 import be.elbejjati.camera.data.SystemTime
+import be.elbejjati.camera.data.TrialPages
 import be.elbejjati.camera.engine.BlazeFaceFinder
 import be.elbejjati.camera.engine.Camera2Engine
 import be.elbejjati.camera.engine.CameraEngine
 import be.elbejjati.camera.engine.Darkroom
 import be.elbejjati.camera.engine.Fusion
 import be.elbejjati.camera.engine.Surveyor
+import be.elbejjati.camera.engine.Trials
 import be.elbejjati.camera.engine.Watchman
 import be.elbejjati.camera.engine.ZxingCodeFinder
 import be.elbejjati.camera.model.ExifWriter
@@ -53,11 +57,20 @@ annotation class Lasting
 object CameraModule {
     @Provides
     @Singleton
-    fun engine(@ApplicationContext context: Context): CameraEngine {
+    fun journal(@ApplicationContext context: Context): JournalStore = FileJournal(context).apply {
+        note("App ${BuildConfig.VERSION_NAME}, ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, ${Build.DISPLAY}")
+    }
+
+    @Provides
+    @Singleton
+    fun engine(@ApplicationContext context: Context, journal: JournalStore): CameraEngine {
         val exif = ExifWriter(Build.MANUFACTURER, Build.MODEL, "${context.applicationInfo.loadLabel(context.packageManager)} ${BuildConfig.VERSION_NAME}")
         val fusion = Fusion()
         val watchman = Watchman(BlazeFaceFinder(context), ZxingCodeFinder())
-        return Camera2Engine(context.getSystemService(CameraManager::class.java), watchman, Surveyor(fusion, watchman), Darkroom(fusion, exif), exif)
+        val trials = Trials(TrialPages(context, "${BuildConfig.VERSION_CODE} ${Build.FINGERPRINT}"))
+        return Camera2Engine(
+            context.getSystemService(CameraManager::class.java), watchman, Surveyor(fusion, watchman), Darkroom(fusion, exif, journal), exif, trials, journal,
+        )
     }
 
     @Provides

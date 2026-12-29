@@ -37,6 +37,7 @@ import be.elbejjati.camera.R
 import be.elbejjati.camera.data.Clock
 import be.elbejjati.camera.data.CrashReports
 import be.elbejjati.camera.data.Feedback
+import be.elbejjati.camera.data.JournalStore
 import be.elbejjati.camera.data.MotionSource
 import be.elbejjati.camera.data.PhoneWatch
 import be.elbejjati.camera.data.PhotoStore
@@ -66,6 +67,7 @@ import be.elbejjati.camera.support.FakeCrashReports
 import be.elbejjati.camera.support.FakeEngine
 import be.elbejjati.camera.support.FakeFeedback
 import be.elbejjati.camera.support.FakeFiles
+import be.elbejjati.camera.support.FakeJournal
 import be.elbejjati.camera.support.FakeMotion
 import be.elbejjati.camera.support.FakePhoneWatch
 import be.elbejjati.camera.support.FakePhotoStore
@@ -135,6 +137,9 @@ class CameraAppTest {
 
     @BindValue
     val crashReports: CrashReports = FakeCrashReports()
+
+    @BindValue
+    val journal: JournalStore = FakeJournal()
 
     @BindValue
     val feedback: Feedback = FakeFeedback()

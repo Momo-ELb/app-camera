@@ -164,6 +164,7 @@ private fun appRows(state: ScreenState, model: CameraViewModel): List<SettingRow
         SwitchRow(
             "crashes", stringResource(R.string.crash_reports), state.settings.crashReports, stringResource(R.string.crash_reports_help), stringResource(R.string.words_crashes),
         ) { model.change { copy(crashReports = it) } }.takeIf { state.crashReports },
+        ActionRow("journal", stringResource(R.string.journal), stringResource(R.string.share), stringResource(R.string.journal_help), stringResource(R.string.words_journal), model::shareJournal),
         ActionRow("tips", stringResource(R.string.tips_again), words = stringResource(R.string.words_tips), act = model::showTips),
         AskRow(
             "backup", stringResource(R.string.backup), listOf(stringResource(R.string.save) to { model.ask(Effect.SaveSettings) }, stringResource(R.string.restore) to { model.ask(Effect.LoadSettings) }),

@@ -114,7 +114,7 @@ class MediaPhotoStore(private val context: Context) : PhotoStore {
         const val MIME = "image/jpeg"
         const val THUMBNAIL = 180
 
-        /** Dossier des photos prêtées, déclaré dans res/xml/lent_photos.xml. */
+        /** Dossier des photos prêtées, déclaré dans res/xml/lent_files.xml. */
         const val LENT = "lent"
         val FOLDER = "${Environment.DIRECTORY_DCIM}/Camera"
     }

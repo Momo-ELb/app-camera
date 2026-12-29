@@ -26,6 +26,11 @@ code caméra : plusieurs demandes acceptées ailleurs bloquent ce téléphone.
   route fige le pilote, et la caméra reste bloquée pour toutes les apps jusqu'au redémarrage. Toute clé de
   `availableSessionKeys` (cadence, zoom, ouverture, stabilisation) se donne dans les paramètres de la session. Seul le zoom
   peut changer ensuite : treize valeurs essayées dans la même session, sans blocage.
+- **Demander plus de trois flux avec du RAW.** Viseur, analyse et RAW : c'est ce qu'Android garantit. La 0.2.0-essai1 en demandait
+  cinq, avec le JPEG et le YUV entiers, et son viseur est resté vide, sans la moindre erreur. `isSessionConfigurationSupported` ne
+  suffit donc pas : seule la première image dit qu'une session marche.
+- **Attendre une réponse sans limite.** Une session peut devenir muette. L'app compte les images, en change après quatre secondes de
+  silence, et s'en souvient (`Pulse`, `Trials`).
 - **Compter sur un retour à la normale.** La tone curve et la white balance manuelles restent en place quand on cesse de les
   demander. Les redemander en automatique, ou rouvrir la session.
 - **Faire un bracketing avec `TEMPLATE_STILL_CAPTURE`.** Ce modèle rend d'abord une image déjà en mémoire, et toute la série

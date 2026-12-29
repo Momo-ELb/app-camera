@@ -90,6 +90,7 @@
     <string name="note_level_failed">De telefoon beweegt of helt te veel over. Zet hem recht neer en probeer opnieuw.</string>
     <string name="note_card_full">De SD-kaart is vol of ontbreekt: foto’s gaan naar de telefoon.</string>
     <string name="note_full">Geen plaats meer voor foto’s.</string>
+    <string name="note_camera_slow">De camera antwoordt traag. De app blijft het zelf proberen.</string>
     <string name="note_camera_busy">Een andere app gebruikt de camera.</string>
     <string name="note_camera_disabled">De app mag de camera niet gebruiken.</string>
     <string name="note_camera_failed">De camera reageert niet meer. Blijft dat zo, start de telefoon dan opnieuw op.</string>
@@ -197,6 +198,9 @@
     <string name="never">Nooit</string>
     <string name="crash_reports">Crashrapporten versturen</string>
     <string name="crash_reports_help">Het telefoonmodel en de fout, nooit je foto’s</string>
+    <string name="journal">Cameralogboek</string>
+    <string name="journal_help">Wat de camera antwoordde, om een storing te begrijpen. Geen foto’s, geen locatie</string>
+    <string name="share">Delen</string>
     <string name="tips_again">De tips opnieuw bekijken</string>
     <string name="backup">Back-up maken of terugzetten</string>
     <string name="backup_file">camera-instellingen</string>
@@ -231,6 +235,7 @@
     <string name="words_language">nederlands engels frans vertaling</string>
     <string name="words_sleep">batterij time-out scherm sluiten</string>
     <string name="words_crashes">fout privacy gegevens</string>
+    <string name="words_journal">rapport storing probleem bug technisch</string>
     <string name="words_tips">hulp uitleg gebaren</string>
     <string name="words_backup">exporteren importeren kopie bestand</string>
     <string name="words_reset">standaard wissen fabriek</string>

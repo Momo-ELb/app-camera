@@ -1,11 +1,12 @@
 # M2, Auto de jour
 
-L'app fait elle-même ses photos, à partir d'images RAW. Le téléphone garde le relais : si le moteur ne peut pas (flash, mémoire
-pleine, panne), sa photo JPEG le remplace.
+L'app fait elle-même ses photos, à partir d'images RAW. Le téléphone garde le relais : si le moteur ne peut pas (mémoire pleine,
+panne), sa photo JPEG le remplace. Le viseur s'arrête alors un instant, le temps de changer de session.
 
 ## Le chemin d'une photo
 
-1. **Avant l'appui.** Le viseur remplit une mémoire de huit images RAW (`Ring`). `Watchman` mesure le contraste et le mouvement :
+1. **Avant l'appui.** La session du mode Auto a trois flux : viseur, analyse et RAW. Le viseur remplit une mémoire de huit images RAW
+   (`Ring`). `Watchman` mesure le contraste et le mouvement :
    un sujet rapide fait raccourcir la pose, par la priorité à la vitesse.
 2. **L'appui.** L'app garde les images déjà prises : cinq à 100 ISO ou moins, huit au-delà. Une scène contrastée ajoute trois poses
    courtes, à −2,2, −2,2 et −4,6 EV (`AutoPlan`). La photo date donc de l'appui.
@@ -14,8 +15,20 @@ pleine, panne), sa photo JPEG le remplace.
    décalée de moins d'un pixel n'adoucit pas les matières. Les poses courtes remplacent ce qui sature.
 4. **Le développement** (`Negative.develop`, C++). Couleurs, bruit, tons, netteté, puis JPEG avec ses informations.
 
+Au flash, la photo est une seule image RAW, prise pendant l'éclair, et développée de la même façon.
+
 Les deux dernières étapes ont chacune leur fil (`Darkroom`) : les images retournent vite à la caméra, et les photos suivantes
 attendent sans bloquer le déclencheur.
+
+## Si la caméra ne suit pas
+
+- `Pulse` compte les images de chaque session. Après quatre secondes de silence, la session est dite en panne et l'app passe à la
+  suivante : `AUTO`, `READY`, puis `PHOTO`, celles de M1.
+- `Trials` note chaque demande risquée avant de la faire : une session, une vitesse imposée, des poses courtes, un flash en RAW. Celle qui échoue sans
+  avoir jamais marché n'est plus essayée, jusqu'à la mise à jour suivante de l'app ou du téléphone.
+- Après trois secondes sans image, l'écran le dit.
+- Réglages > Journal de la caméra > Partager envoie tout ce que la caméra a répondu, avec les durées. C'est la première chose à
+  demander quand quelque chose ne va pas sur le téléphone.
 
 ## Choix
 
@@ -39,8 +52,12 @@ attendent sans bloquer le déclencheur.
 
 ## Essais sur le téléphone
 
+La 0.2.0-essai1 n'affichait aucune image sur le Xperia (29 décembre 2026). La 0.2.0-essai2 revient aux trois flux garantis.
+
 | Essai | Ce qui doit se passer |
 | --- | --- |
+| Ouvrir l'app (0.2.0-essai2) | L'image arrive en moins d'une seconde. Sinon elle revient en moins de dix, et le journal dit pourquoi |
+| Une photo au flash (0.2.0-essai2) | Un seul éclair pour la photo, des couleurs normales |
 | La même scène avec l'app et avec l'app d'origine | Même cadrage et même clarté que le viseur, plus de détail dans l'ombre et dans le ciel |
 | Contre-jour, fenêtre dans une pièce | Le ciel garde sa couleur, la pièce reste lisible |
 | Un enfant ou un animal qui court | Net, et sans double contour |
