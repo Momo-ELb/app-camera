@@ -148,7 +148,7 @@ class Shooter(
 
     /** Demande des images entières le temps de [work]. La prochaine image du viseur y met fin. */
     private inline fun <T> demanding(work: () -> T): T {
-        supply.press()
+        supply.press(controls.zoom)
         try {
             if (supply.stale(controls, shooting)) refresh()
             return work()
@@ -466,7 +466,7 @@ class Shooter(
         private val round = supply.round
 
         override fun onCaptureStarted(session: CameraCaptureSession, request: CaptureRequest, timestamp: Long, frameNumber: Long) {
-            if (kept) supply.started(timestamp)
+            if (kept) supply.started(timestamp, round)
         }
 
         override fun onCaptureSequenceCompleted(session: CameraCaptureSession, sequenceId: Int, frameNumber: Long) = supply.settled(sequenceId)

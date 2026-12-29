@@ -346,6 +346,8 @@ class Camera2Engine(
             coroutineScope {
                 launch {
                     approach(shooter, spec)
+                    // Une photo demandée pendant l'ouverture attend d'avoir le bon cadrage.
+                    shooters.value = shooter
                     // Un doigt sur la réglette change le zoom plus vite que la caméra ne rend ses images.
                     controls.filter { it.camera == null || it.camera == spec.id }.collect {
                         shooter.control(it)
@@ -359,7 +361,6 @@ class Camera2Engine(
                         journal.note("$title : ${shooter.pulse.start}")
                     }
                 }
-                shooters.value = shooter
                 awaitCancellation()
             }
         } finally {

@@ -15,8 +15,11 @@ import be.elbejjati.camera.model.LensGate
 class Supply(edges: List<Float>, private val own: Boolean, private val sparing: Boolean, private val clock: () -> Long = SystemClock::elapsedRealtimeNanos) {
     private val gate = LensGate(edges)
 
-    /** Photos en cours, et dernier instant où l'une d'elles paraissait proche. */
+    /** Photos en cours, et leur cadrage : celui de l'écran à l'appui. */
     private var demands = 0
+    private var framing: Float? = null
+
+    /** Dernier instant où une photo paraissait proche. */
     private var nearAt: Long? = null
 
     /** Le viseur demande aussi ces images. */
@@ -51,16 +54,18 @@ class Supply(edges: List<Float>, private val own: Boolean, private val sparing: 
     /** Le zoom est posé : une image entière ne risque rien. */
     val calm: Boolean get() = gate.open
 
-    /** À retenir avec chaque demande, et à rendre à [seen] avec ses images. */
+    /** À retenir avec chaque demande, et à rendre à [started] et à [seen] avec ses images. */
     val round: Int get() = gate.round
 
-    /** Une photo commence. Elle garde ce cadrage jusqu'à [done]. */
-    fun press() {
+    /** Une photo commence. La caméra va à ce zoom et y reste jusqu'à [done]. */
+    fun press(zoom: Float) {
         demands++
+        framing = framing ?: zoom
     }
 
     fun done() {
         demands--
+        if (demands == 0) framing = null
     }
 
     /** Faut-il refaire la demande du viseur ? Un zoom retenu passe peut-être, et une photo peut commencer ou finir. */
@@ -90,14 +95,16 @@ class Supply(edges: List<Float>, private val own: Boolean, private val sparing: 
         if (controls.near || demands > 0) nearAt = now
     }
 
-    private fun aimed(controls: Controls): Float = if (sparing && demands > 0) gate.zoom else gate.toward(controls.zoom)
+    private fun goal(controls: Controls): Float = framing?.takeIf { sparing } ?: controls.zoom
+
+    private fun aimed(controls: Controls): Float = gate.toward(goal(controls))
 
     private fun wanted(controls: Controls, burst: Boolean): Boolean {
         // Une rafale commencée continue pendant un zoom : il reste alors chez le même objectif.
         if (burst) return flowing || gate.open
-        // Le zoom passe avant une photo qui n'est encore qu'une possibilité.
-        val likely = !sparing || controls.zoom == gate.zoom && nearAt?.let { clock() - it < LINGER_NS } == true
-        return own && gate.open && (demands > 0 || controls.ready && likely)
+        if (!own || !gate.open || sparing && gate.zoom != goal(controls)) return false
+        val likely = !sparing || nearAt?.let { clock() - it < LINGER_NS } == true
+        return demands > 0 || controls.ready && likely
     }
 
     /** La demande [sequence] donne des images entières : elles sont en route jusqu'à [settled]. */
@@ -110,10 +117,10 @@ class Supply(edges: List<Float>, private val own: Boolean, private val sparing: 
         pending -= sequence
     }
 
-    /** Une image entière commence. */
-    fun started(time: Long) {
+    /** Une image entière commence. @param asked le [round] de sa demande : avec un autre cadrage, elle ne sert plus à rien. */
+    fun started(time: Long, asked: Int) {
         begun = maxOf(begun, time)
-        if (flowing || demands > 0) since = minOf(since, time)
+        if (flowing && asked == gate.round) since = minOf(since, time)
     }
 
     /**
