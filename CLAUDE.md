@@ -45,9 +45,11 @@ ui/         état de l'écran, ViewModel et ses morceaux (focus, zoom, déclench
 - La session du mode Auto a trois flux (viseur, analyse, RAW) : avec du RAW, Android ne garantit rien de plus, et cinq ont laissé le
   viseur du Xperia vide. La rafale et le JPEG du téléphone ont leur propre session (`Layout`).
 - Une session acceptée peut ne rien envoyer. `Pulse` compte ses images, `Trials` retient ce que le téléphone n'a pas supporté. Toute
-  nouvelle demande risquée passe par `Trials`.
+  nouvelle demande risquée passe par `Trials`, une à la fois : ce qui est nouveau est suspect avant ce qui marchait.
 - Quand quelque chose ne va pas sur le téléphone : Réglages > Journal de la caméra > Partager.
-- Imposer un objectif ouvre sa caméra seule. La macro automatique est un zoom juste sous ×1 sur la caméra combinée.
+- Une caméra combinée à qui l'on demande du RAW ne change plus d'objectif : l'app ouvre elle-même la caméra de chacun
+  (`CameraInfo.parts`, choix dans `ScreenState.zoomed`). Pendant le changement, `ZoomState.left` garde la dernière image à l'écran, et
+  `Controls.camera` évite que l'ancienne caméra reçoive les réglages de la nouvelle.
 - Une commande se dessine une fois, dans le repère de `Lay` : `along`, de gauche à droite, et `across`, du viseur vers le bas.
   Couchée, elle tourne avec le téléphone. Ne pas écrire de version paysage à part.
 - Un réglage de la barre se change au toucher, ou d'un seul geste (`Glide`). Les gestes sont comptés : `docs/M1-GESTES.md`.

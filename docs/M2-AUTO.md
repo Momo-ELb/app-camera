@@ -21,13 +21,29 @@ dans le flux d'analyse, et ses ombres ne remontent pas : ce qui est tout près d
 Les deux dernières étapes ont chacune leur fil (`Darkroom`) : les images retournent vite à la caméra, et les photos suivantes
 attendent sans bloquer le déclencheur.
 
+## Le zoom
+
+Une caméra combinée à qui l'on demande du RAW ne change plus d'objectif. L'app ouvre donc elle-même celui qu'il faut, chacun par sa
+propre caméra (`CameraInfo.parts`). En changer arrête l'image pendant 0,7 s :
+
+- Une focale touchée ouvre tout de suite l'objectif qui la donne. Pendant que le zoom suit un doigt, celui qui est en place recadre, et
+  le bon prend la place quand le doigt s'arrête (0,3 s). Il n'attend pas quand l'objectif en place ne peut pas montrer ce cadrage.
+- La dernière image reste à l'écran, grandit ou rapetisse avec le zoom, puis s'efface sur la suivante (`Still`). Après trois secondes, ou
+  en cas de panne, elle s'en va : une image figée ferait croire que tout marche.
+- Une photo demandée pendant ce temps vient du nouvel objectif. Une rafale garde le sien jusqu'au bout.
+- La macro automatique ouvre l'ultra grand-angle, au même cadrage.
+
+Tout cela se décide dans `ScreenState.zoomed`. Un téléphone qui ne montre que sa caméra combinée garde le zoom d'avant.
+
 ## Si la caméra ne suit pas
 
-- `Pulse` compte les images de chaque session. Après quatre secondes de silence, la session est dite en panne et l'app passe à la
-  suivante : `AUTO`, `READY`, puis `PHOTO`, celles de M1.
-- `Trials` note chaque demande risquée avant de la faire : une session, une vitesse imposée, des poses courtes, un flash en RAW. Celle qui échoue sans
-  avoir jamais marché n'est plus essayée, jusqu'à la mise à jour suivante de l'app ou du téléphone. Si même `PHOTO` ne marche pas,
-  la caméra était sans doute déjà bloquée : chaque session a une seconde chance après un redémarrage.
+- `Pulse` compte les images de chaque session. Sans première image en quatre secondes, ou après une seconde et demie de silence une fois
+  lancée, la session est dite en panne. Une caméra lente a droit à plus : 45 fois l'intervalle entre deux de ses images.
+- `Trials` note chaque demande risquée avant de la faire : une session, une vitesse imposée, des poses courtes, un flash en RAW. Quand une
+  session qui marchait tombe, ce qu'elle essayait de nouveau est suspect avant elle : elle reprend sans. Une demande qui échoue sans avoir
+  jamais marché n'est plus essayée, jusqu'à la mise à jour suivante de l'app ou du téléphone. Une session qui se fige deux fois depuis le
+  démarrage du téléphone attend le suivant.
+- Quand `AUTO` reste muette, l'app va droit à `PHOTO`, la plus simple : sur le Xperia, `READY` est restée muette aussi.
 - Après trois secondes sans image, l'écran le dit.
 - Réglages > Journal de la caméra > Partager envoie tout ce que la caméra a répondu, avec les durées. C'est la première chose à
   demander quand quelque chose ne va pas sur le téléphone.
@@ -54,12 +70,16 @@ attendent sans bloquer le déclencheur.
 
 ## Essais sur le téléphone
 
-La 0.2.0-essai1 n'affichait aucune image sur le Xperia (29 décembre 2026). La 0.2.0-essai2 revient aux trois flux garantis.
+La 0.2.0-essai1 n'affichait aucune image sur le Xperia (29 décembre 2026). La 0.2.0-essai2 revient aux trois flux garantis : l'image arrive
+en 0,5 s, le RAW suit à 30 images par seconde, et une photo en selfie prend 0,7 s de l'appui au JPEG. Elle s'est figée dix secondes en
+zoomant à 200 mm, puis a continué sans le mode Auto. La 0.2.0-essai3 ouvre les objectifs un par un.
 
 | Essai | Ce qui doit se passer |
 | --- | --- |
-| Ouvrir l'app (0.2.0-essai2) | L'image arrive en moins d'une seconde. Sinon elle revient en moins de dix, et le journal dit pourquoi |
-| Une photo au flash (0.2.0-essai2) | Un seul éclair pour la photo, des couleurs normales |
+| Toucher 16, 24, 70, 200 (0.2.0-essai3) | Entre deux objectifs, l'image reste figée moins d'une seconde, puis la nouvelle arrive au bon cadrage |
+| Zoomer lentement à deux doigts, de bout en bout (0.2.0-essai3) | L'objectif change quand les doigts s'arrêtent |
+| Approcher un objet à moins de 10 cm, puis reculer (0.2.0-essai3) | La macro prend le relais une fois, et s'en va une fois |
+| Une photo au flash | Un seul éclair pour la photo, des couleurs normales |
 | La même scène avec l'app et avec l'app d'origine | Même cadrage et même clarté que le viseur, plus de détail dans l'ombre et dans le ciel |
 | Contre-jour, fenêtre dans une pièce | Le ciel garde sa couleur, la pièce reste lisible |
 | Un enfant ou un animal qui court | Net, et sans double contour |
