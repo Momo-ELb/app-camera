@@ -107,7 +107,7 @@ class CameraViewModel @Inject constructor(
         screen.edit { copy(crashReports = this@CameraViewModel.crashReports.available) }
         viewModelScope.launch { settings.settings.collect(::settingsChanged) }
         viewModelScope.launch { phone.phone.collect { screen.edit { copy(phone = it) } } }
-        viewModelScope.launch { engine.cameras.filterNotNull().first().let(::camerasFound) }
+        viewModelScope.launch { engine.cameras.filterNotNull().collect(::camerasFound) }
         viewModelScope.launch {
             // Ce que disait une caméra ne compte plus dès que l'app en vise une autre, et un geste peut lui donner un autre sens.
             val asked = state.map { listOf(it.aimed?.id, it.zoom.mm, it.mark == null, it.burst == null, it.settings.macro) }
@@ -153,10 +153,13 @@ class CameraViewModel @Inject constructor(
         if (first) openIfReady()
     }
 
+    /** L'app découvre les caméras, puis parfois une autre façon de les ouvrir : le cadrage reste alors le même. */
     private fun camerasFound(found: Cameras) {
         cameras = found
         screen.edit { copy(hasFront = found.front != null && found.back != null) }
-        (found.back ?: found.front)?.let(zoom::use) ?: notes.trouble(Trouble.FAILED)
+        val now = state.value
+        val next = if (now.camera == null || now.camera.id == found.back?.id) found.back ?: found.front else now.camera
+        if (next == null) notes.trouble(Trouble.FAILED) else if (next != now.camera) zoom.use(next, now.zoom.mm.takeIf { now.camera != null })
     }
 
     private fun batteryWarning(low: Boolean) {

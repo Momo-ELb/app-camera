@@ -46,14 +46,15 @@ class ZoomHandler(
 
     val macroFocal: Float get() = macro?.focal ?: 0f
 
-    fun use(camera: CameraInfo) {
+    /** @param kept focale à garder, ou null pour retrouver la dernière de cette caméra. */
+    fun use(camera: CameraInfo, kept: Float? = null) {
         glide?.cancel()
         settling?.cancel()
         screen.now.camera?.takeIf { it.id != camera.id }?.let { remembered[it.id] = screen.now.zoom.mm }
         scale = ZoomScale(camera.focals, camera.lenses)
         macro = MacroWatch(camera)
         macroCut = false
-        val mm = remembered[camera.id] ?: camera.focal.toFloat()
+        val mm = (kept ?: remembered[camera.id] ?: camera.focal.toFloat()).coerceIn(camera.focals)
         screen.edit { copy(camera = camera, zoom = ZoomState(mm = mm, part = camera.part(mm))) }
     }
 

@@ -18,6 +18,7 @@ import be.elbejjati.camera.model.Recipe
 import be.elbejjati.camera.model.RollSheet
 import be.elbejjati.camera.model.SensorPoint
 import be.elbejjati.camera.model.ShotInfo
+import be.elbejjati.camera.model.ViewFrame
 import be.elbejjati.camera.model.ViewPart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -98,6 +99,9 @@ class Camera2Engine(
 
     /** La dernière session demandée à la caméra ouverte. */
     private var trying: Layout? = null
+
+    /** L'image n'est pas encore au zoom voulu : elle attend avant de se montrer. */
+    private var approaching = false
     private var failures = 0
 
     private val _state = MutableStateFlow(CameraState())
@@ -109,7 +113,7 @@ class Camera2Engine(
     init {
         scope.launch {
             // Lire les caméras prend du temps : l'écran se dessine pendant ce temps-là.
-            _cameras.value = Cameras(catalog.back, catalog.front)
+            offer()
             combine(active, aim) { on, aim -> aim?.camera?.id?.takeIf { on } }.distinctUntilChanged().collectLatest { id ->
                 if (id != null) keepOpen(id)
             }
@@ -122,7 +126,28 @@ class Camera2Engine(
 
     override fun open() {
         active.value = true
-        scope.launch { trials.reopen() }
+        scope.launch {
+            trials.reopen()
+            offer()
+        }
+    }
+
+    /**
+     * La caméra combinée passe d'un objectif à l'autre sans arrêter l'image, à condition de supporter les images entières. Sinon, l'app ouvre
+     * elle-même l'objectif qu'il faut, avec son RAW.
+     */
+    private fun offer() {
+        val back = catalog.back
+        val offered = Cameras(catalog.apart?.takeIf { back != null && !smooth(back) } ?: back, catalog.front)
+        if (offered == _cameras.value) return
+        if (offered.back != back) journal.note("Caméra ${back?.id} : ses objectifs s'ouvrent un par un")
+        _cameras.value = offered
+    }
+
+    private fun smooth(camera: CameraInfo): Boolean {
+        val format = aim.value?.format ?: Format.FOUR_THIRDS
+        val title = Layout.FULL.title(camera.id, format)
+        return Layout.FULL.fits(catalog.spec(camera.id), format) && title !in refused && !trials.avoids(title)
     }
 
     override fun close() {
@@ -167,7 +192,7 @@ class Camera2Engine(
     }
 
     override suspend fun photo(request: PhotoRequest, onStep: (Step) -> Unit): Taken = withContext(dispatcher) {
-        val shooter = shooter { it.photo || it.raw }
+        val shooter = shooter { it.photo || it.own }
         val recipe = request.recipe ?: return@withContext simple(request, onStep)
         try {
             auto(shooter, request, recipe, onStep) ?: simple(request, onStep)
@@ -224,8 +249,8 @@ class Camera2Engine(
             // Au flash, remonter les ombres éclaircirait trop ce qui est tout près.
             recipe = if (burst.lit) recipe.copy(hdr = HdrLevel.OFF) else recipe,
             seen = shown,
-            frame = surveyor.frame(burst.aim.lens, burst.aim.zoom),
-            part = ViewPart.of(aim.format),
+            frame = if (burst.developed) ViewFrame() else surveyor.frame(burst.aim.lens, burst.aim.zoom),
+            part = if (burst.developed) ViewPart.whole(burst.sensor.size) else ViewPart.of(aim.format),
             size = size,
             info = ShotInfo(millis, request.rotation, size.width, size.height, focal = focal, place = request.place),
         )
@@ -273,7 +298,10 @@ class Camera2Engine(
                 watchman.forget()
                 _state.update { it.copy(live = false) }
             }
-            failure?.let { recover(id, it) }
+            failure?.let {
+                offer()
+                recover(id, it)
+            }
         }
     }
 
@@ -317,6 +345,7 @@ class Camera2Engine(
         try {
             coroutineScope {
                 launch {
+                    approach(shooter, spec)
                     // Un doigt sur la réglette change le zoom plus vite que la caméra ne rend ses images.
                     controls.filter { it.camera == null || it.camera == spec.id }.collect {
                         shooter.control(it)
@@ -341,10 +370,29 @@ class Camera2Engine(
         }
     }
 
+    /** Les réglages voulus pour cette caméra. Ceux d'une autre ne la concernent pas. */
+    private fun controls(spec: CameraSpec) = controls.value.takeIf { it.camera == null || it.camera == spec.id } ?: Controls(spec.id)
+
+    /** Les réglages de sa première image. */
+    private fun first(spec: CameraSpec, layout: Layout) = controls(spec).let { if (spec.combined && layout.startsWide) it.copy(zoom = 1f) else it }
+
+    /** Partie de ×1, la session rejoint le zoom voulu dès sa première image. L'écran ne la montre qu'arrivée. */
+    private suspend fun approach(shooter: Shooter, spec: CameraSpec) {
+        val first = first(spec, shooter.layout)
+        approaching = first.zoom != controls(spec).zoom
+        if (!approaching) return
+        shooter.control(first)
+        shooter.await(PATIENCE_MS) { true }
+        val asked = SystemClock.elapsedRealtime()
+        shooter.control(controls(spec))
+        shooter.await(ARRIVING_MS) { it.zoom != first.zoom || controls(spec).zoom == first.zoom }
+        journal.note("Zoom ${controls(spec).zoom} rejoint en ${SystemClock.elapsedRealtime() - asked} ms")
+        approaching = false
+    }
+
     private suspend fun start(device: CameraDevice, spec: CameraSpec, wanted: Wanted): Shooter {
         // La session d'avant s'est terminée sans panne.
         trials.endAll()
-        val parameters = ask("paramètres de session") { Requests(spec).session(device) }
         val layouts = when (wanted.need) {
             Need.VIEW -> whole(spec, wanted.format)
             Need.PLAIN -> listOf(Layout.PHOTO)
@@ -353,6 +401,7 @@ class Camera2Engine(
         for (layout in layouts) {
             val title = layout.title(spec.id, wanted.format)
             val streams = Streams(layout, wanted.surface, spec, wanted.format)
+            val parameters = ask("paramètres de session") { Requests(spec).session(device, first(spec, layout)) }
             used += streams
             // Android ne garantit pas ces quatre flux ensemble : mieux vaut demander avant.
             if (layout == Layout.READY && !device.accepts(streams, executor, parameters)) {
@@ -381,6 +430,7 @@ class Camera2Engine(
         trials.end(title)
         used -= streams
         streams.close()
+        offer()
     }
 
     /**
@@ -388,9 +438,11 @@ class Camera2Engine(
      * propre session, et le viseur s'arrête un instant pour y passer.
      */
     private fun whole(spec: CameraSpec, format: Format): List<Layout> {
+        // Avec du RAW, une caméra combinée ne change plus d'objectif : des images entières valent mieux.
+        val best = if (spec.combined) listOf(Layout.FULL, Layout.AUTO) else listOf(Layout.AUTO, Layout.FULL)
         // Quand celle du mode Auto est restée muette, la suivante l'est aussi sur le Xperia : l'app va droit à la plus simple.
-        val mute = trials.avoids(Layout.AUTO.title(spec.id, format))
-        return Layout.entries.filter { layout ->
+        val mute = best.firstOrNull { it.fits(spec, format) }?.let { trials.avoids(it.title(spec.id, format)) } == true
+        return (best + (Layout.entries - best.toSet())).filter { layout ->
             val title = layout.title(spec.id, format)
             layout.sight && layout.fits(spec, format) && (layout == Layout.PHOTO || title !in refused && !mute && !trials.avoids(title))
         }
@@ -410,8 +462,8 @@ class Camera2Engine(
         _state.update {
             it.copy(
                 camera = spec.id,
-                live = true,
-                raw = trying?.raw == true,
+                live = it.live || !approaching,
+                own = trying?.own == true,
                 trouble = null,
                 lens = lens,
                 focus = reading.sharpness,
@@ -425,6 +477,9 @@ class Camera2Engine(
         const val RELEASE_MS = 700L
         const val READY_MS = 6_000L
         const val CONTROL_MS = 16L
+
+        /** Le zoom demandé se voit environ 300 ms plus tard. */
+        const val ARRIVING_MS = 900L
         const val AGAIN_MS = 400L
         const val QUIET_TRIES = 4
 

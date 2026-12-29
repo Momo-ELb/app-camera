@@ -1,26 +1,30 @@
 # Ce que la caméra du Xperia 1 VIII fait vraiment
 
-Mesuré par le diagnostic (0.1.0 à 0.3.0) et par le journal de l'app sur un XQ-GE74 sous Android 17, les 28 et 29 décembre 2026. À lire
+Mesuré par le diagnostic (0.1.0 à 0.3.1) et par le journal de l'app sur un XQ-GE74 sous Android 17, les 28 et 29 décembre 2026. À lire
 avant d'écrire du code caméra : plusieurs demandes acceptées ailleurs bloquent ce téléphone.
 
 ## Caméras
 
 | Id | Rôle | Équivalent | Pose | ISO | Focus | Première image |
 | --- | --- | --- | --- | --- | --- | --- |
-| 0 | Les trois objectifs arrière combinés | zoom 0,697 à 17,99 | celle de l'objectif actif | | | 570 ms |
+| 0 | Les trois objectifs arrière combinés, niveau FULL | zoom 0,697 à 17,99 | celle de l'objectif actif | | | 570 ms |
 | 1 | Selfie | | 1/8000 s à 1/4 s | 64 à 3200 | fixe | 390 ms |
 | 2 | Principal | 24 mm, f/1.9 | 1/8000 s à 1 s | 25 à 3200 | dès 10 cm | 530 ms |
 | 3 | Téléobjectif, niveau LIMITED | 70 mm, f/2.9 | 1/8000 s à 1/10 s | 50 à 3200 | dès 15 cm | 480 ms |
 | 4 | Ultra grand-angle | 16 mm, f/2.0 | 1/8000 s à 1/10 s | 50 à 3200 | dès 5 cm | 470 ms |
 
 - Correction d'exposition : de −2 à +2 EV, par pas de 1/12.
-- Sur la caméra 0, l'ultra grand-angle sert sous ×1, le principal jusqu'à ×2,9 et le téléobjectif dès ×3. À 70 mm (×2,92), c'est donc
-  encore le principal, recadré. Android donne l'objectif actif (`LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID`).
+- Sur la caméra 0, l'ultra grand-angle sert sous ×1, le principal jusqu'à ×2,9 et le téléobjectif dès ×3. À 70 mm (×2,92), ce serait donc
+  encore le principal, recadré : l'app demande ×3 pour sa focale gravée de 70 mm (`Lens.from`). Android donne l'objectif actif
+  (`LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID`), avec un peu d'avance sur le zoom de la même réponse.
+- La caméra 0 change d'objectif sans arrêter l'image, tant qu'aucun RAW n'est demandé. Ses images entières (YUV 4000 × 3000) acceptent une
+  courbe de 64 points, et l'arrêt de la réduction de bruit et de la netteté.
 - Passer d'une caméra à l'autre prend 0,65 à 0,75 s : 290 à 350 ms pour fermer et ouvrir, 7 à 30 ms pour la session, puis 320 à 400 ms
   jusqu'à la première image. `abortCaptures` avant de fermer n'y change rien. La première image RAW arrive 400 ms après l'ouverture de la session.
 - Un zoom demandé se voit environ 300 ms plus tard.
 - Au plus près, le focus annonce exactement 10 dioptries (principal), 6,67 (téléobjectif) et 20 (ultra grand-angle).
-- L'avant et l'arrière s'ouvrent ensemble (caméras 0 et 1). C'est la seule paire qu'Android annonce.
+- L'avant et l'arrière s'ouvrent ensemble (caméras 0 et 1). C'est la seule paire qu'Android annonce, et la seule possible : deux objectifs
+  arrière ensemble, ou la caméra 0 avec l'un d'eux, sont refusés (« trop de caméras ouvertes »).
 
 ## Ce qu'il ne faut jamais faire
 
@@ -35,8 +39,11 @@ avant d'écrire du code caméra : plusieurs demandes acceptées ailleurs bloquen
   suffit donc pas : seule la première image dit qu'une session marche.
 - **Changer d'objectif sur la caméra 0 pendant que le RAW tourne.** Elle devient muette, sans erreur, quelle que soit la vitesse imposée.
   Android prévoit d'ailleurs qu'une caméra combinée à qui l'on demande du RAW reste sur son objectif d'origine
-  ([documentation](https://source.android.com/docs/core/camera/multi-camera)). Demander à la caméra 0 le RAW de chaque objectif est
-  refusé. L'app ouvre donc la caméra de chaque objectif : seuls, tous zooment à 30 images par seconde avec leur RAW.
+  ([documentation](https://source.android.com/docs/core/camera/multi-camera)). Avec un flux RAW seulement prévu dans la session, elle reste
+  sur le principal à tous les zooms, et l'image s'arrête 0,3 à 0,6 s à chaque demande. Le RAW de chaque objectif lui est refusé. Seuls, en
+  revanche, tous zooment à 30 images par seconde avec leur RAW.
+- **Ouvrir déjà zoomée une session lourde de la caméra 0.** À ×3,5 avec du RAW, une seule image ; à ×8,3 avec le JPEG et le YUV entiers,
+  aucune. Partir de ×1, puis zoomer.
 - **Attendre une réponse sans limite.** Une session peut devenir muette. L'app compte les images, en change quand le silence dure, et
   s'en souvient (`Pulse`, `Trials`).
 - **Compter sur un retour à la normale.** La tone curve et la white balance manuelles restent en place quand on cesse de les

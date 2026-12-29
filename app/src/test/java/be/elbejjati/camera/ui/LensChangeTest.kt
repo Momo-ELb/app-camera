@@ -9,8 +9,8 @@ import be.elbejjati.camera.model.BurstSpeed
 import be.elbejjati.camera.model.LensRole
 import be.elbejjati.camera.model.SensorPoint
 import be.elbejjati.camera.model.ZoomScale
+import be.elbejjati.camera.support.APART_CAMERA
 import be.elbejjati.camera.support.BACK_CAMERA
-import be.elbejjati.camera.support.COMBINED_CAMERA
 import be.elbejjati.camera.support.FRONT_CAMERA
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,10 +19,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** L'app ouvre elle-même l'objectif qu'il faut : le bon, une seule fois, et sans jamais montrer de trou. */
+/** Quand l'app ouvre elle-même l'objectif qu'il faut : le bon, une seule fois, et sans jamais montrer de trou. */
 @RunWith(AndroidJUnit4::class)
 class LensChangeTest {
-    private val scale = ZoomScale(BACK_CAMERA.focals, BACK_CAMERA.lenses)
+    private val apart = Cameras(APART_CAMERA, FRONT_CAMERA)
+    private val scale = ZoomScale(APART_CAMERA.focals, APART_CAMERA.lenses)
 
     private fun Bench.touch(mm: Float) = model.zoom.touch(scale.position(mm))
 
@@ -41,14 +42,14 @@ class LensChangeTest {
     }
 
     @Test
-    fun `à l'ouverture, l'app prend le principal`() = onBench {
+    fun `à l'ouverture, l'app prend le principal`() = onBench(cameras = apart) {
         open()
         opened("2", zoom = 1f)
         assertEquals(LensRole.MAIN, state.zoom.lens?.role)
     }
 
     @Test
-    fun `étant donné une focale touchée, quand un autre objectif la donne, alors il s'ouvre aussitôt et sans détour`() = onBench {
+    fun `étant donné une focale touchée, quand un autre objectif la donne, alors il s'ouvre aussitôt et sans détour`() = onBench(cameras = apart) {
         open()
         touch(70f)
         settle()
@@ -62,7 +63,7 @@ class LensChangeTest {
     }
 
     @Test
-    fun `le mouvement dure le temps qu'un autre objectif s'ouvre, et va plus vite quand il n'y a rien à ouvrir`() = onBench {
+    fun `le mouvement dure le temps qu'un autre objectif s'ouvre, et va plus vite quand il n'y a rien à ouvrir`() = onBench(cameras = apart) {
         open()
         touch(35f)
         elapse(200)
@@ -75,7 +76,7 @@ class LensChangeTest {
     }
 
     @Test
-    fun `étant donné un zoom qui suit le doigt, alors l'objectif en place recadre, et change quand le doigt s'arrête`() = onBench {
+    fun `étant donné un zoom qui suit le doigt, alors l'objectif en place recadre, et change quand le doigt s'arrête`() = onBench(cameras = apart) {
         open()
         drag(*FloatArray(20) { 1.08f })
         opened("2", zoom = state.zoom.mm / 24)
@@ -87,7 +88,7 @@ class LensChangeTest {
     }
 
     @Test
-    fun `étant donné un cadrage que l'objectif en place ne montre pas, alors le suivant s'ouvre sans attendre`() = onBench {
+    fun `étant donné un cadrage que l'objectif en place ne montre pas, alors le suivant s'ouvre sans attendre`() = onBench(cameras = apart) {
         open()
         drag(0.8f)
         opened("4", zoom = 19.2f / 16)
@@ -98,7 +99,7 @@ class LensChangeTest {
     }
 
     @Test
-    fun `étant donné une caméra qui s'ouvre, quand le doigt repart, alors elle finit de s'ouvrir`() = onBench {
+    fun `étant donné une caméra qui s'ouvre, quand le doigt repart, alors elle finit de s'ouvrir`() = onBench(cameras = apart) {
         open()
         engine.mute = true
         drag(0.8f, 1.6f)
@@ -108,7 +109,7 @@ class LensChangeTest {
     }
 
     @Test
-    fun `étant donné un doigt qui interrompt le mouvement, alors l'objectif suit la focale où il s'arrête`() = onBench {
+    fun `étant donné un doigt qui interrompt le mouvement, alors l'objectif suit la focale où il s'arrête`() = onBench(cameras = apart) {
         open()
         touch(70f)
         elapse(20)
@@ -119,7 +120,7 @@ class LensChangeTest {
     }
 
     @Test
-    fun `étant donné un changement d'objectif, alors la dernière image reste jusqu'à celle du suivant`() = onBench {
+    fun `étant donné un changement d'objectif, alors la dernière image reste jusqu'à celle du suivant`() = onBench(cameras = apart) {
         open()
         engine.mute = true
         touch(70f)
@@ -145,7 +146,7 @@ class LensChangeTest {
     }
 
     @Test
-    fun `étant donné un aller-retour plus rapide que la caméra, alors elle n'a pas bougé et son image compte toujours`() = onBench {
+    fun `étant donné un aller-retour plus rapide que la caméra, alors elle n'a pas bougé et son image compte toujours`() = onBench(cameras = apart) {
         open()
         engine.late = true
         touch(70f)
@@ -158,7 +159,7 @@ class LensChangeTest {
     }
 
     @Test
-    fun `étant donné un objectif qui n'arrive pas, alors l'image figée s'efface et l'app le dit`() = onBench {
+    fun `étant donné un objectif qui n'arrive pas, alors l'image figée s'efface et l'app le dit`() = onBench(cameras = apart) {
         open()
         engine.mute = true
         touch(70f)
@@ -170,7 +171,7 @@ class LensChangeTest {
     }
 
     @Test
-    fun `une panne ou une app quittée n'attendent pas pour effacer l'image`() = onBench {
+    fun `une panne ou une app quittée n'attendent pas pour effacer l'image`() = onBench(cameras = apart) {
         open()
         engine.mute = true
         touch(70f)
@@ -190,7 +191,7 @@ class LensChangeTest {
     }
 
     @Test
-    fun `une rafale garde son objectif jusqu'au bout`() = onBench {
+    fun `une rafale garde son objectif jusqu'au bout`() = onBench(cameras = apart) {
         open()
         drag(4f)
         model.shutter.slide(BurstSpeed.SLOW)
@@ -202,7 +203,7 @@ class LensChangeTest {
     }
 
     @Test
-    fun `une série de photos continue pendant qu'un objectif s'ouvre`() = onBench {
+    fun `une série de photos continue pendant qu'un objectif s'ouvre`() = onBench(cameras = apart) {
         open().model.timer(Timer(seconds = 2, photos = 3))
         model.shutter.press()
         elapse(2_100)
@@ -213,7 +214,7 @@ class LensChangeTest {
     }
 
     @Test
-    fun `la macro ouvre l'ultra grand-angle au même cadrage, attend qu'il soit au point, puis rend la main`() = onBench {
+    fun `la macro ouvre l'ultra grand-angle au même cadrage, attend qu'il soit au point, puis rend la main`() = onBench(cameras = apart) {
         fun says(state: CameraState) {
             engine.state.value = state
             elapse(600)
@@ -233,7 +234,7 @@ class LensChangeTest {
     }
 
     @Test
-    fun `imposer l'objectif déjà ouvert n'arrête pas l'image`() = onBench {
+    fun `imposer l'objectif déjà ouvert n'arrête pas l'image`() = onBench(cameras = apart) {
         open().model.zoom.toggleLens()
         settle()
         assertTrue(state.live)
@@ -247,7 +248,7 @@ class LensChangeTest {
     }
 
     @Test
-    fun `changer d'objectif rend le focus à l'automatique`() = onBench {
+    fun `changer d'objectif rend le focus à l'automatique`() = onBench(cameras = apart) {
         open().model.focus.hold(SensorPoint(0.3f, 0.6f))
         elapse(1_000)
         touch(70f)
@@ -257,7 +258,7 @@ class LensChangeTest {
     }
 
     @Test
-    fun `revenir du selfie retrouve l'objectif et le cadrage`() = onBench {
+    fun `revenir du selfie retrouve l'objectif et le cadrage`() = onBench(cameras = apart) {
         open()
         touch(140f)
         elapse(700)
@@ -270,15 +271,32 @@ class LensChangeTest {
     }
 
     @Test
-    fun `quand le téléphone ne montre que la caméra combinée, elle seule sert`() = onBench(cameras = Cameras(COMBINED_CAMERA, FRONT_CAMERA)) {
+    fun `quand la caméra combinée ne suit pas, l'app ouvre ses objectifs un par un, sans perdre le cadrage`() = onBench {
         open()
-        touch(70f)
-        elapse(500)
-        opened("0", zoom = 70f / 24)
-        model.zoom.macroOn()
+        model.zoom.touch(ZoomScale(BACK_CAMERA.focals, BACK_CAMERA.lenses).position(140f))
+        elapse(400)
+        opened("0", zoom = 6.0024f)
+        engine.cameras.value = apart
         settle()
-        assertEquals("la macro reste un zoom", 0.99f, engine.controls.zoom, 0.001f)
-        assertEquals(listOf("0"), engine.visited)
-        assertNull(state.zoom.part)
+        opened("3", zoom = 2f)
+        assertEquals(140f, state.zoom.mm, 0f)
+        assertTrue(state.live)
+        engine.cameras.value = Cameras(BACK_CAMERA, FRONT_CAMERA)
+        settle()
+        opened("0", zoom = 6.0024f)
+        assertNull("elle choisit elle-même", state.zoom.part)
+    }
+
+    @Test
+    fun `en selfie, ce qui change pour l'arrière attend le retour`() = onBench {
+        open().model.flip()
+        settle()
+        engine.cameras.value = apart
+        settle()
+        opened("1", zoom = 1f)
+        model.flip()
+        settle()
+        opened("2", zoom = 1f)
+        assertEquals(listOf("0", "1", "2"), engine.visited)
     }
 }

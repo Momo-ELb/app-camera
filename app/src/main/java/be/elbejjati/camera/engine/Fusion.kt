@@ -6,17 +6,22 @@ import be.elbejjati.camera.model.Glance
 import be.elbejjati.camera.model.RawSensor
 import be.elbejjati.camera.model.Recipe
 import be.elbejjati.camera.model.RollSheet
+import be.elbejjati.camera.model.ViewCurve
 import be.elbejjati.camera.model.ViewFrame
 import java.nio.ByteBuffer
 
 /**
- * Une image RAW à assembler.
+ * Une image à assembler : RAW, ou déjà développée par le téléphone avec la courbe de l'app. La première a un plan, la seconde trois.
  *
- * @param stride octets d'une ligne à la suivante.
  * @param exposure lumière enregistrée, dans une unité commune à la rafale.
  * @param preference chance de servir de référence : 0 pour jamais, 1 pour l'instant de l'appui.
  */
-class RawShot(val pixels: ByteBuffer, val stride: Int, val exposure: Float, val preference: Float)
+class RawShot(image: Image, val exposure: Float, val preference: Float) {
+    val planes: List<ByteBuffer> = image.planes.map { it.buffer }
+
+    /** Octets d'une ligne à la suivante, puis la même chose pour les couleurs, et d'une couleur à la suivante. */
+    val strides: List<Int> = image.planes.run { listOf(first().rowStride, last().rowStride, last().pixelStride) }
+}
 
 /** Bruit attendu d'une image : variance = shot × lumière + read, en part du blanc. */
 class RawNoise(val shot: Float, val read: Float)
@@ -26,18 +31,19 @@ class Fusion {
     /**
      * Aligne et assemble une rafale. Les images peuvent être rendues à la caméra dès que la fonction rend la main.
      *
-     * @param colors gains du rouge, du vert et du bleu, puis la matrice vers le sRGB, ligne par ligne.
+     * @param colors gains du rouge, du vert et du bleu, puis la matrice vers le sRGB, ligne par ligne. Une image développée les a déjà.
      * @param progress quatre octets où lire, pendant ce temps, le nombre d'images déjà assemblées.
      */
     fun assemble(shots: List<RawShot>, sensor: RawSensor, noise: RawNoise, colors: FloatArray, progress: ByteBuffer? = null): Negative {
         val address = assemble(
-            images = Array(shots.size) { shots[it].pixels },
-            strides = IntArray(shots.size) { shots[it].stride },
+            planes = shots.flatMap { it.planes }.toTypedArray(),
+            strides = shots.flatMap { it.strides }.toIntArray(),
             exposures = FloatArray(shots.size) { shots[it].exposure },
             preferences = FloatArray(shots.size) { shots[it].preference },
             sensor = sensor.numbers(),
             levels = sensor.levels(noise),
             colors = colors,
+            curve = ViewCurve.undone,
             progress = progress,
         )
         return Negative(address)
@@ -45,7 +51,7 @@ class Fusion {
 
     /** Montre une image seule, telle que le capteur l'a vue, à la taille de [into]. Bien plus rapide qu'une photo. */
     fun glimpse(shot: RawShot, sensor: RawSensor, noise: RawNoise, sheet: RollSheet, into: Bitmap) =
-        glimpse(shot.pixels, shot.stride, sensor.numbers(), sensor.levels(noise), sheet.colors.toFloatArray(), sheet.seen ?: UNKNOWN, sheet.view(), into)
+        glimpse(shot.planes.toTypedArray(), shot.strides.toIntArray(), sensor.numbers(), sensor.levels(noise), sheet.colors.toFloatArray(), ViewCurve.undone, sheet.seen ?: UNKNOWN, sheet.view(), into)
 
     /** Retrouve une rafale assemblée d'après ses octets. @throws IllegalArgumentException s'ils sont abîmés. */
     fun unpack(bytes: ByteArray): Negative = Negative(unpackAll(bytes))
@@ -97,10 +103,10 @@ class Fusion {
     }
 
     @Suppress("LongParameterList")
-    private external fun assemble(images: Array<ByteBuffer>, strides: IntArray, exposures: FloatArray, preferences: FloatArray, sensor: IntArray, levels: FloatArray, colors: FloatArray, progress: ByteBuffer?): Long
+    private external fun assemble(planes: Array<ByteBuffer>, strides: IntArray, exposures: FloatArray, preferences: FloatArray, sensor: IntArray, levels: FloatArray, colors: FloatArray, curve: FloatArray, progress: ByteBuffer?): Long
 
     @Suppress("LongParameterList")
-    private external fun glimpse(image: ByteBuffer, stride: Int, sensor: IntArray, levels: FloatArray, colors: FloatArray, seen: Float, view: FloatArray, bitmap: Bitmap)
+    private external fun glimpse(planes: Array<ByteBuffer>, strides: IntArray, sensor: IntArray, levels: FloatArray, colors: FloatArray, curve: FloatArray, seen: Float, view: FloatArray, bitmap: Bitmap)
     private external fun describe(negative: Long): FloatArray
 
     @Suppress("LongParameterList")

@@ -14,7 +14,7 @@ class MacroWatch(private val camera: CameraInfo) {
     /** La caméra peut-elle s'approcher plus avec un autre objectif ? */
     val possible: Boolean = main != null && wide != null && wide.nearest > main.nearest && camera.zoom.start < 1f
 
-    /** Focale de la macro sur la caméra combinée : juste sous le principal, là où elle prend encore l'ultra grand-angle. */
+    /** Focale de la macro sur la caméra combinée : le principal ne couvre plus ce champ, elle prend donc l'ultra grand-angle. */
     val focal: Float get() = camera.focal * JUST_BELOW
 
     /** En dessous de cette mise au point, en dioptries, le sujet s'est vraiment éloigné. */
@@ -55,7 +55,7 @@ class MacroWatch(private val camera: CameraInfo) {
         const val COMBINED_ZOOM = 1.05f
         const val OWN_ZOOM = 2f
         const val EDGE_MM = 0.5f
-        const val JUST_BELOW = 0.99f
+        const val JUST_BELOW = 0.96f
         const val AT_LIMIT = 0.98f
         const val NEAR_LIMIT = 0.9f
         const val FAR_AGAIN = 0.7f

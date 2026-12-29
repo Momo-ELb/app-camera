@@ -35,13 +35,13 @@ class PulseTest {
         return failure
     }
 
-    private fun TestScope.pulse(raws: Boolean) = Pulse(raws) { testScheduler.currentTime }
+    private fun TestScope.pulse(raws: Boolean) = Pulse("RAW".takeIf { raws }) { testScheduler.currentTime }
 
     private suspend fun images(pulse: Pulse, raw: Boolean) {
         while (true) {
             pulse.beat()
             pulse.look()
-            if (raw) pulse.raw()
+            if (raw) pulse.keep()
             delay(33)
         }
     }
@@ -57,7 +57,7 @@ class PulseTest {
     fun `étant donné un viseur sans ses images RAW, quand elles sont demandées, alors la session est en panne`() = runTest {
         val pulse = pulse(raws = true)
         val failure = guarded(pulse, 6_000) {
-            pulse.expectRaw(true)
+            pulse.expectKept(true)
             images(pulse, raw = false)
         }
         assertTrue("$failure", failure.orEmpty().startsWith("aucune image RAW"))
@@ -77,7 +77,7 @@ class PulseTest {
         assertNull(
             guarded(pulse, 30_000) {
                 delay(500)
-                pulse.expectRaw(true)
+                pulse.expectKept(true)
                 delay(100)
                 images(pulse, raw = true)
             },
@@ -123,10 +123,10 @@ class PulseTest {
     fun `étant donné des images RAW qui s'arrêtent seules, alors leur silence se remarque aussi vite`() = runTest {
         val pulse = pulse(raws = true)
         val failure = guarded(pulse, 5_000) {
-            pulse.expectRaw(true)
+            pulse.expectKept(true)
             repeat(60) {
                 pulse.beat()
-                pulse.raw()
+                pulse.keep()
                 delay(33)
             }
             images(pulse, raw = false)

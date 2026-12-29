@@ -110,7 +110,7 @@ class FakeEngine(found: Cameras? = Cameras(BACK_CAMERA, FRONT_CAMERA), private v
     /** Comme la vraie : des images dès que l'app est ouverte et qu'une caméra est choisie. */
     fun start() {
         val camera = aim?.camera ?: return
-        if (opened && !mute) state.update { it.copy(camera = camera.id, live = true, raw = true, lens = camera.lenses.singleOrNull()?.id ?: "2", brightness = 10f) }
+        if (opened && !mute) state.update { it.copy(camera = camera.id, live = true, own = true, lens = camera.lenses.singleOrNull()?.id ?: "2", brightness = 10f) }
     }
 
     override fun close() {
@@ -131,6 +131,9 @@ class FakeEngine(found: Cameras? = Cameras(BACK_CAMERA, FRONT_CAMERA), private v
 
     override fun control(controls: Controls) {
         this.controls = controls
+        // La caméra combinée passe d'un objectif à l'autre sans s'arrêter.
+        val taken = aim?.camera?.lenses?.filter { it.from in 0.01f..controls.zoom }?.maxByOrNull { it.from } ?: return
+        if (state.value.live) state.update { it.copy(lens = taken.id) }
     }
 
     override fun look(lookout: Lookout) {

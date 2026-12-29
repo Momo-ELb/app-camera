@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.hypot
 import kotlin.math.log2
 
 /** Ce que le mode Auto décide avant de photographier : combien d'images, quelles poses, quelle vitesse, quel recadrage. */
@@ -93,6 +94,9 @@ class AutoPlanTest {
             val part = ViewPart.of(format)
             assertEquals("$format", format.ratio, part.width / part.height, 1e-4f)
             assertTrue("$format reste dans l'image", part.width <= 0.8f && part.height <= 0.6f + 1e-6f)
+            val whole = ViewPart.whole(Pixels(4000, (4000 / format.ratio).toInt()))
+            assertEquals("$format, déjà recadrée par le téléphone", format.ratio, whole.width / whole.height, 2e-3f)
+            assertEquals("ses coins sont à une demi-diagonale", 1f, hypot(whole.width, whole.height), 1e-4f)
         }
     }
 

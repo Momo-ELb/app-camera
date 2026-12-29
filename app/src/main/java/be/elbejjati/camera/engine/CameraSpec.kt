@@ -22,6 +22,7 @@ import be.elbejjati.camera.model.Pixels
 import be.elbejjati.camera.model.PoseLimits
 import be.elbejjati.camera.model.RawSensor
 import be.elbejjati.camera.model.Sizes
+import be.elbejjati.camera.model.ViewCurve
 
 /** Ce qu'une caméra annonce, réduit à ce que l'app utilise. */
 class CameraSpec(val id: String, private val info: CameraCharacteristics) {
@@ -59,6 +60,13 @@ class CameraSpec(val id: String, private val info: CameraCharacteristics) {
         info[CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES]?.toSet().orEmpty()
     val fineEdges: Boolean = CameraMetadata.EDGE_MODE_HIGH_QUALITY in
         info[CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES]?.toSet().orEmpty()
+
+    /** Le téléphone développe ses images avec la courbe que l'app lui donne : elle peut alors en retrouver la lumière. */
+    private val takesCurve: Boolean = CameraMetadata.TONEMAP_MODE_CONTRAST_CURVE in info[CameraCharacteristics.TONEMAP_AVAILABLE_TONE_MAP_MODES]?.toSet().orEmpty() &&
+        (info[CameraCharacteristics.TONEMAP_MAX_CURVE_POINTS] ?: 0) >= ViewCurve.POINTS
+    val noNoiseReduction: Boolean = CameraMetadata.NOISE_REDUCTION_MODE_OFF in
+        info[CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES]?.toSet().orEmpty()
+    val noEdges: Boolean = CameraMetadata.EDGE_MODE_OFF in info[CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES]?.toSet().orEmpty()
     private val sessionKeys: Set<CaptureRequest.Key<*>> = info.availableSessionKeys?.toSet().orEmpty()
     private val requestKeys: Set<CaptureRequest.Key<*>> = info.availableCaptureRequestKeys.toSet()
 
@@ -84,6 +92,7 @@ class CameraSpec(val id: String, private val info: CameraCharacteristics) {
     val rate: Range<Int>? = info[CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES]
         ?.filter { it.upper == PREVIEW_RATE }?.minByOrNull { if (it.lower < SLOWEST_RATE) PREVIEW_RATE else it.lower }
     val rateInSession: Boolean = CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE in sessionKeys
+    val zoomInSession: Boolean = CaptureRequest.CONTROL_ZOOM_RATIO in sessionKeys
 
     /** Champ entier de l'objectif, en focale équivalente non arrondie : deux objectifs se comparent au pixel près. */
     val exactFocal: Float
@@ -97,6 +106,13 @@ class CameraSpec(val id: String, private val info: CameraCharacteristics) {
 
     /** Ce que montrent les images RAW, ou null si la caméra n'en donne pas que l'app sache lire. */
     val raw: RawSensor? = if (has(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_RAW)) sensor() else null
+
+    /**
+     * Les images entières que le téléphone développe à notre façon, lues comme celles d'un capteur dont les couleurs sont déjà justes. Null si
+     * leur lumière ne peut pas être retrouvée.
+     */
+    fun developed(format: Format): RawSensor? =
+        burstSize(format)?.takeIf { takesCurve }?.let { RawSensor(Pixels(it.width, it.height), MOSAICS.values.first(), black = 0f, white = 1f) }
 
     private fun sensor(): RawSensor? {
         val size = map?.getOutputSizes(ImageFormat.RAW_SENSOR).pixels().maxByOrNull { it.area } ?: return null
@@ -141,7 +157,9 @@ class CameraSpec(val id: String, private val info: CameraCharacteristics) {
 
     fun has(capability: Int): Boolean = info[CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES]?.contains(capability) == true
 
-    fun lens(role: LensRole) = Lens(id, role, focal, nearest, info[CameraCharacteristics.LENS_INFO_AVAILABLE_APERTURES]?.firstOrNull() ?: 0f)
+    /** @param from zoom où la caméra combinée prend cet objectif, ou 0 s'il est seul. */
+    fun lens(role: LensRole, from: Float = 0f) =
+        Lens(id, role, focal, nearest, info[CameraCharacteristics.LENS_INFO_AVAILABLE_APERTURES]?.firstOrNull() ?: 0f, from)
 
     fun describe(facing: Facing, lenses: List<Lens>, single: Boolean = false) = CameraInfo(
         id = id,

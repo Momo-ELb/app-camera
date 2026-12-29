@@ -1,6 +1,7 @@
 #include "photo.h"
 
 #include "fast.h"
+#include "reader.h"
 
 namespace fusion {
 namespace {
@@ -176,12 +177,16 @@ void develop(const Negative& negative, const Light& light, const Style& style, c
 
 void glimpse(const Shot& shot, const Sensor& sensor, const Light& light, float seen, const View& view, uint8_t* out, int width, int height, int stride, const Crew& crew) {
     Negative alone{sensor.mosaic, Plane<uint16_t>(sensor.width, sensor.height), Plane<uint8_t>(sensor.width / 2, sensor.height / 2), {sensor.noise}};
-    const float scale = 1 / (sensor.white - sensor.black);
-    crew.rows(sensor.height, [&](int from, int to) {
+    crew.rows(alone.weight.height(), [&](int from, int to) {
+        const Reader reader(shot, sensor, nullptr);
+        Line line(alone.weight.width());
         for (int y = from; y < to; ++y) {
-            const uint16_t* in = shot.pixels + static_cast<size_t>(y) * shot.stride;
-            uint16_t* q = alone.roots.row(y);
-            for (int x = 0; x < sensor.width; ++x) q[x] = static_cast<uint16_t>(static_cast<int>(std::sqrt(std::clamp((static_cast<float>(in[x]) - sensor.black) * scale, 0.f, 1.f)) * 65535.f + .5f));
+            reader.line(y, line);
+            for (int k = 0; k < 4; ++k) {
+                const float* p = line.of(k);
+                uint16_t* q = alone.roots.row(2 * y + (k >> 1)) + (k & 1);
+                for (int x = 0; x < alone.weight.width(); ++x) q[2 * x] = static_cast<uint16_t>(static_cast<int>(std::sqrt(std::clamp(p[x], 0.f, 1.f)) * 65535.f + .5f));
+            }
         }
     });
     for (int y = 0; y < alone.weight.height(); ++y) std::fill_n(alone.weight.row(y), alone.weight.width(), uint8_t{16});

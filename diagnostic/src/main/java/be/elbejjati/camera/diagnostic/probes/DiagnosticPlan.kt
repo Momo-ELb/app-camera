@@ -75,9 +75,10 @@ class DiagnosticPlan(context: Context, private val lab: CameraLab, files: Measur
         fun test(id: String, seconds: Int, risky: Boolean = false, measure: suspend (ProbeProgress) -> JsonObject) =
             Probe("$id.${logical.id}", ProbeTitle.ZOOM_FULL, logical.id, seconds, risky = risky, measure = measure)
         return listOf(
-            test("fullzoom", seconds = 12) { full.glides(logical) },
+            test("fullzoom", seconds = 20) { full.glides(logical) },
             test("fullcompare", seconds = 18) { full.compare(logical, singles, it) },
             test("fullswap", seconds = 9, risky = true) { full.swaps(logical, singles, it) },
+            test("fullstart", seconds = 5, risky = true) { full.starts(logical, it) },
         )
     }
 

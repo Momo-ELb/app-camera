@@ -8,10 +8,10 @@ import java.util.concurrent.atomic.AtomicInteger
  * Les signes de vie d'une session. Le téléphone peut l'accepter, puis ne plus rien envoyer sans le dire : l'app attendrait toujours, et
  * l'écran resterait vide.
  *
- * @param raws la session a aussi des images RAW à donner.
+ * @param kept nom des images que la session donne aussi pour les photos, ou null si elle n'en a pas.
  * @param clock temps d'éveil, en millisecondes : le sommeil du téléphone ne compte pas.
  */
-class Pulse(private val raws: Boolean, private val clock: () -> Long = SystemClock::uptimeMillis) {
+class Pulse(private val kept: String?, private val clock: () -> Long = SystemClock::uptimeMillis) {
     private val born = clock()
     private var first: Long? = null
     private var last = born
@@ -21,19 +21,19 @@ class Pulse(private val raws: Boolean, private val clock: () -> Long = SystemClo
     /** Le plus long silence entre deux images du viseur. */
     private var longest = 0L
 
-    /** Depuis quand le viseur demande des images RAW, ou null s'il n'en demande pas. */
-    private var rawWanted: Long? = null
-    private var rawAsked: Long? = null
+    /** Depuis quand la session doit aussi donner ces images-là, ou null si elle ne le doit pas. */
+    private var keptWanted: Long? = null
+    private var keptAsked: Long? = null
 
-    // Les images RAW et celles de l'analyse arrivent sur d'autres fils.
+    // Elles arrivent sur un autre fil, et celles de l'analyse aussi.
     private val looks = AtomicInteger()
 
     @Volatile
-    private var firstRaw: Long? = null
+    private var firstKept: Long? = null
 
     @Volatile
-    private var lastRaw = 0L
-    private val rawBeats = AtomicInteger()
+    private var lastKept = 0L
+    private val keptBeats = AtomicInteger()
 
     /** Une image du viseur est arrivée. */
     fun beat() {
@@ -53,15 +53,15 @@ class Pulse(private val raws: Boolean, private val clock: () -> Long = SystemClo
         looks.incrementAndGet()
     }
 
-    fun raw() {
-        lastRaw = clock()
-        if (firstRaw == null) firstRaw = lastRaw
-        rawBeats.incrementAndGet()
+    fun keep() {
+        lastKept = clock()
+        if (firstKept == null) firstKept = lastKept
+        keptBeats.incrementAndGet()
     }
 
-    fun expectRaw(wanted: Boolean) {
-        rawWanted = if (wanted) rawWanted ?: clock() else null
-        rawAsked = rawAsked ?: rawWanted
+    fun expectKept(wanted: Boolean) {
+        keptWanted = if (wanted) keptWanted ?: clock() else null
+        keptAsked = keptAsked ?: keptWanted
     }
 
     /**
@@ -80,7 +80,7 @@ class Pulse(private val raws: Boolean, private val clock: () -> Long = SystemClo
             // Le fil de la caméra était peut-être occupé, et des réponses attendent leur tour : on regarde deux fois.
             doubts = if (missing == null) 0 else doubts + 1
             if (doubts > 1) throw CameraFailure(Trouble.FAILED, "$missing ($this)")
-            if (!proven && first != null && (!raws || firstRaw != null)) {
+            if (!proven && first != null && (kept == null || firstKept != null)) {
                 proven = true
                 onProven()
             }
@@ -90,11 +90,11 @@ class Pulse(private val raws: Boolean, private val clock: () -> Long = SystemClo
     private fun missing(patience: Long): String? {
         val now = clock()
         val usual = tolerated(patience)
-        val wanted = rawWanted
-        val raw = if (wanted != null && lastRaw < wanted) patience else usual
+        val wanted = keptWanted
+        val late = if (wanted != null && lastKept < wanted) patience else usual
         return when {
             now - last > usual -> "aucune image du viseur en $usual ms"
-            wanted != null && now - maxOf(wanted, lastRaw) > raw -> "aucune image RAW en $raw ms"
+            wanted != null && now - maxOf(wanted, lastKept) > late -> "aucune image $kept en $late ms"
             else -> null
         }
     }
@@ -107,11 +107,11 @@ class Pulse(private val raws: Boolean, private val clock: () -> Long = SystemClo
 
     /** Délais des premières images, pour le journal. */
     val start: String
-        get() = "première image en ${first?.minus(born)} ms" + rawAsked?.let { asked -> firstRaw?.let { ", première RAW en ${it - asked} ms" } }.orEmpty()
+        get() = "première image en ${first?.minus(born)} ms" + keptAsked?.let { asked -> firstKept?.let { ", première $kept en ${it - asked} ms" } }.orEmpty()
 
     /** Ce qui est arrivé depuis le début, pour le journal. */
     override fun toString() =
-        "${(clock() - born) / SECOND_MS} s, images : $beats, analyse : ${looks.get()}, RAW : ${rawBeats.get()}, ratées : $misses, plus long silence : $longest ms"
+        "${(clock() - born) / SECOND_MS} s, images : $beats, analyse : ${looks.get()}${kept?.let { ", $it : ${keptBeats.get()}" }.orEmpty()}, ratées : $misses, plus long silence : $longest ms"
 
     private companion object {
         const val PACE_MS = 250L

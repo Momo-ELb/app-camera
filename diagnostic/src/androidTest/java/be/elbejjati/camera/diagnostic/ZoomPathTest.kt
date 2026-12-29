@@ -83,6 +83,7 @@ class ZoomPathTest {
         val full = FullProbes(lab, MeasureFiles(folder))
         val glides = told("glides", full.glides(combined))
         assertTrue("$glides", listOf("usual", "neutral").all { name -> (glides.getValue(name) as JsonObject).getValue("full").jsonPrimitive.int > 10 })
+        assertEquals(18, glides.objects("edges").size)
         val compared = told("compare", full.compare(combined, listOf(first), progress))
         assertEquals(8, compared.objects("whole").single().getValue("frames").jsonPrimitive.int)
         assertEquals(8, compared.objects("raw").single().getValue("frames").jsonPrimitive.int)
@@ -91,6 +92,7 @@ class ZoomPathTest {
         assertEquals("$sizes", 640L * 480 * 2, sizes["rawburst-0-7-640x480.raw16"])
         assertEquals("$sizes", 32L * 24 * 3 * 4, sizes["full-0-pose4.f32"])
         assertTrue(told("swaps", full.swaps(combined, listOf(first), progress)).objects("legs").size >= 3)
+        assertEquals(3, told("starts", full.starts(combined, progress)).objects("starts").size)
         canOpenAll()
     }
 }

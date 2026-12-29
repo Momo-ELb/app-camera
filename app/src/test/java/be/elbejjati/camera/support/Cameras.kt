@@ -14,16 +14,19 @@ private val PHOTOS = mapOf(
     Format.SQUARE to Pixels(3000, 3000),
 )
 
-/** La caméra du Xperia 1 VIII qui réunit ses trois objectifs arrière, avec les valeurs mesurées par le diagnostic (docs/XPERIA-1-VIII.md). */
-val COMBINED_CAMERA = CameraInfo(
+/**
+ * La caméra arrière du Xperia 1 VIII, telle que l'app s'en sert : elle réunit les trois objectifs, et passe de l'un à l'autre. Valeurs
+ * mesurées par le diagnostic (docs/XPERIA-1-VIII.md).
+ */
+val BACK_CAMERA = CameraInfo(
     id = "0",
     facing = Facing.BACK,
     focal = 24,
     zoom = 0.697276f..17.987432f,
     lenses = listOf(
-        Lens("2", LensRole.MAIN, focal = 24, nearest = 10f, aperture = 1.9f),
-        Lens("3", LensRole.TELE, focal = 70, nearest = 6.67f, aperture = 2.8f),
-        Lens("4", LensRole.ULTRA_WIDE, focal = 16, nearest = 20f, aperture = 2f),
+        Lens("4", LensRole.ULTRA_WIDE, focal = 16, nearest = 20f, aperture = 2f, from = 0.697276f),
+        Lens("2", LensRole.MAIN, focal = 24, nearest = 10f, aperture = 1.9f, from = 1f),
+        Lens("3", LensRole.TELE, focal = 70, nearest = 6.67f, aperture = 2.8f, from = 3.0012f),
     ),
     exposure = -24..24,
     exposureStep = 1f / 12,
@@ -34,12 +37,13 @@ val COMBINED_CAMERA = CameraInfo(
 )
 
 /** Les mêmes objectifs, ouverts seuls. */
-val LENSES: Map<String, CameraInfo> = COMBINED_CAMERA.lenses.associate { lens ->
-    lens.id to COMBINED_CAMERA.copy(id = lens.id, focal = lens.focal, zoom = if (lens.focal == 16) 1f..5f else 1f..6f, lenses = listOf(lens), single = true)
+val LENSES: Map<String, CameraInfo> = BACK_CAMERA.lenses.associate { lens ->
+    val alone = lens.copy(from = 0f)
+    lens.id to BACK_CAMERA.copy(id = lens.id, focal = lens.focal, zoom = if (lens.focal == 16) 1f..5f else 1f..6f, lenses = listOf(alone), single = true)
 }
 
-/** La caméra arrière telle que l'app s'en sert : elle ouvre elle-même l'objectif qu'il faut. */
-val BACK_CAMERA = COMBINED_CAMERA.inParts(LENSES.values.toList())
+/** La caméra arrière dont l'app ouvre elle-même les objectifs, quand la caméra combinée ne supporte pas ce qu'on lui demande. */
+val APART_CAMERA = BACK_CAMERA.inParts(LENSES.values.toList())
 
 val FRONT_CAMERA = CameraInfo(
     id = "1",

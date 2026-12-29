@@ -144,8 +144,8 @@ data class ScreenState(
     val scene: Scene = Scene(),
     /** Les aides refusées pour cette scène. */
     val refused: Set<Help> = emptySet(),
-    /** L'app fait elle-même les photos, à partir d'images RAW. */
-    val raw: Boolean = false,
+    /** L'app fait elle-même les photos : le HDR en dépend. */
+    val own: Boolean = false,
     val countdown: Int? = null,
     val burst: BurstState? = null,
     /** Photos prises depuis l'ouverture : l'écran cligne à chaque changement. */
@@ -177,7 +177,7 @@ data class ScreenState(
 
     /** Les aides que la scène demande en ce moment, refusées ou non. */
     val helps: List<Help>
-        get() = listOfNotNull(Help.HDR.takeIf { raw && scene.contrast && settings.hdr != HdrLevel.OFF }, Help.MOTION.takeIf { scene.shutterNs != null })
+        get() = listOfNotNull(Help.HDR.takeIf { own && scene.contrast && settings.hdr != HdrLevel.OFF }, Help.MOTION.takeIf { scene.shutterNs != null })
 
     /** Rendu des prochaines photos. */
     val recipe: Recipe get() = Recipe(if (Help.HDR in refused) HdrLevel.OFF else settings.hdr, settings.rendering)
@@ -223,7 +223,7 @@ data class ScreenState(
     /** Ce que dit la caméra. Juste après en avoir changé, les images viennent encore de la précédente. */
     fun heard(from: CameraState): ScreenState {
         val live = from.live && from.camera == aimed?.id
-        return copy(live = live, raw = if (live) from.raw else raw, zoom = if (live || from.trouble != null) zoom.copy(left = null) else zoom)
+        return copy(live = live, own = if (live) from.own else own, zoom = if (live || from.trouble != null) zoom.copy(left = null) else zoom)
     }
 
     fun aim(): Aim? = aimed?.let { Aim(it, format) }

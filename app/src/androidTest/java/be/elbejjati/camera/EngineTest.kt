@@ -292,6 +292,59 @@ class EngineTest {
         assertTrue("une rafale abîmée se dit, sans faire tomber l'app", runCatching { darkroom.open(broken) }.exceptionOrNull() is CameraFailure)
     }
 
+    /**
+     * La caméra avant de l'émulateur en réunit deux, comme la caméra arrière du Xperia : avec du RAW, elle ne changerait plus d'objectif. L'app
+     * y fait ses photos et ses rafales avec les images entières de la même session.
+     */
+    @Test
+    fun uneCameraCombineeFaitSesPhotosSansRaw() = runBlocking {
+        val front = engine.cameras.value!!.front
+        assumeTrue(front != null)
+        engine.look(Lookout(scene = true))
+        engine.control(Controls(camera = front!!.id, ready = true))
+        engine.aim(Aim(front, Format.FOUR_THIRDS))
+        waitFor("la caméra avant donne ses images entières") { lines.any { "session FULL, caméra ${front.id}" in it && "première entière" in it } }
+        assertTrue("l'app fait elle-même les photos", withTimeout(OPEN_MS) { engine.state.first { it.live && it.camera == front.id } }.own)
+        SystemClock.sleep(1_000)
+        val steps = CopyOnWriteArrayList<Step>()
+        val taken = withTimeout(BURST_MS) { engine.photo(PhotoRequest(90, recipe = Recipe(), keep = true)) { steps += it } }
+        val story = story(taken.jpeg)
+        Log.i("EngineTest", story)
+        assertTrue(story, ", developed" in story && "RAW" !in story)
+        val size = front.photos.getValue(Format.FOUR_THIRDS)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeByteArray(taken.jpeg, 0, taken.jpeg.size, it) }
+        assertEquals("tous les pixels", size.width to size.height, bounds.outWidth to bounds.outHeight)
+        keep("combinee", taken.jpeg)
+        steps.filterIsInstance<Step.Glimpse>().single().let { glimpse ->
+            assertTrue("une seule image se montre d'abord", glimpse.images > 1 && glimpse.image.height > glimpse.image.width)
+        }
+        val again = darkroom.open(taken.roll!!).use { it.photo(Recipe(HdrLevel.STRONG)) }.jpeg
+        assertEquals("elle se refait aussi", 1.0, likeness(shape(taken.jpeg), shape(again)), 0.1)
+        assertEquals("aussi claire que le viseur", watchman.middle!!, light(taken.jpeg).sorted()[GRID * GRID / 2], 0.2f)
+
+        val speed = MutableStateFlow<BurstSpeed?>(BurstSpeed.SLOW)
+        val counted = AtomicInteger()
+        val photos = async { engine.burst(PhotoRequest(90), speed) { if (counted.incrementAndGet() >= 3) speed.value = null }.toList() }
+        assertTrue("la rafale part de la même session", withTimeout(BURST_MS) { photos.await() }.size >= 3)
+        assertTrue(lines.joinToString("\n"), lines.none { "session BURST" in it || "perdue" in it })
+        SystemClock.sleep(1_500)
+        assertTrue("puis l'app reprend la main", ", developed" in story(engine.photo(PhotoRequest(90, recipe = Recipe())).jpeg))
+    }
+
+    /** Ouverte au téléobjectif, une session à images entières du Xperia est restée vide : celle-ci part de ×1, sans le montrer. */
+    @Test
+    fun uneCameraCombineeOuverteZoomeeRejointSonZoom() = runBlocking {
+        val front = engine.cameras.value!!.front?.takeIf { it.zoom.endInclusive >= 2f }
+        assumeTrue(front != null)
+        engine.control(Controls(camera = front!!.id, zoom = 2f, ready = true))
+        engine.aim(Aim(front, Format.FOUR_THIRDS))
+        withTimeout(OPEN_MS) { engine.state.first { it.live && it.camera == front.id } }
+        assertTrue("l'image se montre une fois arrivée : $lines", lines.any { "Zoom 2.0 rejoint" in it })
+        val story = story(engine.photo(PhotoRequest(90, recipe = Recipe())).jpeg)
+        assertTrue(story, Regex("lens \\S+ x([0-9.]+)").find(story)!!.groupValues[1].toFloat() > 1.5f)
+        assertTrue("$lines", lines.none { "perdue" in it })
+    }
+
     /** Sur le Xperia, une session acceptée n'a jamais rien envoyé : l'écran est resté vide (0.2.0-essai1). */
     @Test
     fun uneSessionMuetteCedeLaPlaceEtNEstPlusEssayee() = runBlocking {

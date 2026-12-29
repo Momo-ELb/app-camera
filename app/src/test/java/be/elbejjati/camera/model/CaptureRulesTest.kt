@@ -1,7 +1,7 @@
 package be.elbejjati.camera.model
 
+import be.elbejjati.camera.support.APART_CAMERA
 import be.elbejjati.camera.support.BACK_CAMERA
-import be.elbejjati.camera.support.COMBINED_CAMERA
 import be.elbejjati.camera.support.FRONT_CAMERA
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -95,8 +95,8 @@ class CaptureRulesTest {
     @Test
     fun `la macro ne change pas un cadrage serré, et n'existe pas en selfie`() {
         val watch = MacroWatch(BACK_CAMERA)
-        assertTrue("l'ultra grand-angle ouvert seul recadre jusqu'à 48 mm", watch.covers(48f))
-        assertFalse("la caméra combinée, elle, change d'objectif", MacroWatch(COMBINED_CAMERA).covers(28f))
+        assertTrue("l'ultra grand-angle ouvert seul recadre jusqu'à 48 mm", MacroWatch(APART_CAMERA).covers(48f))
+        assertFalse("la caméra combinée, elle, change d'objectif", watch.covers(28f))
         assertNull(watch.next(false, 10f, 50f, 0))
         assertNull(watch.next(false, 10f, 50f, 900))
         assertFalse(MacroWatch(FRONT_CAMERA).possible)

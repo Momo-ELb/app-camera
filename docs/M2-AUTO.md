@@ -1,13 +1,29 @@
 # M2, Auto de jour
 
-L'app fait elle-même ses photos, à partir d'images RAW. Le téléphone garde le relais : si le moteur ne peut pas (mémoire pleine,
-panne), sa photo JPEG le remplace. Le viseur s'arrête alors un instant, le temps de changer de session.
+L'app fait elle-même ses photos, à partir des dernières images de la caméra. Le téléphone garde le relais : si le moteur ne peut pas
+(mémoire pleine, panne), sa photo JPEG le remplace. Le viseur s'arrête alors un instant, le temps de changer de session.
+
+## Images entières ou RAW
+
+| | Images entières (`Layout.FULL`) | RAW (`Layout.AUTO`) |
+| --- | --- | --- |
+| Quand | La caméra arrière, qui combine les trois objectifs | Le selfie, et un objectif imposé |
+| Ce que c'est | Des images YUV de 12 MP, développées par le téléphone | Ce que le capteur a reçu |
+| Changer d'objectif | Sans arrêter l'image | Impossible : une caméra combinée à qui l'on demande du RAW se tait ou reste sur le principal |
+| Couleurs, ombrage, cadrage | Déjà faits par le téléphone, comme dans le viseur | Faits par l'app |
+
+L'app demande des images entières sans réduction de bruit ni netteté, avec une courbe qu'elle connaît : `ViewCurve`, celle de son rendu
+Naturel. Le viseur la porte aussi, et montre donc déjà les tons de la photo. L'app défait cette courbe et retrouve la lumière reçue : le
+moteur assemble et développe ces images comme des RAW (`Reader` et `Developed`, en C++). Sur des scènes calculées, huit images entières
+valent presque huit RAW, sauf au bord des couleurs vives : le téléphone n'y garde qu'un point de couleur sur quatre. Le diagnostic 0.3.2 le
+mesure sur le téléphone : `fullcompare`.
+
+Pendant une rafale, le téléphone reprend sa propre courbe : l'app n'a pas le temps de développer chaque photo.
 
 ## Le chemin d'une photo
 
-1. **Avant l'appui.** La session du mode Auto a trois flux : viseur, analyse et RAW. Le viseur remplit une mémoire de huit images RAW
-   (`Ring`). `Watchman` mesure le contraste et le mouvement :
-   un sujet rapide fait raccourcir la pose, par la priorité à la vitesse.
+1. **Avant l'appui.** La session du mode Auto a trois flux : viseur, analyse et images pour la photo. Elle garde les huit dernières en mémoire
+   (`Ring`). `Watchman` mesure le contraste et le mouvement : un sujet rapide fait raccourcir la pose, par la priorité à la vitesse.
 2. **L'appui.** L'app garde les images déjà prises : cinq à 100 ISO ou moins, huit au-delà. Une scène contrastée ajoute trois poses
    courtes, à −2,2, −2,2 et −4,6 EV (`AutoPlan`). La photo date donc de l'appui. Une caméra qui vient de s'ouvrir règle d'abord sa
    lumière, et un focus qui cherche encore a droit à une demi-seconde : l'app attend quatre images nettes plutôt que d'en développer
@@ -17,7 +33,7 @@ panne), sa photo JPEG le remplace. Le viseur s'arrête alors un instant, le temp
    décalée de moins d'un pixel n'adoucit pas les matières. Les poses courtes remplacent ce qui sature.
 4. **Le développement** (`Negative.develop`, C++). Couleurs, bruit, tons, netteté, puis JPEG avec ses informations.
 
-Au flash, la photo est une seule image RAW, prise pendant l'éclair. Elle suit la clarté que le téléphone donne à cette même image
+Au flash, la photo est une seule image, prise pendant l'éclair. Elle suit la clarté que le téléphone donne à cette même image
 dans le flux d'analyse, et ses ombres ne remontent pas : ce qui est tout près deviendrait trop clair.
 
 Les deux dernières étapes ont chacune leur fil (`Darkroom`) : les images retournent vite à la caméra, et les photos suivantes
@@ -58,18 +74,29 @@ refaite s'écarte de l'originale de 0,1 niveau sur 255 en moyenne, et de 2 au pl
 
 ## Le zoom
 
-Une caméra combinée à qui l'on demande du RAW ne change plus d'objectif. L'app ouvre donc elle-même celui qu'il faut, chacun par sa
-propre caméra (`CameraInfo.parts`). En changer arrête l'image pendant 0,7 s :
+La caméra combinée passe d'un objectif à l'autre sans arrêter l'image, comme dans l'app d'origine.
+
+- **Chaque focale gravée tombe sur son objectif.** Le Xperia ne prend son téléobjectif de 70 mm qu'à ×3, alors que 70 mm font ×2,92 :
+  `CameraInfo.zoomFor` relie donc les focales gravées aux zooms où la caméra change d'objectif (`Lens.from`).
+- **La session part toujours de ×1**, puis rejoint le zoom voulu avant de se montrer (`Camera2Engine.approach`) : ouverte directement au téléobjectif, une
+  session à images entières est restée vide.
+- **La macro automatique est un zoom juste sous ×1** : le principal ne couvre plus ce champ, la caméra prend l'ultra grand-angle. Elle part
+  quand le principal arrive au bout de son focus (10 cm), ou presque et sans être net (`MacroWatch`).
+- Une photo n'assemble que des images du même objectif et du même zoom.
+
+### Quand la caméra combinée ne suit pas
+
+Si elle refuse les images entières, ou se fige avec elles, l'app ouvre elle-même l'objectif qu'il faut, chacun par sa propre caméra et avec son
+RAW (`CameraCatalog.apart`, `CameraInfo.parts`). En changer arrête alors l'image pendant 0,7 s :
 
 - Une focale touchée ouvre tout de suite l'objectif qui la donne, et le mouvement du zoom dure le temps qu'il arrive (0,6 s). Pendant que
   le zoom suit un doigt, celui qui est en place recadre, et le bon prend la place quand le doigt s'arrête (0,3 s). Il n'attend pas quand l'objectif en place ne peut pas montrer ce cadrage.
 - La dernière image reste à l'écran, grandit ou rapetisse avec le zoom, puis s'efface sur la suivante (`Still`). Après trois secondes, ou
   en cas de panne, elle s'en va : une image figée ferait croire que tout marche.
 - Une photo demandée pendant ce temps vient du nouvel objectif. Une rafale garde le sien jusqu'au bout.
-- La macro automatique ouvre l'ultra grand-angle, au même cadrage. Elle part quand le principal arrive au bout de son focus (10 cm), ou
-  presque et sans être net, entre ×1 et ×2 (`MacroWatch`).
+- La macro automatique ouvre l'ultra grand-angle, au même cadrage, entre ×1 et ×2.
 
-Tout cela se décide dans `ScreenState.zoomed`. Un téléphone qui ne montre que sa caméra combinée garde le zoom d'avant.
+Tout cela se décide dans `ScreenState.zoomed`.
 
 ## Si la caméra ne suit pas
 
@@ -80,7 +107,8 @@ Tout cela se décide dans `ScreenState.zoomed`. Un téléphone qui ne montre que
   n'est plus suspecte après dix secondes. Une demande qui échoue sans avoir
   jamais marché n'est plus essayée, jusqu'à la mise à jour suivante de l'app ou du téléphone. Une session qui se fige deux fois depuis le
   démarrage du téléphone attend le suivant.
-- Quand `AUTO` reste muette, l'app va droit à `PHOTO`, la plus simple : sur le Xperia, `READY` est restée muette aussi.
+- Quand `FULL` tombe sur la caméra combinée, l'app ouvre ses objectifs un par un. Quand `AUTO` reste muette, elle va droit à `PHOTO`, la plus
+  simple : sur le Xperia, `READY` est restée muette aussi.
 - Après trois secondes sans image, l'écran le dit.
 - Réglages > Journal de la caméra > Partager envoie tout ce que la caméra a répondu, avec les durées. C'est la première chose à
   demander quand quelque chose ne va pas sur le téléphone.
@@ -89,11 +117,11 @@ Tout cela se décide dans `ScreenState.zoomed`. Un téléphone qui ne montre que
 
 - **Le bruit est mesuré, pas supposé.** Le modèle de bruit du Xperia est une valeur par défaut. Chaque rafale mesure le sien, du
   centre aux coins.
-- **La photo a le cadrage du viseur.** Le Xperia recadre et redresse le viseur, sans dire comment, et laisse ses RAW bruts.
+- **La photo a le cadrage du viseur.** Les images entières l'ont déjà. Pour le RAW, le Xperia recadre et redresse le viseur sans dire comment :
   `Surveyor` compare de temps en temps les deux images pour le retrouver.
 - **Elle a aussi sa clarté.** Le milieu de l'image est aussi clair que dans le viseur : la photo ressemble à ce qu'on a vu, et suit
   la correction d'exposition. En HDR Auto, une scène sombre remonte de la moitié de ce qui lui manque.
-- **Les couleurs viennent du capteur.** La matrice que le Xperia joint à chaque image est trop douce. `Palette` la mélange à
+- **Les couleurs d'un RAW viennent du capteur.** La matrice que le Xperia joint à chaque image est trop douce. `Palette` la mélange à
   moitié avec celles qu'il annonce pour deux lumières de référence.
 - **Une lampe garde sa couleur.** Une couleur saturée est déduite des deux autres. Seul ce qui sature en entier devient blanc.
 
@@ -111,11 +139,15 @@ Tout cela se décide dans `ScreenState.zoomed`. Un téléphone qui ne montre que
 - **0.2.0-essai2** : l'image arrive en 0,5 s, le RAW suit à 30 images par seconde. Elle s'est figée en zoomant à 200 mm.
 - **0.2.0-essai3** : les objectifs s'ouvrent un par un, avec un arrêt de 0,7 s. La macro ne partait pas, et certaines photos n'avaient
   qu'une image.
-- **0.2.0-essai4** : corrige les deux. L'arrêt entre deux objectifs gêne : le diagnostic 0.3.1 cherche comment s'en passer.
+- **0.2.0-essai4** : corrige les deux. L'arrêt entre deux objectifs gêne, au zoom comme en macro.
+- **0.2.0-essai5** : la caméra combinée revient, avec des images entières à la place du RAW. Les photos s'ouvrent dans l'app.
 
 | Essai | Ce qui doit se passer |
 | --- | --- |
-| Approcher un objet à moins de 10 cm, puis reculer | La macro prend le relais une fois, et s'en va une fois |
+| Glisser la réglette d'un bout à l'autre, et retour | L'image suit sans s'arrêter, changements d'objectif compris |
+| Toucher 70, puis 16 | L'image y va d'un mouvement ; la photo à 70 mm vient du téléobjectif (nom de l'objectif sur la réglette) |
+| Quitter l'app à 140 mm, puis y revenir | L'image revient à 140 mm |
+| Approcher un objet à moins de 10 cm, puis reculer | La macro prend le relais une fois, et s'en va une fois, sans arrêt |
 | Une fenêtre dans une pièce sombre | La pastille HDR s'affiche ; le ciel garde sa couleur, la pièce reste lisible |
 | Toucher la pastille, puis photographier | Le ciel est blanc ; remettre le HDR sur la photo le retrouve |
 | Un enfant ou un animal qui court | La pastille Mouvement donne la vitesse ; la photo est nette, sans double contour |

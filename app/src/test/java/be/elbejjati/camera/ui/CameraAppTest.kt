@@ -76,6 +76,7 @@ import be.elbejjati.camera.model.Recipe
 import be.elbejjati.camera.model.Rendering
 import be.elbejjati.camera.model.SensorBox
 import be.elbejjati.camera.model.SensorPoint
+import be.elbejjati.camera.support.BACK_CAMERA
 import be.elbejjati.camera.support.FakeBackstage
 import be.elbejjati.camera.support.FakeClock
 import be.elbejjati.camera.support.FakeCrashReports
@@ -447,10 +448,11 @@ class CameraAppTest {
         assertTrue("${fakeEngine.controls.zoom}", fakeEngine.controls.zoom > 3f)
         tag(TestTags.ZOOM).performTouchInput { click(Offset(width * 0.93f, height * 0.7f)) }
         after(1_500)
-        assertEquals("le téléobjectif, au bout de son zoom", "3" to 6f, fakeEngine.controls.run { camera to zoom })
+        assertEquals("le téléobjectif, au bout du zoom", BACK_CAMERA.zoom.endInclusive, fakeEngine.controls.zoom, 0.01f)
+        assertEquals("3", fakeEngine.state.value.lens)
         tag(TestTags.ZOOM).performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
         after(400)
-        assertEquals(300f / 70, fakeEngine.controls.zoom, 0.01f)
+        assertEquals(BACK_CAMERA.zoomFor(300f), fakeEngine.controls.zoom, 0.01f)
     }
 
     @Test
@@ -526,7 +528,7 @@ class CameraAppTest {
         assertTrue("pas de lampe devant", compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(text(R.string.say_torch_low)))).fetchSemanticsNodes().isEmpty())
         press(TestTags.FLIP)
         after(50)
-        assertEquals("2", fakeEngine.aim?.camera?.id)
+        assertEquals("0", fakeEngine.aim?.camera?.id)
     }
 
     @Test

@@ -58,7 +58,7 @@ class FullProbes(private val lab: CameraLab, private val files: MeasureFiles) {
 
         private fun size(): Size = Outputs.closest(camera.info, ImageFormat.YUV_420_888, WIDEST, ZoomStage.RATIO)
 
-        suspend fun open(): LabSession = camera.session((view + full.surface).map(::OutputConfiguration), camera.request(emptyList()) { usual(camera) })
+        suspend fun open(zoom: Float = 1f): LabSession = camera.session((view + full.surface).map(::OutputConfiguration), start(camera, zoom))
 
         /** @param neutral sans réduction de bruit ni netteté, avec une courbe connue. */
         fun request(zoom: Float, neutral: Boolean, targets: List<Surface> = view + full.surface, more: CaptureRequest.Builder.() -> Unit = {}) = camera.request(targets) {
@@ -67,6 +67,12 @@ class FullProbes(private val lab: CameraLab, private val files: MeasureFiles) {
             if (neutral) neutral(camera)
             more()
         }
+    }
+
+    /** Les réglages à donner dès l'ouverture de la session : le Xperia y range la cadence et le zoom. */
+    private fun start(camera: LabCamera, zoom: Float) = camera.request(emptyList()) {
+        usual(camera)
+        if (CaptureRequest.CONTROL_ZOOM_RATIO in camera.info.availableSessionKeys.orEmpty()) zoom(camera, zoom)
     }
 
     private fun CaptureRequest.Builder.usual(camera: LabCamera) {
@@ -105,7 +111,24 @@ class FullProbes(private val lab: CameraLab, private val files: MeasureFiles) {
             put("size", "${stage.full.size}")
             put("usual", glide(stage, path, neutral = false))
             put("neutral", glide(stage, path, neutral = true))
+            put("edges", edges(stage))
         }
+    }
+
+    /**
+     * À quel zoom la caméra change-t-elle d'objectif, dans un sens puis dans l'autre ? La macro automatique veut l'ultra grand-angle juste sous
+     * ×1, et la focale gravée de 70 mm veut le téléobjectif.
+     */
+    private suspend fun edges(stage: Stage): JsonArray {
+        val session = stage.open()
+        return JsonArray(EDGES.map { zoom ->
+            val latest = session.repeat(stage.request(zoom, neutral = true)).take(ANSWERED, ZoomStage.SILENCE_MS).results.lastOrNull()
+            buildJsonObject {
+                put("zoom", zoom)
+                put("applied", latest?.get(CaptureResult.CONTROL_ZOOM_RATIO))
+                put("lens", latest?.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID))
+            }
+        })
     }
 
     private suspend fun glide(stage: Stage, path: List<Float>, neutral: Boolean): JsonObject {
@@ -248,6 +271,34 @@ class FullProbes(private val lab: CameraLab, private val files: MeasureFiles) {
         }
     }
 
+    /** Ouvre la session directement à ce zoom. À ×8,3, une session plus chargée est restée muette : l'app part donc de ×1. Est-ce utile ? */
+    suspend fun starts(logical: Lens, progress: ProbeProgress): JsonObject = lab.withCamera(logical.id) { camera ->
+        val stage = Stage(camera)
+        val starts = ArrayList<JsonObject>()
+        var silent = false
+        for (zoom in STARTS) {
+            val asked = SystemClock.elapsedRealtime()
+            val shots = stage.open(zoom).repeat(stage.request(zoom, neutral = true))
+            val first = shots.take(1, ZoomStage.SILENCE_MS).results
+            val waited = SystemClock.elapsedRealtime() - asked
+            val results = first + shots.take(LEG, ZoomStage.SILENCE_MS).results
+            starts += buildJsonObject {
+                put("zoom", zoom)
+                put("firstMs", waited)
+                put("frames", results.size)
+                put("full", stage.full.drain().size)
+                put("lens", results.lastOrNull()?.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID))
+            }
+            progress.keep("starts", JsonArray(starts))
+            silent = results.size <= LEG
+            if (silent) break
+        }
+        buildJsonObject {
+            put("silent", silent)
+            put("starts", JsonArray(starts))
+        }
+    }
+
     /** Change de session sans fermer la caméra combinée : le temps sans image entre les images entières et le RAW, dans les deux sens. */
     suspend fun swaps(logical: Lens, singles: List<Lens>, progress: ProbeProgress): JsonObject = lab.withCamera(logical.id) { camera ->
         val stage = Stage(camera)
@@ -264,7 +315,7 @@ class FullProbes(private val lab: CameraLab, private val files: MeasureFiles) {
             val targets = stage.view + extra
             val told = tryOut({ failure -> buildJsonObject { put("error", ProbeRunner.describe(failure)) } }) {
                 val outputs = targets.map { surface -> OutputConfiguration(surface).also { output -> part?.let { output.setPhysicalCameraId(it.id) } } }
-                val session = camera.session(outputs, camera.request(emptyList()) { usual(camera) })
+                val session = camera.session(outputs, start(camera, zoom))
                 val ready = SystemClock.elapsedRealtime() - asked
                 val results = session.repeat(camera.request(targets) { usual(camera); zoom(camera, zoom) }).take(LEG, ZoomStage.SILENCE_MS).results
                 val times = results.mapNotNull { it.timestamp }
@@ -316,14 +367,26 @@ class FullProbes(private val lab: CameraLab, private val files: MeasureFiles) {
         const val BASE_ISO = 100
         const val NANOS_PER_MILLI = 1e6
         val DIVISORS = listOf(1L, 2L, 4L, 8L, 16L)
+        val EDGES = listOf(1f, 0.99f, 0.98f, 0.97f, 0.95f, 0.97f, 0.98f, 0.99f, 1f, 2.9f, 2.94f, 2.96f, 2.98f, 3f, 2.98f, 2.96f, 2.94f, 2.9f)
+        val STARTS = listOf(0.7f, 3.5f, 8.3f)
+
+        /** Le temps qu'un nouveau zoom se voie, et quelques images de plus. */
+        const val ANSWERED = 13
 
         /** Zoom de la caméra combinée où chaque objectif montre presque tout ce qu'il voit. */
         val HOMES = mapOf(LensRole.MAIN to 1f, LensRole.TELE to 3f, LensRole.ULTRA_WIDE to 0.7f)
 
-        /** La courbe du sRGB, en soixante-quatre points, plus serrés dans l'ombre. */
+        /** La courbe que l'app demande (`ViewCurve`), en soixante-quatre points plus serrés dans l'ombre. */
         val CURVE = FloatArray(2 * 64) { index ->
-            val light = (index / 2 / 63f).pow(2.2f)
-            if (index % 2 == 0) light else if (light <= 0.0031308f) 12.92f * light else 1.055f * light.pow(1 / 2.4f) - 0.055f
+            val part = index / 2 / 63f
+            val light = part * (0.25f + 0.75f * part)
+            if (index % 2 == 0) light else level(light)
+        }
+
+        fun level(light: Float): Float {
+            val bend = 0.18f.pow(1.48f) * (1 / 0.18f - 1)
+            val shown = light.pow(1.48f).let { it / (it + bend) * (1 + bend) }
+            return if (shown <= 0.0031308f) 12.92f * shown else 1.055f * shown.pow(1 / 2.4f) - 0.055f
         }
     }
 }

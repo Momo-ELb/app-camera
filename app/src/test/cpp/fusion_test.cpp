@@ -493,6 +493,94 @@ void counts_the_images() {
     check(told == std::vector{1, 2, 3}, "trois images, comptées une à une");
 }
 
+/** Une image que le téléphone a développée : la même scène, à travers la courbe du sRGB, puis séparée en clarté et couleurs. */
+struct Processed {
+    std::vector<uint8_t> luma = std::vector<uint8_t>(static_cast<size_t>(WIDTH) * HEIGHT), colors = std::vector<uint8_t>(static_cast<size_t>(WIDTH) * HEIGHT / 2);
+
+    /** La courbe à l'envers. */
+    static const std::vector<float>& curve() {
+        static const std::vector<float> all = [] {
+            std::vector<float> light(Developed::LEVELS);
+            for (int i = 0; i < Developed::LEVELS; ++i) {
+                const float seen = std::min(static_cast<float>(i) / (16 * 255), 1.f);
+                light[i] = seen <= .04045f ? seen / 12.92f : std::pow((seen + .055f) / 1.055f, 2.4f);
+            }
+            return light;
+        }();
+        return all;
+    }
+
+    Shot shot(float exposure) const { return {nullptr, 0, exposure, {luma.data(), colors.data(), colors.data() + 1, WIDTH, WIDTH, 2, curve().data()}}; }
+};
+
+/** Le bruit d'un pixel suit la lumière, comme celui du capteur. */
+template <typename Scene>
+Processed process(Scene scene, float exposure, unsigned seed) {
+    std::mt19937 random(seed);
+    std::normal_distribution<float> bell;
+    Processed out;
+    std::vector<std::array<float, 3>> seen(static_cast<size_t>(WIDTH) * HEIGHT);
+    for (int y = 0; y < HEIGHT; ++y) {
+        for (int x = 0; x < WIDTH; ++x) {
+            std::array<float, 3>& pixel = seen[static_cast<size_t>(y) * WIDTH + x];
+            for (int c = 0; c < 3; ++c) {
+                const float light = std::max(scene(static_cast<float>(x), static_cast<float>(y), c), 0.f) * exposure, noisy = std::clamp(light + bell(random) * std::sqrt(SHOT * light + READ), 0.f, 1.f);
+                pixel[c] = noisy <= .0031308f ? 12.92f * noisy : 1.055f * std::pow(noisy, 1 / 2.4f) - .055f;
+            }
+            out.luma[static_cast<size_t>(y) * WIDTH + x] = static_cast<uint8_t>(std::lround((.299f * pixel[0] + .587f * pixel[1] + .114f * pixel[2]) * 255));
+        }
+    }
+    for (int y = 0; y < HEIGHT / 2; ++y) {
+        for (int x = 0; x < WIDTH / 2; ++x) {
+            float blue = 0, red = 0;
+            for (int k = 0; k < 4; ++k) {
+                const auto& [r, g, b] = seen[static_cast<size_t>(2 * y + (k >> 1)) * WIDTH + 2 * x + (k & 1)];
+                const float gray = .299f * r + .587f * g + .114f * b;
+                blue += (b - gray) / 1.772f, red += (r - gray) / 1.402f;
+            }
+            uint8_t* pair = &out.colors[static_cast<size_t>(y) * WIDTH + 2 * x];
+            pair[0] = static_cast<uint8_t>(std::clamp(std::lround(blue * 63.75f + 128), 0L, 255L)), pair[1] = static_cast<uint8_t>(std::clamp(std::lround(red * 63.75f + 128), 0L, 255L));
+        }
+    }
+    return out;
+}
+
+Negative merge(const std::vector<Processed>& images, const std::vector<float>& exposures) {
+    const Crew crew(4);
+    std::vector<Shot> shots;
+    std::vector<float> prefer(images.size(), 0);
+    for (size_t i = 0; i < images.size(); ++i) shots.push_back(images[i].shot(exposures[i]));
+    prefer[0] = 1;
+    return assemble(shots, prefer, {WIDTH, HEIGHT, RGGB, 0, 1, {SHOT, READ}}, PLAIN, crew);
+}
+
+void reads_what_the_phone_developed() {
+    std::puts("Des images déjà développées s'assemblent comme des images RAW");
+    const auto scene = [](float x, float y, int c) { return (.3f + .1f * c) * fabric(x * .5f, y * .5f); };
+    std::vector<Processed> images;
+    // Un nombre impair de pixels : chaque image se décale au pixel près, et non au carré.
+    for (unsigned i = 0; i < 8; ++i) {
+        const float dx = 3.f * i, dy = -static_cast<float>(i);
+        images.push_back(process([&](float x, float y, int c) { return scene(x - dx, y - dy, c); }, 1, 200 + i));
+    }
+    const Negative one = merge({images[0]}, {1}), all = merge(images, std::vector<float>(8, 1.f));
+    const auto [bias1, noise1] = error(one, scene, 32, 32, WIDTH - 64, HEIGHT - 32);
+    const auto [bias8, noise8] = error(all, scene, 32, 32, WIDTH - 64, HEIGHT - 32);
+    check(std::fabs(bias1) < 1e-3 && noise1 < .012, "une image seule, écart " + std::to_string(noise1) + ", lumière " + std::to_string(bias1));
+    check(noise8 < noise1 / 2.2 && std::fabs(bias8) < 1e-3, "huit images qui bougent, bruit divisé par " + std::to_string(noise1 / noise8));
+
+    const auto sky = [](float x, float y, int c) { return y < 220 ? (1.6f + .35f * c) * (.8f + .4f * fabric(x * .5f, y * .5f)) : .35f * fabric(x, y); };
+    const Negative bright = merge({process(sky, 1, 210), process(sky, 1, 211), process(sky, .25f, 212), process(sky, .25f, 213)}, {1, 1, .25f, .25f});
+    const auto [off, gap] = error(bright, sky, 32, 32, WIDTH - 32, 200);
+    check(std::fabs(off) < .03 && gap < .1, "les poses courtes retrouvent le ciel, écart " + std::to_string(gap));
+
+    std::vector<uint8_t> out(static_cast<size_t>(160) * 120 * 4);
+    glimpse(images[0].shot(1), {WIDTH, HEIGHT, RGGB, 0, 1, {SHOT, READ}}, PLAIN, .4f, {}, out.data(), 160, 120, 160 * 4, Crew(4));
+    std::vector<int> greens;
+    for (size_t i = 1; i < out.size(); i += 4) greens.push_back(out[i]);
+    check(std::abs(rank(greens, .5) - 102) < 10, "une image seule se montre, à la clarté du viseur : " + std::to_string(rank(greens, .5)));
+}
+
 void survives_anything() {
     std::puts("Aucune image ne fait tomber le moteur");
     for (const auto& [width, height] : {std::pair{130, 98}, std::pair{258, 166}, std::pair{66, 66}}) {
@@ -531,6 +619,7 @@ int main() {
     keeps_a_photo_for_later();
     shows_a_single_image();
     counts_the_images();
+    reads_what_the_phone_developed();
     survives_anything();
     std::printf(failures ? "\n%d échec(s)\n" : "\nTout est bon.\n", failures);
     return failures ? 1 : 0;

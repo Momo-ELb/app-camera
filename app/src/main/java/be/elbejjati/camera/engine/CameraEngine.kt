@@ -71,7 +71,7 @@ enum class Sharpness { SEARCHING, SHARP, BLURRED, FIXED }
  *
  * @param camera celle qui parle.
  * @param live des images arrivent.
- * @param raw elle donne aussi ses images RAW : les photos sont faites par l'app.
+ * @param own elle donne de quoi faire les photos sans elle : l'app s'en charge.
  * @param lens objectif actif.
  * @param distance mise au point, en dioptries.
  * @param brightness lumière de la scène, en EV à 100 ISO : 15 en plein soleil, 5 dans un salon, 0 de nuit.
@@ -79,7 +79,7 @@ enum class Sharpness { SEARCHING, SHARP, BLURRED, FIXED }
 data class CameraState(
     val camera: String? = null,
     val live: Boolean = false,
-    val raw: Boolean = false,
+    val own: Boolean = false,
     val trouble: Trouble? = null,
     val lens: String? = null,
     val focus: Sharpness = Sharpness.SEARCHING,

@@ -99,7 +99,8 @@ class MediaPhotoStore(private val context: Context) : PhotoStore {
             resolver.delete(uri, null, null)
             throw failed
         }
-        return uri
+        // Une photo n'a qu'une adresse, qu'elle vienne d'être prise ou qu'on la retrouve dans la galerie.
+        return ContentUris.withAppendedId(ALL, ContentUris.parseId(uri))
     }
 
     override suspend fun preview(saved: Saved, photo: Taken): LastPhoto = withContext(Dispatchers.Default) {

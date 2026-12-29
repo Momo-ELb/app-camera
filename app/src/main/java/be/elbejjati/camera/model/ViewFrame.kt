@@ -1,6 +1,7 @@
 package be.elbejjati.camera.model
 
 import kotlin.math.abs
+import kotlin.math.hypot
 
 /**
  * Un capteur tel que ses images RAW le montrent.
@@ -31,6 +32,9 @@ data class ViewPart(val width: Float, val height: Float) {
         // Les coins d'une image 4:3 sont à (4 ; 3) sur 5.
         private const val WIDE = 0.8f
         private const val HIGH = 0.6f
+
+        /** Une image entière, quel que soit son format. */
+        fun whole(size: Pixels) = hypot(size.width.toFloat(), size.height.toFloat()).let { ViewPart(size.width / it, size.height / it) }
 
         fun of(format: Format) = if (format.ratio >= Format.SENSOR_RATIO) ViewPart(WIDE, WIDE / format.ratio) else ViewPart(HIGH * format.ratio, HIGH)
     }

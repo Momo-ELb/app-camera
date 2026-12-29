@@ -29,6 +29,9 @@ class Reading(val frame: Long, private val result: CaptureResult, private val fo
     /** Image prise pour une photo : elle ne montre pas ce que montre le viseur. */
     val apart: Boolean get() = result.request.tag != null
 
+    /** Le téléphone a développé cette image avec la courbe de l'app. */
+    val undoable: Boolean get() = result[CaptureResult.TONEMAP_MODE] == CameraMetadata.TONEMAP_MODE_CONTRAST_CURVE
+
     /** Pose courte, prise pour les hautes lumières. */
     val brief: Boolean get() = result.request.tag == Requests.BRIEF
 

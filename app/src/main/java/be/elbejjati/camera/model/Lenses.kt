@@ -2,6 +2,8 @@ package be.elbejjati.camera.model
 
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.ln
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 enum class Facing { BACK, FRONT }
@@ -13,8 +15,9 @@ enum class LensRole { ULTRA_WIDE, MAIN, TELE, FRONT }
  *
  * @param focal équivalent 24 × 36, en millimètres.
  * @param nearest mise au point la plus proche, en dioptries (0 : fixe).
+ * @param from zoom où la caméra combinée prend cet objectif, ou 0 quand rien n'en change.
  */
-data class Lens(val id: String, val role: LensRole, val focal: Int, val nearest: Float = 0f, val aperture: Float = 0f)
+data class Lens(val id: String, val role: LensRole, val focal: Int, val nearest: Float = 0f, val aperture: Float = 0f, val from: Float = 0f)
 
 /**
  * Une caméra telle que l'app s'en sert : la caméra arrière combine tous les objectifs, et son zoom passe de l'un à l'autre.
@@ -47,12 +50,28 @@ data class CameraInfo(
 ) {
     val formats: Set<Format> get() = photos.keys
 
-    val focals: ClosedFloatingPointRange<Float> get() = zoom.start * focal..zoom.endInclusive * focal
+    val focals: ClosedFloatingPointRange<Float> get() = focalFor(zoom.start)..focalFor(zoom.endInclusive)
+
+    /**
+     * Les focales et les zooms qui vont ensemble. Les nombres gravés sont arrondis, et le Xperia ne prend son téléobjectif de 70 mm qu'à ×3 :
+     * chaque focale gravée tombe donc exactement là où la caméra combinée prend le sien.
+     */
+    private val steps: List<Pair<Float, Float>> = lenses.filter { it.from > 0 && parts.isEmpty() }.sortedBy { it.focal }.map { it.focal.toFloat() to it.from }
+        .ifEmpty { listOf(focal.toFloat() to 1f) }
 
     /** Facteur de zoom qui donne cette focale. */
-    fun zoomFor(mm: Float): Float = (mm / focal).coerceIn(zoom.start, zoom.endInclusive)
+    fun zoomFor(mm: Float): Float = steps.follow(mm).coerceIn(zoom.start, zoom.endInclusive)
 
-    fun focalFor(zoom: Float): Float = zoom * focal
+    fun focalFor(zoom: Float): Float = steps.map { (mm, at) -> at to mm }.follow(zoom)
+
+    /** Suit ces points, reliés comme sur la bague d'un zoom. Au-delà des bouts, les deux grandeurs restent proportionnelles. */
+    private fun List<Pair<Float, Float>>.follow(x: Float): Float {
+        val next = indexOfFirst { it.first > x }
+        val (fromX, fromY) = this[if (next < 0) lastIndex else maxOf(next - 1, 0)]
+        if (next <= 0) return fromY * x / fromX
+        val (toX, toY) = this[next]
+        return fromY * (toY / fromY).pow(ln(x / fromX) / ln(toX / fromX))
+    }
 
     /** Cette caméra peut-elle montrer cette focale ? */
     fun shows(mm: Float): Boolean = mm >= focals.start - EDGE_MM && mm <= focals.endInclusive + EDGE_MM

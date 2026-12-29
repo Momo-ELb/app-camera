@@ -150,19 +150,26 @@ void settle(const Plane<uint16_t>& reference, const Plane<uint16_t>& other, Moti
 Pyramid::Pyramid(const Shot& shot, const Sensor& sensor, const Crew& crew) {
     levels_[0] = Plane<uint16_t>(sensor.width / 2, sensor.height / 2);
     const float scale = 1 / (4 * (sensor.white - sensor.black) * shot.exposure);
-    const float black = 4 * sensor.black;
-    crew.rows(levels_[0].height(), [&](int from, int to) {
-        for (int y = from; y < to; ++y) {
-            const uint16_t* top = shot.pixels + static_cast<size_t>(2 * y) * shot.stride;
-            const uint16_t* bottom = top + shot.stride;
-            uint16_t* out = levels_[0].row(y);
-            for (int x = 0; x < levels_[0].width(); ++x) {
-                const float light = (static_cast<float>(top[2 * x] + top[2 * x + 1] + bottom[2 * x] + bottom[2 * x + 1]) - black) * scale;
-                // La racine carrée donne le même poids au bruit dans l'ombre et en pleine lumière.
-                out[x] = static_cast<uint16_t>(std::sqrt(std::clamp(light, 0.f, 1.f)) * GRAY_WHITE);
+    // La racine carrée donne le même poids au bruit dans l'ombre et en pleine lumière.
+    const auto gray = [](float light) { return static_cast<uint16_t>(std::sqrt(std::clamp(light, 0.f, 1.f)) * GRAY_WHITE); };
+    const auto square = [&](const auto* start, int stride, const auto& light) {
+        crew.rows(levels_[0].height(), [&](int from, int to) {
+            for (int y = from; y < to; ++y) {
+                const auto *top = start + static_cast<size_t>(2 * y) * stride, *bottom = top + stride;
+                uint16_t* out = levels_[0].row(y);
+                for (int x = 0; x < levels_[0].width(); ++x) out[x] = gray(light(top[2 * x], top[2 * x + 1], bottom[2 * x], bottom[2 * x + 1]));
             }
-        }
-    });
+        });
+    };
+    if (const Developed& image = shot.ready; image.luma) {
+        // La clarté suffit : elle a déjà toutes les couleurs.
+        std::array<float, 256> curve{};
+        for (int i = 0; i < 256; ++i) curve[i] = image.curve[16 * i] * scale;
+        square(image.luma, image.stride, [&](uint8_t a, uint8_t b, uint8_t c, uint8_t d) { return curve[a] + curve[b] + curve[c] + curve[d]; });
+    } else {
+        const float black = 4 * sensor.black;
+        square(shot.pixels, shot.stride, [&](uint16_t a, uint16_t b, uint16_t c, uint16_t d) { return (static_cast<float>(a + b + c + d) - black) * scale; });
+    }
     for (int i = 1; i < LEVELS; ++i) {
         const Plane<uint16_t>& fine = levels_[i - 1];
         levels_[i] = Plane<uint16_t>(fine.width() / 2, fine.height() / 2);

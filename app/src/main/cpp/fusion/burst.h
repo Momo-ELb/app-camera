@@ -8,13 +8,33 @@ namespace fusion {
 /** Couleur des quatre pixels du motif, ligne par ligne : 0 rouge, 1 vert, 2 bleu. */
 using Mosaic = std::array<int, 4>;
 
-/** Une image RAW telle que la caméra la donne. */
+/**
+ * Une image que le téléphone a déjà développée, à travers une courbe que l'app a choisie : clarté et couleurs à part (YUV), sur 8 bits. Elle
+ * se lit comme une image RAW aux couleurs déjà justes. Ses hautes lumières saturent plus tôt, et chacun de ses pixels a ses trois couleurs.
+ */
+struct Developed {
+    const uint8_t* luma = nullptr;
+    const uint8_t* blue = nullptr;
+    const uint8_t* red = nullptr;
+    /** Octets d'une ligne à la suivante : pour la clarté, puis pour les couleurs. */
+    int stride = 0, side = 0;
+    /** Octets d'une couleur à la suivante. */
+    int step = 0;
+    /** La courbe à l'envers : la lumière de chaque seizième de niveau. */
+    const float* curve = nullptr;
+
+    static constexpr int LEVELS = 4096;
+};
+
+/** Une image de la caméra, RAW ou déjà développée. */
 struct Shot {
     const uint16_t* pixels;
     /** Pixels d'une ligne à la suivante. */
     int stride;
     /** Lumière reçue, comparée à l'image de référence : 1 pour la même pose, 0,25 pour deux EV de moins. */
     float exposure;
+    /** L'image développée, quand elle ne vient pas du capteur : [pixels] est alors nul. */
+    Developed ready{};
 
     /** Une pose courte ne sert qu'aux hautes lumières. Les autres diffèrent un peu : l'exposition automatique suit la scène. */
     bool brief() const { return exposure < .7f; }

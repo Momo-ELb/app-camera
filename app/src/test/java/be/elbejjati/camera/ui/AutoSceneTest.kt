@@ -119,7 +119,7 @@ class AutoSceneTest {
         settle()
         assertEquals(listOf(Help.HDR), state.helps)
         assertEquals(Recipe(HdrLevel.STRONG, Rendering.CONTRASTED), state.recipe)
-        engine.state.value = engine.state.value.copy(raw = false)
+        engine.state.value = engine.state.value.copy(own = false)
         settle()
         assertEquals("le téléphone fait alors les photos lui-même", emptyList<Help>(), state.helps)
     }

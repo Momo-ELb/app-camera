@@ -9,7 +9,6 @@ import android.os.SystemClock
 import androidx.core.graphics.createBitmap
 import be.elbejjati.camera.model.ExifWriter
 import be.elbejjati.camera.model.Journal
-import be.elbejjati.camera.model.RawSensor
 import be.elbejjati.camera.model.Recipe
 import be.elbejjati.camera.model.Roll
 import be.elbejjati.camera.model.RollSheet
@@ -32,7 +31,7 @@ import kotlin.math.roundToInt
 class ProcessingFailure(detail: String, cause: Throwable) : Exception(detail, cause)
 
 /**
- * La chambre noire du mode Auto : elle assemble une rafale d'images RAW, puis en tire la photo. Chaque étape a son fil. Les images
+ * La chambre noire du mode Auto : elle assemble une rafale, puis en tire la photo. Chaque étape a son fil. Les images
  * retournent donc à la caméra le plus vite possible, et les photos à développer attendent leur tour sans bloquer le déclencheur.
  */
 class Darkroom(private val fusion: Fusion, private val exif: ExifWriter, private val journal: Journal) : Reprinter {
@@ -65,7 +64,7 @@ class Darkroom(private val fusion: Fusion, private val exif: ExifWriter, private
             withContext(developing) {
                 val reading = readings[negative.reference]
                 val known = sheet.copy(
-                    colors = colors(reading, burst.sensor).toList(),
+                    colors = colors(reading, burst).toList(),
                     images = images,
                     info = sheet.info.copy(exposureNs = reading.exposureNs, iso = reading.iso, aperture = reading.aperture, focalMm = reading.focalMm),
                 )
@@ -138,8 +137,8 @@ class Darkroom(private val fusion: Fusion, private val exif: ExifWriter, private
         val brief = burst.frames.count { it.reading.brief }
         val shown = burst.frames[negative.reference].reading
         val frame = sheet.frame
-        return "Auto %d+%d images%s, reference %d, %s %.1f, limit %.1f, noise %.1e %.1e x%.1f, lens %s x%.2f, frame %.3f %.3f %.3f %.3f %.3f, seen %.2f, %s %s".format(
-            Locale.ROOT, burst.frames.size - brief, brief, if (burst.lit) ", flash" else "", negative.reference, shown.sharpness, shown.distance ?: 0f, negative.limit,
+        return "Auto %d+%d images%s%s, reference %d, %s %.1f, limit %.1f, noise %.1e %.1e x%.1f, lens %s x%.2f, frame %.3f %.3f %.3f %.3f %.3f, seen %.2f, %s %s".format(
+            Locale.ROOT, burst.frames.size - brief, brief, if (burst.lit) ", flash" else "", if (burst.developed) ", developed" else "", negative.reference, shown.sharpness, shown.distance ?: 0f, negative.limit,
             negative.noise.shot, negative.noise.read, negative.corners, burst.aim.lens, burst.aim.zoom, frame.scale, frame.x, frame.y, frame.bend, frame.curl, sheet.seen ?: -1f,
             sheet.recipe.hdr, sheet.recipe.rendering,
         ) + if (times.isEmpty()) "" else ", ms gather ${burst.gatheredMs} $times"
@@ -151,21 +150,19 @@ class Darkroom(private val fusion: Fusion, private val exif: ExifWriter, private
     /** La dernière image, seule : l'écran la montre pendant que la photo se fait. */
     private fun glimpse(burst: RawBurst, sheet: RollSheet): Bitmap {
         val frame = burst.frames.last { !it.reading.brief }
-        val plane = frame.image.value.planes[0]
         val image = createBitmap(GLIMPSE, (GLIMPSE / sheet.size.ratio).roundToInt())
-        val shot = RawShot(plane.buffer, plane.rowStride, frame.amount, preference = 1f)
-        fusion.glimpse(shot, burst.sensor, noise(frame.reading.iso ?: BASE_ISO), sheet.copy(colors = colors(frame.reading, burst.sensor).toList()), image)
+        val shot = RawShot(frame.image.value, frame.amount, preference = 1f)
+        fusion.glimpse(shot, burst.sensor, noise(frame.reading.iso ?: BASE_ISO), sheet.copy(colors = colors(frame.reading, burst).toList()), image)
         return image.upright(sheet.info.rotation)
     }
 
     private fun assemble(burst: RawBurst, progress: ByteBuffer): Fusion.Negative {
         val usual = burst.frames.filter { !it.reading.brief }
         val shots = burst.frames.map { frame ->
-            val plane = frame.image.value.planes[0]
-            RawShot(plane.buffer, plane.rowStride, frame.amount, if (frame.reading.brief) 0f else preference(usual.lastIndex - usual.indexOf(frame)))
+            RawShot(frame.image.value, frame.amount, if (frame.reading.brief) 0f else preference(usual.lastIndex - usual.indexOf(frame)))
         }
         val last = usual.last().reading
-        return fusion.assemble(shots, burst.sensor, noise(last.iso ?: BASE_ISO), colors(last, burst.sensor), progress)
+        return fusion.assemble(shots, burst.sensor, noise(last.iso ?: BASE_ISO), colors(last, burst), progress)
     }
 
     /** Dit où en est l'assemblage, qui ne s'arrête pas pour le dire lui-même. */
@@ -188,7 +185,9 @@ class Darkroom(private val fusion: Fusion, private val exif: ExifWriter, private
         }
     }
 
-    private fun colors(reading: Reading, sensor: RawSensor): FloatArray = reading.colors?.let { sensor.palette?.improve(it) ?: it } ?: NEUTRAL
+    /** Le téléphone a déjà mis ses couleurs dans une image qu'il a développée. */
+    private fun colors(reading: Reading, burst: RawBurst): FloatArray =
+        if (burst.developed) NEUTRAL else reading.colors?.let { burst.sensor.palette?.improve(it) ?: it } ?: NEUTRAL
 
     private fun Fusion.Negative.print(sheet: RollSheet, recipe: Recipe): ByteArray {
         val bitmap = sheet.size.run { createBitmap(width, height) }
@@ -224,7 +223,7 @@ class Darkroom(private val fusion: Fusion, private val exif: ExifWriter, private
         const val GLIMPSE = 1440
         const val FOLLOW_MS = 24L
 
-        /** Sans mesure des couleurs, l'image du capteur telle quelle vaut mieux que rien. */
+        /** Les couleurs de l'image, telles quelles. */
         val NEUTRAL = floatArrayOf(1f, 1f, 1f, 1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
 
         /**
