@@ -75,7 +75,7 @@ class CameraViewModel @Inject constructor(
     val state: StateFlow<ScreenState> = screen.state
 
     val notes = Notes(screen, viewModelScope)
-    val zoom = ZoomHandler(screen, engine, notes, clock, viewModelScope)
+    val zoom = ZoomHandler(screen, engine, notes, clock, journal, viewModelScope)
     val focus = FocusHandler(screen, engine, motion, notes, viewModelScope) { zoom.tooClose(engine.state.value) }
     val shutter = ShutterHandler(screen, engine, PhotoKeeper(photos, settings, phone), photos, notes, clock, viewModelScope, keeping)
     val level = LevelHandler(screen, motion, notes, viewModelScope, ::change)
@@ -100,11 +100,12 @@ class CameraViewModel @Inject constructor(
         viewModelScope.launch { phone.phone.collect { screen.edit { copy(phone = it) } } }
         viewModelScope.launch { engine.cameras.filterNotNull().first().let(::camerasFound) }
         viewModelScope.launch {
-            // Ce que disait une caméra ne compte plus dès que l'app en vise une autre.
-            combine(engine.state, state.map { it.aimed?.id }.distinctUntilChanged()) { said, _ -> said }.collect {
+            // Ce que disait une caméra ne compte plus dès que l'app en vise une autre, et un geste peut lui donner un autre sens.
+            val asked = state.map { listOf(it.aimed?.id, it.zoom.mm, it.mark == null, it.burst == null, it.settings.macro) }
+            combine(engine.state, asked.distinctUntilChanged()) { said, _ -> said }.collectLatest {
                 screen.edit { heard(it) }
                 notes.trouble(it.trouble ?: Trouble.FAILED.takeIf { noCamera })
-                zoom.follow(it)
+                while (zoom.follow(it)) delay(AGAIN_MS)
             }
         }
         viewModelScope.launch {
@@ -400,6 +401,7 @@ class CameraViewModel @Inject constructor(
 
         /** La caméra met d'habitude moins d'une seconde à montrer son image. */
         const val SLOW_MS = 3_000L
+        const val AGAIN_MS = 150L
 
         /** Absence au bout de laquelle l'app repart de zéro. */
         const val FORGET_MS = 10 * MINUTE_MS

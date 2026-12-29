@@ -40,10 +40,10 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
     @Volatile
     var metering = Metering()
 
+    private val _middle = MutableStateFlow<Float?>(null)
+
     /** Clarté du milieu de l'image dans le viseur, de 0 à 1 : la photo Auto la reprend. */
-    @Volatile
-    var middle: Float? = null
-        private set
+    val middle: Float? get() = _middle.value
 
     /** Photos au flash en cours, et la clarté de chaque image pendant ce temps-là. */
     private val flashing = AtomicInteger()
@@ -95,10 +95,13 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
     suspend fun middleAt(time: Long): Float? =
         withTimeoutOrNull(MIDDLE_MS) { middles.first { it.first >= time } }?.takeIf { it.first == time }?.second
 
+    /** La même, en laissant à une caméra qui vient de s'ouvrir le temps de la montrer. */
+    suspend fun middleSoon(): Float? = middle ?: withTimeoutOrNull(MIDDLE_MS) { _middle.first { it != null } }
+
     fun forget() = handler.post {
         glances.clear()
         view = null
-        middle = null
+        _middle.value = null
         contrast = ContrastWatch()
         shutter = ShutterRule()
         _sight.value = Sight()
@@ -157,7 +160,7 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
         while (glances.size > 1 && time - glances[1].timeNs >= APART_NS) glances.removeFirst()
         val old = glances.firstOrNull()?.takeIf { time - it.timeNs in APART_NS..TOO_OLD_NS }
         glances += glance
-        middle = glance.middle()
+        _middle.value = glance.middle()
         val light = metering
         if (light.zoom != zoom) {
             zoom = light.zoom

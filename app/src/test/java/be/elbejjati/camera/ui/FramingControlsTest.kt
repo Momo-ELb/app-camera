@@ -203,12 +203,10 @@ class FramingControlsTest {
         assertEquals(LensRole.TELE, state.zoom.forced?.role)
     }
 
-    /** Laisse le temps à l'app de croire ce que dit la caméra. */
+    /** Laisse à l'app le temps de croire ce que dit la caméra. Celle-ci ne le répète pas. */
     private fun Bench.camera(state: CameraState) {
         engine.state.value = state
-        elapse(600)
-        engine.state.value = state.copy(brightness = (state.brightness ?: 0f) + 0.5f)
-        settle()
+        elapse(700)
     }
 
     @Test
@@ -219,6 +217,48 @@ class FramingControlsTest {
         assertEquals("le cadrage affiché ne change pas", 24f, state.zoom.mm, 0f)
         camera(CameraState("4", live = true, lens = "4", distance = 3f, focus = Sharpness.SHARP, brightness = 8f))
         assertFalse(state.zoom.macro)
+    }
+
+    @Test
+    fun `la macro garde le cadrage jusqu'au double du principal, et la quitter pour le téléobjectif ne la prolonge pas`() = onBench {
+        open().model.zoom.dragStart()
+        model.zoom.pinch(1.05f)
+        camera(CameraState("2", live = true, lens = "2", distance = 10f, brightness = 8f))
+        assertTrue("à 25 mm aussi", state.zoom.macro)
+        assertEquals("le cadrage affiché ne change pas", 25.2f, state.zoom.mm, 0.1f)
+        model.zoom.pinch(1.8f)
+        elapse(400)
+        assertTrue("s'approcher encore ne rend pas l'image floue", state.zoom.macro)
+        model.zoom.pinch(1.2f)
+        elapse(400)
+        assertFalse(state.zoom.macro)
+        assertEquals("2", engine.aim?.camera?.id)
+        model.zoom.macroOn()
+        settle()
+        assertEquals("trop serré : la macro revient au cadrage du principal", 24f, state.zoom.mm, 0f)
+        model.zoom.touch(0.45f)
+        elapse(40)
+        assertEquals("le téléobjectif s'ouvre dès le départ", "3", engine.aim?.camera?.id)
+    }
+
+    @Test
+    fun `un point touché suspend la macro, et l'enlever la laisse partir sans que la caméra dise rien de neuf`() = onBench {
+        open().model.tap(point)
+        camera(CameraState("2", live = true, lens = "2", distance = 10f, brightness = 8f))
+        assertFalse(state.zoom.macro)
+        model.focus.release()
+        elapse(700)
+        assertTrue(state.zoom.macro)
+    }
+
+    @Test
+    fun `un focus qui cherche encore à sa limite vaut un sujet trop proche`() = onBench {
+        open().model.zoom.dragStart()
+        model.zoom.pinch(2.5f)
+        camera(CameraState("2", live = true, lens = "2", distance = 9.5f, focus = Sharpness.SEARCHING, brightness = 8f))
+        elapse(400)
+        assertFalse("la macro changerait le cadrage", state.zoom.macro)
+        assertEquals(NoteKind.TOO_CLOSE, state.note?.kind)
     }
 
     @Test

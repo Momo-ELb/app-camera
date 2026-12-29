@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.graphics.createBitmap
 import be.elbejjati.camera.model.Pixels
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -53,7 +54,7 @@ class Picture {
     /** @return l'image affichée en ce moment, ou null s'il n'y en a pas. */
     suspend fun copy(): ImageBitmap? {
         val view = view?.takeIf { it.width > 0 && it.height > 0 && it.holder.surface.isValid } ?: return null
-        val copy = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        val copy = createBitmap(view.width, view.height)
         val copied = suspendCancellableCoroutine { waiting -> view.copy(copy) { if (waiting.isActive) waiting.resume(it) } }
         return copy.takeIf { copied }?.asImageBitmap()
     }

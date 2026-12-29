@@ -6,16 +6,18 @@ import be.elbejjati.camera.engine.CameraEngine
 import be.elbejjati.camera.engine.CameraState
 import be.elbejjati.camera.engine.Sharpness
 import be.elbejjati.camera.model.CameraInfo
+import be.elbejjati.camera.model.Journal
 import be.elbejjati.camera.model.Lens
 import be.elbejjati.camera.model.LensRole
 import be.elbejjati.camera.model.MacroWatch
+import be.elbejjati.camera.model.Patience
 import be.elbejjati.camera.model.ZoomScale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** Le zoom, l'objectif actif et la macro. */
 class ZoomHandler(
@@ -23,6 +25,7 @@ class ZoomHandler(
     private val engine: CameraEngine,
     private val notes: Notes,
     private val clock: Clock,
+    private val journal: Journal,
     private val scope: CoroutineScope,
 ) {
     private var scale: ZoomScale? = null
@@ -119,8 +122,8 @@ class ZoomHandler(
     }
 
     private fun ScreenState.at(mm: Float, goal: Float? = mm): ScreenState {
-        val macro = zoom.macro && abs(mm - (camera?.focal ?: 0)) < SAME_FRAMING_MM
-        return zoomed(zoom.copy(mm = mm, single = zoom.single?.takeIf { it.shows(mm) }, macro = macro), goal ?: mm, moving = goal == null)
+        val close = zoom.macro && macro?.covers(goal ?: mm) == true
+        return zoomed(zoom.copy(mm = mm, single = zoom.single?.takeIf { it.shows(mm) }, macro = close), goal ?: mm, moving = goal == null)
     }
 
     /** Le doigt s'arrête : l'objectif qui convient le mieux prend la place. */
@@ -153,71 +156,73 @@ class ZoomHandler(
         screen.edit { zoomed(zoom.copy(macro = false)) }
     }
 
+    /** Le cadrage ne change pas, sauf s'il est trop serré pour la macro. */
     fun macroOn() {
         val camera = screen.now.camera ?: return
         macroCut = false
-        screen.edit { zoomed(zoom.copy(mm = camera.focal.toFloat(), single = null, macro = true)).copy(note = null) }
-    }
-
-    /** Suit ce que dit la caméra : quel objectif sert, et si le sujet est trop près. */
-    fun follow(state: CameraState) {
-        val camera = screen.now.aimed ?: return
-        val lens = camera.lens(state.lens) ?: camera.expectedLens(screen.now.zoom.mm)
-        if (lens != screen.now.zoom.lens) screen.edit { copy(zoom = zoom.copy(lens = lens)) }
-        if (!screen.now.live || screen.now.burst != null) return
-        watchMacro(state)
-        watchReplaced(camera, state)
-        watchBlur(state)
-    }
-
-    private fun watchMacro(state: CameraState) {
-        val macro = macro ?: return
-        val now = screen.now
-        if (!now.settings.macro && !now.zoom.macro || now.zoom.single != null || now.mark != null) return
-        // Un objectif qui vient de s'ouvrir cherche encore sa mise au point : seule une image nette dit que le sujet est loin.
-        val sure = state.distance?.takeIf { state.focus == Sharpness.SHARP }
-        if (macroCut && sure != null && sure < macro.far) macroCut = false
-        val distance = if (now.zoom.macro) sure else state.distance
-        when (macro.next(now.zoom.macro, distance, now.zoom.mm, clock.elapsed)) {
-            true -> if (!macroCut) screen.edit { zoomed(zoom.copy(macro = true)) }
-            false -> screen.edit { zoomed(zoom.copy(macro = false)) }
-            null -> Unit
+        screen.edit {
+            val mm = zoom.mm.takeIf { macro?.covers(it) == true } ?: camera.focal.toFloat()
+            zoomed(zoom.copy(mm = mm, single = null, macro = true)).copy(note = null)
         }
     }
 
+    /**
+     * Suit ce que dit la caméra : quel objectif sert, et si le sujet est trop près.
+     *
+     * @return true s'il faut regarder à nouveau bientôt : pendant qu'une situation dure, la caméra dit toujours la même chose.
+     */
+    fun follow(state: CameraState): Boolean {
+        val camera = screen.now.aimed ?: return false
+        val lens = camera.lens(state.lens) ?: camera.expectedLens(screen.now.zoom.mm)
+        if (lens != screen.now.zoom.lens) screen.edit { copy(zoom = zoom.copy(lens = lens)) }
+        if (!screen.now.live || screen.now.burst != null) return false
+        val close = watchMacro(state)
+        val other = watchReplaced(camera, state)
+        val blurry = watchBlur(state)
+        return close || other || blurry
+    }
+
+    private fun watchMacro(state: CameraState): Boolean {
+        val macro = macro ?: return false
+        val now = screen.now
+        if (!now.settings.macro && !now.zoom.macro || now.zoom.single != null || now.mark != null) return false
+        // Un objectif qui vient de s'ouvrir cherche encore sa mise au point : seule une image nette dit que le sujet est loin.
+        val sharp = state.focus == Sharpness.SHARP
+        val sure = state.distance?.takeIf { sharp }
+        if (macroCut && sure != null && sure < macro.far) macroCut = false
+        if (macroCut) return false
+        val distance = if (now.zoom.macro) sure else state.distance
+        macro.next(now.zoom.macro, distance, now.zoom.mm, clock.elapsed, sharp)?.let { close ->
+            journal.note("Macro ${if (close) "commencée" else "finie"} à ${state.distance} dioptries, ${now.zoom.mm.roundToInt()} mm")
+            screen.edit { zoomed(zoom.copy(macro = close)) }
+        }
+        return macro.unsure
+    }
+
     /** La caméra préfère parfois un autre objectif que celui de la focale : l'app le dit au lieu de le cacher. */
-    private fun watchReplaced(camera: CameraInfo, state: CameraState) {
+    private fun watchReplaced(camera: CameraInfo, state: CameraState): Boolean {
         val now = screen.now
         val expected = camera.expectedLens(now.zoom.mm)
         val other = expected?.role == LensRole.TELE && state.lens != null && state.lens != expected.id && !camera.single && glide?.isActive != true
-        if (!replaced.passed(other, clock.elapsed) || expected == null) return
-        if (engine.alone(expected) == null) return
+        if (!replaced.passed(other, clock.elapsed) || expected == null) return replaced.unsure
+        if (engine.alone(expected) == null) return false
         val dark = (state.brightness ?: 0f) < DARK_EV
         notes.advise(Note(if (dark) NoteKind.TELE_DARK else NoteKind.TELE_CLOSE, lens = expected))
+        return false
     }
 
-    private fun watchBlur(state: CameraState) {
+    private fun watchBlur(state: CameraState): Boolean {
         val advice = tooClose(state)
         if (blurred.passed(advice != null && !screen.now.zoom.macro, clock.elapsed) && advice != null) notes.advise(Note(advice))
+        return blurred.unsure
     }
 
     /** Conseil à donner quand le sujet est plus près que ce que l'objectif sait faire. Null s'il est à bonne distance. */
     fun tooClose(state: CameraState): NoteKind? {
         val lens = screen.now.zoom.lens ?: return null
-        val near = lens.nearest > 0f && (state.distance ?: 0f) >= lens.nearest * AT_LIMIT && state.focus == Sharpness.BLURRED
+        val near = lens.nearest > 0f && (state.distance ?: 0f) >= lens.nearest * AT_LIMIT && state.focus != Sharpness.SHARP
         val better = macro?.possible == true && lens.role != LensRole.ULTRA_WIDE
         return if (!near) null else if (better) NoteKind.TOO_CLOSE else NoteKind.STEP_BACK
-    }
-
-    /** Vrai une fois, quand une situation dure assez pour ne plus être un passage. */
-    private class Patience(private val lasts: Long) {
-        private var since: Long? = null
-
-        fun passed(happening: Boolean, now: Long): Boolean {
-            if (!happening) since = null
-            val start = since ?: now.takeIf { happening }?.also { since = it } ?: return false
-            return now - start >= lasts
-        }
     }
 
     private companion object {
@@ -229,7 +234,6 @@ class ZoomHandler(
 
         /** Le doigt n'a plus bougé : il a trouvé son cadrage, ou il hésite. */
         const val SETTLED_MS = 300L
-        const val SAME_FRAMING_MM = 1.5f
         const val REPLACED_MS = 900L
         const val BLURRED_MS = 900L
 

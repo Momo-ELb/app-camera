@@ -317,6 +317,7 @@ class EngineTest {
             val now = engine.state.value
             assertEquals(camera.id, now.camera)
             assertEquals("${story(photo.jpeg)}\n${lines.joinToString("\n")}", now.lens, photo.lens())
+            assertFalse("elle suit la clarté du viseur, même à peine ouvert : ${story(photo.jpeg)}", "seen -1" in story(photo.jpeg))
         }
         engine.control(Controls(camera = back.id, zoom = 3f))
         SystemClock.sleep(500)

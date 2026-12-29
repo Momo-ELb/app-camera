@@ -62,6 +62,9 @@ class Shooter(
     private var controls = Controls()
     private var spot: SensorPoint? = null
 
+    /** Première image dont l'exposition ne bougeait plus. Avant elle, la caméra cherchait encore sa lumière. */
+    private var steady: Long? = null
+
     @Volatile
     private var onBurst: ((Image) -> Unit)? = null
 
@@ -175,8 +178,8 @@ class Shooter(
     /** Les images RAW déjà en mémoire, puis des poses courtes si la scène est contrastée : la photo date de l'appui. */
     private suspend fun still(ring: Ring<Image>, request: PhotoRequest, contrast: Boolean, onShutter: () -> Unit): RawBurst? {
         val pressed = SystemClock.elapsedRealtime()
-        val known = moment(ring, request.fresh) ?: return null
-        val newest = known.last()
+        val known = moment(ring, request.fresh)
+        val newest = known.lastOrNull() ?: return null
         val part = part(newest)
         val sensor = part.raw ?: return null
         val plan = AutoPlan.of(newest.pose ?: return null, contrast, part.poses)
@@ -218,7 +221,7 @@ class Shooter(
             if (spec.instantPhoto) set(CaptureRequest.CONTROL_ENABLE_ZSL, false)
             setTag(Requests.LIT)
         }
-        trials.begin(flash)
+        trials.begin(flash, once = true)
         ask("photo au flash") { session.captureSingleRequest(capture, executor, watcher) }
         val frame = withTimeoutOrNull(LIT_MS) { taken.await()?.let { received(ring, it) } } ?: return null
         trials.works(flash)
@@ -265,18 +268,16 @@ class Shooter(
             FlashUse.AUTO -> readings.replayCache.lastOrNull()?.needsFlash != false
         }
 
-    /** Les images qui montrent la scène à l'instant de l'appui, nettes si possible, de la plus ancienne à la plus récente. */
-    private suspend fun moment(ring: Ring<Image>, fresh: Boolean): List<Reading>? {
-        val pressed = ring.times().lastOrNull() ?: 0
-        fun known() = ring.times().mapNotNull(recent::get).filter { !it.apart && it.pose != null && it.timestamp != null }
-        fun sharp() = known().filter { it.sharpness != Sharpness.SEARCHING && (!fresh || it.timestamp!! > pressed) }
-        // Le focus automatique est peut-être en route : une demi-seconde d'attente vaut mieux qu'une photo floue.
-        val patience = if (fresh) FRESH_MS else SHARP_MS
-        if (sharp().size < if (fresh) FRESH_IMAGES else 1) withTimeoutOrNull(patience) { ring.await { sharp().size >= if (fresh) FRESH_IMAGES else 1 } }
-        // La session vient peut-être de s'ouvrir : sa première image arrive, et quelques-unes de plus réduisent le bruit.
-        if (known().isEmpty()) withTimeoutOrNull(FIRST_MS) { ring.await { known().isNotEmpty() } }
-        if (known().size < FRESH_IMAGES) withTimeoutOrNull(YOUNG_MS) { ring.await { known().size >= FRESH_IMAGES } }
-        return sharp().ifEmpty { known() }.ifEmpty { null }
+    /** Les images qui montrent la scène à l'instant de l'appui, de la plus ancienne à la plus récente. */
+    private suspend fun moment(ring: Ring<Image>, fresh: Boolean): List<Reading> {
+        val moment = Moment(ring) {
+            ring.times().mapNotNull { time ->
+                recent[time]?.takeIf { !it.apart && it.pose != null }?.let { reading ->
+                    Candidate(time, focused = reading.sharpness != Sharpness.SEARCHING, steady = steady?.let { time >= it } == true)
+                }
+            }
+        }
+        return moment.choose(fresh).mapNotNull(recent::get)
     }
 
     /** Une photo ne mêle que des images du même objectif. Le zoom ne les change pas : le capteur donne toujours tout son champ. */
@@ -302,7 +303,7 @@ class Shooter(
             }
         }
         val series = poses.map { requests.brief(device, controls, spot, it, target) }
-        trials.begin(short)
+        trials.begin(short, once = true)
         ask("poses courtes") { session.captureBurstRequests(series, executor, watcher) }
         withTimeoutOrNull(BRIEF_MS) {
             combine(started, lost) { times, gone -> times.size + gone >= poses.size }.first { it }
@@ -388,6 +389,7 @@ class Shooter(
             val reading = Reading(result.frameNumber, result, focuses)
             if (!quickened) controls.shutterNs?.let { quickened = quickened(reading, it) }
             reading.timestamp?.let { recent[it] = reading }
+            if (steady == null && reading.exposed && !reading.apart) steady = reading.timestamp
             readings.tryEmit(reading)
             onReading(reading)
         }
@@ -440,12 +442,6 @@ class Shooter(
         const val FOCUS_MS = 2_500L
         const val EXPOSURE_MS = 800L
         const val SHARP_MS = 500L
-        const val FIRST_MS = 2_000L
-        const val YOUNG_MS = 150L
-        const val FRESH_MS = 900L
-
-        /** Images à attendre quand la lumière vient de changer : de quoi réduire le bruit sans faire patienter. */
-        const val FRESH_IMAGES = 4
         const val BRIEF_MS = 700L
         const val LIT_MS = 3_000L
         const val CLOSE = 10

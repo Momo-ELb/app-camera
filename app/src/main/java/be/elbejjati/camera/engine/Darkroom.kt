@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
 import android.os.SystemClock
+import androidx.core.graphics.createBitmap
 import be.elbejjati.camera.model.ExifWriter
 import be.elbejjati.camera.model.Journal
 import be.elbejjati.camera.model.Pixels
@@ -76,15 +77,17 @@ class Darkroom(private val fusion: Fusion, private val exif: ExifWriter, private
     }
 
     /**
-     * Comment la photo a été faite, pour comprendre un défaut sans avoir le téléphone en main : les images, le bruit mesuré, le cadre,
-     * et les durées en millisecondes (réunir, attendre, assembler, attendre, développer).
+     * Comment la photo a été faite, pour comprendre un défaut sans avoir le téléphone en main : les images, la mise au point en dioptries, le
+     * bruit mesuré, le cadre, et les durées en millisecondes (réunir, attendre, assembler, attendre, développer).
      */
     private fun story(burst: RawBurst, negative: Fusion.Negative, frame: ViewFrame, seen: Float?, recipe: Recipe, watch: Stopwatch): String {
         val brief = burst.frames.count { it.reading.brief }
+        val shown = burst.frames[negative.reference].reading
         val times = (listOf(burst.gatheredMs) + watch.laps).joinToString(" ")
-        return "Auto %d+%d images%s, reference %d, limit %.1f, noise %.1e %.1e x%.1f, lens %s x%.2f, frame %.3f %.3f %.3f %.3f %.3f, seen %.2f, %s %s, ms %s".format(
-            Locale.ROOT, burst.frames.size - brief, brief, if (burst.lit) ", flash" else "", negative.reference, negative.limit, negative.noise.shot, negative.noise.read, negative.corners,
-            burst.aim.lens, burst.aim.zoom, frame.scale, frame.x, frame.y, frame.bend, frame.curl, seen ?: -1f, recipe.hdr, recipe.rendering, times,
+        return "Auto %d+%d images%s, reference %d, %s %.1f, limit %.1f, noise %.1e %.1e x%.1f, lens %s x%.2f, frame %.3f %.3f %.3f %.3f %.3f, seen %.2f, %s %s, ms %s".format(
+            Locale.ROOT, burst.frames.size - brief, brief, if (burst.lit) ", flash" else "", negative.reference, shown.sharpness, shown.distance ?: 0f, negative.limit,
+            negative.noise.shot, negative.noise.read, negative.corners, burst.aim.lens, burst.aim.zoom, frame.scale, frame.x, frame.y, frame.bend, frame.curl, seen ?: -1f,
+            recipe.hdr, recipe.rendering, times,
         )
     }
 
@@ -104,7 +107,7 @@ class Darkroom(private val fusion: Fusion, private val exif: ExifWriter, private
     private fun colors(reading: Reading, sensor: RawSensor): FloatArray = reading.colors?.let { sensor.palette?.improve(it) ?: it } ?: NEUTRAL
 
     private inline fun print(size: Pixels, develop: (Bitmap) -> Unit): ByteArray {
-        val bitmap = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(size.width, size.height)
         try {
             develop(bitmap)
             return ByteArrayOutputStream(USUAL_BYTES).also { bitmap.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }.toByteArray()

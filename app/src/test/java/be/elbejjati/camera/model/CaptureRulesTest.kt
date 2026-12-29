@@ -1,6 +1,7 @@
 package be.elbejjati.camera.model
 
 import be.elbejjati.camera.support.BACK_CAMERA
+import be.elbejjati.camera.support.COMBINED_CAMERA
 import be.elbejjati.camera.support.FRONT_CAMERA
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -75,8 +76,27 @@ class CaptureRulesTest {
     }
 
     @Test
+    fun `un focus qui hésite près de sa limite finit par déclencher la macro`() {
+        val watch = MacroWatch(BACK_CAMERA)
+        val answers = (0..20).map { watch.next(false, if (it % 3 == 2) 6f else 10f, 24f, it * 100L) }
+        assertEquals("deux tiers du temps en butée : le sujet est bien trop près", true, answers.firstNotNullOf { it })
+        assertTrue("sans se précipiter", answers.indexOf(true) in 6..12)
+    }
+
+    @Test
+    fun `juste avant la butée, la macro ne prend pas la place d'une image nette`() {
+        val watch = MacroWatch(BACK_CAMERA)
+        assertNull(watch.next(false, 9.4f, 24f, 0, sharp = true))
+        assertNull(watch.next(false, 9.4f, 24f, 900, sharp = true))
+        assertNull(watch.next(false, 9.4f, 24f, 1_000))
+        assertEquals("le même endroit, mais flou", true, watch.next(false, 9.4f, 24f, 1_500))
+    }
+
+    @Test
     fun `la macro ne change pas un cadrage serré, et n'existe pas en selfie`() {
         val watch = MacroWatch(BACK_CAMERA)
+        assertTrue("l'ultra grand-angle ouvert seul recadre jusqu'à 48 mm", watch.covers(48f))
+        assertFalse("la caméra combinée, elle, change d'objectif", MacroWatch(COMBINED_CAMERA).covers(28f))
         assertNull(watch.next(false, 10f, 50f, 0))
         assertNull(watch.next(false, 10f, 50f, 900))
         assertFalse(MacroWatch(FRONT_CAMERA).possible)

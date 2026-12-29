@@ -1,5 +1,6 @@
 package be.elbejjati.camera.engine
 
+import android.os.SystemClock
 import be.elbejjati.camera.model.Journal
 
 /** Ce qu'un essai a donné, et @param told comment le journal le dit. */
@@ -25,8 +26,14 @@ data class Verdict(val outcome: Outcome, val boot: Int, val falls: Int = 0)
  * du téléphone. Si rien d'autre ne marche non plus, ou si elle avait déjà marché, elle a une seconde chance après un redémarrage.
  *
  * @param boot numéro du démarrage en cours.
+ * @param clock temps écoulé, en millisecondes.
  */
-class Trials(private val pages: Pages, private val boot: Int, private val journal: Journal = Journal { }) {
+class Trials(
+    private val pages: Pages,
+    private val boot: Int,
+    private val journal: Journal = Journal { },
+    private val clock: () -> Long = SystemClock::elapsedRealtime,
+) {
     /** Où ces souvenirs sont écrits, et aussitôt : l'app peut être arrêtée pendant un essai. */
     interface Pages {
         fun load(): Map<String, Verdict>
@@ -35,8 +42,10 @@ class Trials(private val pages: Pages, private val boot: Int, private val journa
 
     private val known: MutableMap<String, Verdict> by lazy { HashMap(pages.load()) }
 
-    /** Les essais en cours, avec ce qu'on en savait avant. */
-    private val running = HashMap<String, Verdict?>()
+    /** @param before ce qu'on en savait avant. @param until instant après lequel une panne ne vient plus de lui, ou null s'il dure. */
+    private class Attempt(val before: Verdict?, val until: Long?)
+
+    private val running = HashMap<String, Attempt>()
 
     /** Ce qui a échoué depuis l'ouverture de l'app. Même ce qui a déjà marché attend la prochaine pour être repris. */
     private val resting = HashSet<String>()
@@ -49,11 +58,19 @@ class Trials(private val pages: Pages, private val boot: Int, private val journa
             ?: known.any { (other, verdict) -> alike != null && other.startsWith(alike) && verdict.outcome == Outcome.FAILS }
     }
 
-    /** Noté comme raté avant de commencer : si le téléphone se bloque, il en reste une trace. */
-    fun begin(what: String) {
-        if (what in running) return
-        val before = known[what]
-        running[what] = before
+    /**
+     * Noté comme raté avant de commencer : si le téléphone se bloque, il en reste une trace.
+     *
+     * @param once une seule demande, et non un réglage qui dure : une panne bien plus tard ne vient plus d'elle.
+     */
+    fun begin(what: String, once: Boolean = false) {
+        val already = running[what]
+        val before = if (already != null) already.before else known[what]
+        running[what] = Attempt(before, if (once) clock() + SUSPECT_MS else null)
+        if (already == null) announce(what, before)
+    }
+
+    private fun announce(what: String, before: Verdict?) {
         when (before?.outcome) {
             Outcome.WORKS, Outcome.FAILS -> Unit
             null -> note(what, Outcome.DOUBTFUL)
@@ -71,8 +88,7 @@ class Trials(private val pages: Pages, private val boot: Int, private val journa
 
     /** Fin normale. Sans réponse, on n'en sait pas plus qu'avant. */
     fun end(what: String) {
-        if (what !in running) return
-        val before = running.remove(what)
+        val before = (running.remove(what) ?: return).before
         if (known[what]?.outcome == Outcome.WORKS) return
         if (before == null) known -= what else known[what] = before
         pages.save(known)
@@ -87,6 +103,7 @@ class Trials(private val pages: Pages, private val boot: Int, private val journa
      * @param anyway elle tombe aussi avec la demande la plus simple, ou ne s'ouvre même pas.
      */
     fun fail(anyway: Boolean) {
+        running.filterValues { it.until != null && it.until < clock() }.keys.forEach(::end)
         val (proven, unproven) = running.keys.partition { known[it]?.outcome == Outcome.WORKS }
         running.clear()
         resting += unproven.ifEmpty { proven }
@@ -112,5 +129,8 @@ class Trials(private val pages: Pages, private val boot: Int, private val journa
 
     private companion object {
         const val MOST_FALLS = 2
+
+        /** Une caméra qui se tait le montre en quelques secondes. */
+        const val SUSPECT_MS = 10_000L
     }
 }

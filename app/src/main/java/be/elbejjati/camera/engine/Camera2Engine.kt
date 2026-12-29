@@ -155,8 +155,10 @@ class Camera2Engine(
 
     override fun unfocus() {
         scope.launch {
+            // Pendant un changement d'objectif, celui qu'on quitte n'a plus rien à régler.
+            val shooter = shooters.value?.takeIf { it.camera == aim.value?.camera?.id } ?: return@launch
             try {
-                shooters.value?.unfocus()
+                shooter.unfocus()
             } catch (gone: CameraFailure) {
                 journal.note("Focus automatique : ${gone.told()}")
             }
@@ -205,8 +207,8 @@ class Camera2Engine(
         val shown = when {
             // L'éclair change tout : la photo suit la clarté que le téléphone donne à cette image-là. Presque noire, elle ne dit rien.
             burst.lit -> burst.seen?.takeIf { it > DARK }
-            // Quand la lumière vient de changer pour cette photo, celle de l'appui ne compte plus.
-            request.fresh -> watchman.middle
+            // Quand la lumière vient de changer pour cette photo, celle de l'appui ne compte plus. Une caméra qui s'ouvrait n'en avait pas encore.
+            request.fresh || seen == null -> watchman.middleSoon()
             else -> seen
         }
         val frame = surveyor.frame(burst.aim.lens, burst.aim.zoom)

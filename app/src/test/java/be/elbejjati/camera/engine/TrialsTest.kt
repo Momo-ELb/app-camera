@@ -18,11 +18,12 @@ class TrialsTest {
 
     private val notebook = Notebook()
     private var boot = 1
-    private var trials = Trials(notebook, boot)
+    private var now = 0L
+    private var trials = Trials(notebook, boot, clock = ::now)
 
     /** L'app est fermée, puis relancée. */
     private fun relaunch() {
-        trials = Trials(notebook, boot)
+        trials = Trials(notebook, boot, clock = ::now)
     }
 
     private fun restartPhone() {
@@ -172,7 +173,7 @@ class TrialsTest {
     @Test
     fun `le journal raconte chaque essai une seule fois`() {
         val lines = mutableListOf<String>()
-        trials = Trials(notebook, boot, lines::add)
+        trials = Trials(notebook, boot, lines::add, ::now)
         works(RAW)
         works(RAW)
         falls(SHORT)
@@ -189,6 +190,29 @@ class TrialsTest {
         trials.end(SHORT)
         trials.fail(anyway = false)
         assertFalse(trials.avoids(SHORT))
+    }
+
+    @Test
+    fun `étant donné une demande restée sans réponse, quand la caméra tombe longtemps après, alors elle n'y est pour rien`() {
+        works(SIMPLE)
+        trials.begin(SHORT, once = true)
+        now += 20_000
+        trials.fail(anyway = false)
+        assertFalse("jamais jugée", trials.avoids(SHORT))
+        assertFalse("on n'en sait pas plus qu'avant", SHORT in notebook.written)
+        assertTrue("ce qui dure reste suspect", trials.avoids(SIMPLE))
+    }
+
+    @Test
+    fun `étant donné une demande qui se répète, quand la caméra tombe juste après la dernière, alors elle est suspecte`() {
+        works(SIMPLE)
+        trials.begin(SHORT, once = true)
+        now += 20_000
+        trials.begin(SHORT, once = true)
+        now += 3_000
+        trials.fail(anyway = false)
+        assertTrue(trials.avoids(SHORT))
+        assertFalse(trials.avoids(SIMPLE))
     }
 
     private companion object {
