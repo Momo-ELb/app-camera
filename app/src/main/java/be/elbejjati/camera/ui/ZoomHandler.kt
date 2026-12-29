@@ -170,9 +170,10 @@ class ZoomHandler(
         val macro = macro ?: return
         val now = screen.now
         if (!now.settings.macro && !now.zoom.macro || now.zoom.single != null || now.mark != null) return
-        if (macroCut && (state.distance ?: 0f) < macro.far) macroCut = false
-        // Un objectif qui vient de s'ouvrir cherche encore sa mise au point : sa distance ne veut rien dire.
-        val distance = state.distance?.takeIf { !now.zoom.macro || state.focus == Sharpness.SHARP }
+        // Un objectif qui vient de s'ouvrir cherche encore sa mise au point : seule une image nette dit que le sujet est loin.
+        val sure = state.distance?.takeIf { state.focus == Sharpness.SHARP }
+        if (macroCut && sure != null && sure < macro.far) macroCut = false
+        val distance = if (now.zoom.macro) sure else state.distance
         when (macro.next(now.zoom.macro, distance, now.zoom.mm, clock.elapsed)) {
             true -> if (!macroCut) screen.edit { zoomed(zoom.copy(macro = true)) }
             false -> screen.edit { zoomed(zoom.copy(macro = false)) }
