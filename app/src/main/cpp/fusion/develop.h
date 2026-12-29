@@ -7,7 +7,7 @@ namespace fusion {
 /** Rouge, vert et bleu, en trois plans. */
 struct Picture {
     Plane<float> red, green, blue;
-    /** Lumière la plus forte que la rafale sait mesurer : au-delà, tout est blanc. */
+    /** Lumière la plus forte que la rafale sait mesurer en vert : au-delà, un gris devient blanc. */
     float limit = 1;
     int width() const { return green.width(); }
     int height() const { return green.height(); }

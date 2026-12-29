@@ -27,7 +27,7 @@ else
   grep -E "AndroidRuntime|TestRunner|CameraService| Camera  | Photos | Declencheur " e2e/logcat.txt | tail -80
 fi
 if [ "$module" = app ]; then
-  grep -E " EngineTest *: " e2e/logcat.txt || true
+  grep -E " (EngineTest|Geometre|Camera) *: " e2e/logcat.txt | tail -150 || true
   scripts/print_pictures.sh e2e/Download/ecran-*.png e2e/Download/photo-*.jpg e2e/livre-*.png e2e/photos/*.jpg
 fi
 exit "$status"

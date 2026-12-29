@@ -23,12 +23,34 @@ private:
 /** Un pixel au-delà du bord est remplacé par son symétrique : il a la même couleur. */
 int mirror(int i, int size) { return i < 0 ? -i : i >= size ? 2 * size - 2 - i : i; }
 
-/** Une racine de lumière sur 16 bits, remise à l'échelle avec son gain, sans dépasser la limite. */
+/** Une racine de lumière sur 16 bits, remise à l'échelle avec son gain. */
 struct Decoder {
-    float scale, top;
-    Decoder(const Negative& negative, float gain) : scale(std::sqrt(negative.limit * gain) / 65535), top(std::sqrt(negative.limit)) {}
-    float operator()(uint16_t root) const { return std::min(static_cast<float>(root) * scale, top); }
+    float scale;
+    Decoder(const Negative& negative, float gain) : scale(std::sqrt(negative.limit * gain) / 65535) {}
+    float operator()(uint16_t root) const { return static_cast<float>(root) * scale; }
 };
+
+/**
+ * Une couleur qui sature ne dit plus sa vraie lumière : elle vaut au moins la moyenne des deux autres. Sans cela, un nuage trop
+ * clair deviendrait rose, et le tour du soleil, vert.
+ */
+void mend(Picture& picture, const std::array<float, 3>& gains, const Crew& crew) {
+    std::array<float, 3> top{};
+    for (size_t c = 0; c < 3; ++c) top[c] = 1 / std::sqrt(picture.limit * gains[c]);
+    const auto planes = picture.planes();
+    crew.rows(picture.height(), [&](int from, int to) {
+        for (int y = from; y < to; ++y) {
+            float *r = planes[0]->row(y), *g = planes[1]->row(y), *b = planes[2]->row(y);
+            for (int x = 0; x < picture.width(); ++x) {
+                const float red = r[x], green = g[x], blue = b[x];
+                const auto mended = [](float value, float share, float others) { return value + std::max(others - value, 0.f) * std::clamp((share - .96f) * 30, 0.f, 1.f); };
+                r[x] = mended(red, red * top[0], .5f * (green + blue));
+                g[x] = mended(green, green * top[1], .5f * (red + blue));
+                b[x] = mended(blue, blue * top[2], .5f * (red + green));
+            }
+        }
+    });
+}
 
 }  // namespace
 
@@ -116,6 +138,7 @@ Picture demosaic(const Negative& negative, const Light& light, const Crop& crop,
             }
         }
     });
+    mend(out, light.gains, crew);
     return out;
 }
 
@@ -148,6 +171,7 @@ Picture reduce(const Negative& negative, const Light& light, const Crop& crop, i
             }
         }
     });
+    mend(out, light.gains, crew);
     return out;
 }
 

@@ -159,7 +159,7 @@ class EngineTest {
 
     @Test
     fun laPhotoAutoEstFaiteDesImagesDejaEnMemoire() = runBlocking {
-        engine.look(Lookout(scene = true, rotation = 90))
+        engine.look(Lookout(faces = true, codes = true, scene = true, rotation = 90))
         engine.control(Controls(ready = true))
         // Le temps que la mémoire se remplisse.
         SystemClock.sleep(1_000)
