@@ -42,6 +42,9 @@ class RulerDraw(private val scope: DrawScope, private val lay: Lay, private val 
         scope.drawLine(Tones.Mark, at(along, NEEDLE_TOP + HEAD_HALF), at(along, NEEDLE_BOTTOM), 2.5f * scope.density, StrokeCap.Round)
     }
 
+    /** Le chemin déjà fait, au pied des graduations. */
+    fun trail(from: Float, to: Float) = scope.drawLine(Tones.Mark, at(from, NEEDLE_BOTTOM), at(to, NEEDLE_BOTTOM), TRAIL * scope.density, StrokeCap.Round)
+
     /** Le rail du déclencheur, au milieu de sa rangée. */
     fun rail(from: Float, to: Float) =
         scope.drawLine(Tones.Recess, at(from, lay.depth.value / 2), at(to, lay.depth.value / 2), RAIL * scope.density, StrokeCap.Round)
@@ -72,6 +75,7 @@ class RulerDraw(private val scope: DrawScope, private val lay: Lay, private val 
         private const val HEAD_HEIGHT = 8f
         private const val DASH = 3.5f
         private const val RAIL = 7f
+        private const val TRAIL = 4f
         private const val DOT = 2f
     }
 }

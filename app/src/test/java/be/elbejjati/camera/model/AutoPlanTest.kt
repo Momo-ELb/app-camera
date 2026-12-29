@@ -37,6 +37,7 @@ class AutoPlanTest {
     fun `peu d'images en plein jour, davantage quand le bruit monte`() {
         assertEquals(5, AutoPlan.of(Pose(2_000_000, 50), bright = false, main).frames)
         assertEquals(AutoPlan.MANY, AutoPlan.of(Pose(16_000_000, 640), bright = false, main).frames)
+        assertEquals("un téléphone chaud en fait moins", 4, AutoPlan.of(Pose(16_000_000, 640), bright = false, main, most = 4).frames)
     }
 
     @Test

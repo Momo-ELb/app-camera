@@ -1,10 +1,14 @@
 package be.elbejjati.camera.ui.controls
 
+import android.graphics.Bitmap
+import androidx.annotation.StringRes
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -12,12 +16,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -25,12 +32,21 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -48,6 +64,7 @@ import be.elbejjati.camera.ui.BurstState
 import be.elbejjati.camera.ui.Glyph
 import be.elbejjati.camera.ui.Glyphs
 import be.elbejjati.camera.ui.Lay
+import be.elbejjati.camera.ui.Making
 import be.elbejjati.camera.ui.ScreenState
 import be.elbejjati.camera.ui.TestTags
 import be.elbejjati.camera.ui.theme.Tones
@@ -63,34 +80,44 @@ interface ShutterActions {
     fun shortBurst()
 }
 
+/** Les deux boutons à côté du déclencheur : devant l'image de la caméra, puis devant une photo. */
+interface SideActions {
+    /** Ouvre la dernière photo. */
+    fun open()
+    fun flip()
+
+    /** Revient au viseur. */
+    fun back()
+
+    /** Passe à la photo d'avant. */
+    fun previous()
+}
+
 /**
- * La dernière photo, le déclencheur et le changement de caméra. Le déclencheur glisse vers la galerie pour une rafale : le
- * rail le montre, avec ses trois vitesses.
+ * La dernière photo, le déclencheur et le changement de caméra. Le déclencheur glisse vers la dernière photo pour une rafale : le
+ * rail le montre, avec ses trois vitesses. Devant une photo ouverte, il ramène au viseur et photographie.
  *
- * @param mirrored galerie à droite, pour les gauchers.
+ * @param mirrored dernière photo à droite, pour les gauchers.
  */
 @Composable
-fun ShutterRow(
-    state: ScreenState,
-    lay: Lay,
-    mirrored: Boolean,
-    actions: ShutterActions,
-    onGallery: () -> Unit,
-    onFlip: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+fun ShutterRow(state: ScreenState, lay: Lay, mirrored: Boolean, actions: ShutterActions, sides: SideActions, modifier: Modifier = Modifier) {
     val middle = lay.length.value / 2
     val toGallery = if (mirrored) 1f else -1f
     val gallery = middle + toGallery * (middle - SIDE)
     val slid by animateFloatAsState(state.burst?.let { BurstSpeed.NOTCHES[it.speed.ordinal] } ?: 0f, label = "déclencheur")
+    val review = state.review
+    fun side(along: Float) = lay.place((along - BUTTON / 2).dp, ((lay.depth.value - BUTTON) / 2).dp, BUTTON.dp, BUTTON.dp)
     Box(modifier) {
-        RulerCanvas(lay, Modifier.fillMaxSize()) {
-            rail(middle, middle + toGallery * RAIL)
-            BurstSpeed.NOTCHES.forEach { dot(middle + toGallery * it) }
-        }
-        Gallery(state, onGallery, lay.place((gallery - BUTTON / 2).dp, ((lay.depth.value - BUTTON) / 2).dp, BUTTON.dp, BUTTON.dp))
-        if (state.hasFront) {
-            Flip(onFlip, lay.place((2 * middle - gallery - BUTTON / 2).dp, ((lay.depth.value - BUTTON) / 2).dp, BUTTON.dp, BUTTON.dp))
+        if (review == null) {
+            RulerCanvas(lay, Modifier.fillMaxSize()) {
+                rail(middle, middle + toGallery * RAIL)
+                BurstSpeed.NOTCHES.forEach { dot(middle + toGallery * it) }
+            }
+            Gallery(state, sides::open, side(gallery))
+            if (state.hasFront) Round(TestTags.FLIP, R.string.flip, Glyphs.FLIP, CircleShape, sides::flip, side(2 * middle - gallery))
+        } else {
+            Round(TestTags.BACK, R.string.back_to_viewfinder, Glyphs.VIEWFINDER, Corners, sides::back, side(gallery))
+            review.previous?.let { Previous(it.image, sides::previous, side(2 * middle - gallery)) }
         }
         Shutter(
             state, lay, toGallery, { slid }, actions,
@@ -162,37 +189,106 @@ private fun Modifier.shutterGestures(lay: Lay, toGallery: Float, actions: () -> 
     }
 }
 
+/** La dernière photo, visible dès qu'elle est prise. Son cadre se remplit pendant le traitement, un tour par photo. */
 @Composable
 private fun Gallery(state: ScreenState, onOpen: () -> Unit, modifier: Modifier) {
-    val name = stringResource(if (state.last == null) R.string.gallery_empty else R.string.gallery)
-    val shape = RoundedCornerShape(12.dp)
-    val image = state.last?.image
+    val making = state.making
+    val name = stringResource(if (state.last == null && making.isEmpty()) R.string.gallery_empty else R.string.gallery)
+    val busy = if (making.isEmpty()) null else pluralStringResource(R.plurals.photos_making, making.size, making.size)
+    val image = making.lastOrNull { it.glimpse != null }?.glimpse ?: state.last?.image
+    Box(modifier) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .testTag(TestTags.GALLERY)
+                .clip(Corners)
+                .background(Tones.Recess)
+                .clickable(enabled = state.last != null || making.isNotEmpty(), role = Role.Button, onClick = onOpen)
+                .semantics {
+                    contentDescription = name
+                    busy?.let { stateDescription = it }
+                },
+        ) {
+            image?.let { Image(remember(it) { it.asImageBitmap() }, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        }
+        Edge(making.firstOrNull(), if (image != null) Tones.Ink else Tones.Line, Modifier.fillMaxSize())
+        if (making.size > 1) Badge(making.size, Modifier.align(AbsoluteAlignment.TopRight).absoluteOffset(BADGE_OUT.dp, (-BADGE_OUT).dp))
+    }
+}
+
+/** @param color celle du cadre au repos. */
+@Composable
+private fun Edge(making: Making?, color: Color, modifier: Modifier) {
+    val turn = remember(making?.id) { Animatable(0f) }
+    LaunchedEffect(turn, making?.part) {
+        val part = making?.part ?: return@LaunchedEffect
+        turn.animateTo(part, tween(if (making.merged == making.images) DEVELOP_MS else MERGE_MS, easing = LinearEasing))
+    }
+    val whole = remember { PathMeasure() }
+    Canvas(modifier) {
+        val line = EDGE * density
+        val frame = edge(size, line / 2, CORNER * density)
+        drawPath(frame, if (making == null) color else Tones.Span, style = Stroke(line))
+        if (making == null) return@Canvas
+        whole.setPath(frame, forceClosed = true)
+        val done = Path().also { whole.getSegment(0f, whole.length * turn.value, it) }
+        drawPath(done, Tones.Mark, style = Stroke(line * 1.6f, cap = StrokeCap.Round))
+    }
+}
+
+/** Le tour d'un carré aux coins ronds, à partir du milieu du haut et dans le sens d'une montre. */
+private fun edge(size: Size, inset: Float, corner: Float) = Path().apply {
+    val right = size.width - inset
+    val bottom = size.height - inset
+    val round = 2 * (corner - inset)
+    fun turn(left: Float, top: Float, from: Float) = arcTo(Rect(Offset(left, top), Size(round, round)), from, QUARTER, forceMoveTo = false)
+    moveTo(size.width / 2, inset)
+    turn(right - round, inset, -QUARTER)
+    turn(right - round, bottom - round, 0f)
+    turn(inset, bottom - round, QUARTER)
+    turn(inset, inset, 2 * QUARTER)
+    close()
+}
+
+@Composable
+private fun Badge(count: Int, modifier: Modifier) {
+    Box(
+        modifier.clip(CircleShape).background(Tones.Mark).defaultMinSize(BADGE.dp, BADGE.dp).padding(horizontal = 6.dp).clearAndSetSemantics {},
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(count.toString(), style = Type.NumberStrong, color = Tones.OnMark)
+    }
+}
+
+/** La photo d'avant celle qui est ouverte. */
+@Composable
+private fun Previous(image: Bitmap?, onOpen: () -> Unit, modifier: Modifier) {
+    val name = stringResource(R.string.photo_previous)
     Box(
         modifier
-            .testTag(TestTags.GALLERY)
-            .clip(shape)
-            .background(Tones.Recess)
-            .border(2.dp, if (image != null) Tones.Ink else Tones.Line, shape)
-            .clickable(enabled = state.last != null, role = Role.Button, onClick = onOpen)
+            .testTag(TestTags.PREVIOUS)
+            .clip(Corners)
+            .background(Tones.Raised)
+            .clickable(role = Role.Button, onClick = onOpen)
             .semantics { contentDescription = name },
     ) {
-        image?.let { Image(remember(it) { it.asImageBitmap() }, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        image?.let { Image(remember(it) { it.asImageBitmap() }, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = BEHIND) }
     }
 }
 
 @Composable
-private fun Flip(onFlip: () -> Unit, modifier: Modifier) {
-    val name = stringResource(R.string.flip)
+private fun Round(tag: String, @StringRes name: Int, icon: String, shape: Shape, onClick: () -> Unit, modifier: Modifier) {
+    val says = stringResource(name)
     Box(
         modifier
-            .testTag(TestTags.FLIP)
-            .clip(CircleShape)
+            .testTag(tag)
+            .clip(shape)
             .background(Tones.Raised)
-            .clickable(role = Role.Button, onClick = onFlip)
-            .semantics { contentDescription = name },
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = says },
         contentAlignment = Alignment.Center,
     ) {
-        Glyph(Glyphs.FLIP, Tones.Ink, size = 27.dp)
+        Glyph(icon, Tones.Ink, size = 27.dp)
     }
 }
 
@@ -241,3 +337,14 @@ private const val RING = 37.5f
 private const val FILL = 32f
 private const val FILL_BURST = 27f
 private const val RAIL = 110f
+private const val CORNER = 12f
+private const val EDGE = 2f
+private const val QUARTER = 90f
+private const val BADGE = 24f
+private const val BADGE_OUT = 9f
+private const val BEHIND = 0.82f
+
+/** Durées habituelles sur le Xperia : le cadre avance sans s'arrêter ni dépasser. */
+private const val MERGE_MS = 120
+private const val DEVELOP_MS = 900
+private val Corners = RoundedCornerShape(CORNER.dp)

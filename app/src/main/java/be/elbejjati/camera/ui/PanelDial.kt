@@ -16,9 +16,9 @@ import be.elbejjati.camera.ui.controls.Stop
 /** Le réglage ouvert, sur la réglette. */
 @Composable
 fun PanelDial(panel: Panel, state: ScreenState, model: CameraViewModel, glide: Glide, lay: Lay, modifier: Modifier = Modifier) = when (panel) {
-    Panel.FLASH -> Dial(flashSections(state, model), lay, glide, model::notch, model::closePanel, modifier)
-    Panel.TIMER -> Dial(timerSections(state, model), lay, glide, model::notch, model::closePanel, modifier)
-    Panel.FORMAT -> Dial(listOf(formatSection(state, model)), lay, glide, model::notch, model::closePanel, modifier)
+    Panel.FLASH -> Dial(flashSections(state, model), lay, glide, modifier, model::notch, model::closePanel)
+    Panel.TIMER -> Dial(timerSections(state, model), lay, glide, modifier, model::notch, model::closePanel)
+    Panel.FORMAT -> Dial(listOf(formatSection(state, model)), lay, glide, modifier, model::notch, model::closePanel)
     Panel.EXPOSURE -> ExposureDial(state.exposure, state.aimed?.exposureThirds ?: 0, lay, glide, model::exposure, model::notch, model::closePanel, modifier)
 }
 

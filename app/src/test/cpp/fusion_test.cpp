@@ -1,9 +1,11 @@
 // Tests du moteur d'assemblage, sur l'ordinateur : des scènes calculées, dont on connaît la vérité.
 #include <cstdio>
 #include <random>
+#include <stdexcept>
 #include <string>
 
 #include "fusion/photo.h"
+#include "fusion/roll.h"
 
 using namespace fusion;
 
@@ -408,6 +410,89 @@ void follows_the_viewfinder() {
     check(nothing.trust == 0 && nothing.frame.bend == .1f, "devant un mur uni, l'app garde ce qu'elle savait");
 }
 
+/** Écart entre deux images : moyenne, et le plus grand. */
+std::pair<double, int> apart(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b) {
+    double total = 0;
+    int worst = 0;
+    for (size_t i = 0; i < a.size(); ++i) {
+        const int gap = std::abs(a[i] - b[i]);
+        total += gap, worst = std::max(worst, gap);
+    }
+    return {total / static_cast<double>(a.size()), worst};
+}
+
+void keeps_a_photo_for_later() {
+    std::puts("Une photo se redéveloppe plus tard à partir de quelques octets");
+    const Crew crew(4);
+    const auto scene = [](float x, float y, int c) { return (.3f + .15f * c) * fabric(x, y) + (y < 120 ? 1.2f : 0.f); };
+    const Negative whole = merge({shoot(scene, 1, 160), shoot(scene, 1, 161), shoot(scene, 1, 162), shoot(scene, .25f, 163)}, {1, 1, 1, .25f});
+    const std::vector<uint8_t> bytes = pack(whole, crew);
+    const Negative back = unpack(bytes.data(), bytes.size(), crew);
+    const double bits = 8. * static_cast<double>(bytes.size()) / (WIDTH * HEIGHT);
+    check(bits < 6.5, std::to_string(bits) + " bits par pixel, au lieu de 18");
+    check(back.width() == WIDTH && back.height() == HEIGHT && back.mosaic == whole.mosaic && back.limit == whole.limit && back.reference == whole.reference && back.grain.noise.shot == whole.grain.noise.shot && back.grain.rise == whole.grain.rise, "la fiche est la même");
+    bool weights = true;
+    for (int y = 0; y < HEIGHT / 2; ++y) weights = weights && std::equal(whole.weight.row(y), whole.weight.row(y) + WIDTH / 2, back.weight.row(y), [](int a, int b) { return std::abs(a - b) <= 2; });
+    check(weights, "le poids de chaque image aussi, au huitième près");
+    for (const Style& style : {Style{Hdr::OFF, Look::NATURAL}, Style{Hdr::STRONG, Look::CONTRASTED}}) {
+        const Crop all{0, 0, WIDTH, HEIGHT};
+        const auto [mean, worst] = apart(print(whole, style, all, WIDTH, HEIGHT), print(back, style, all, WIDTH, HEIGHT));
+        check(mean < .4 && worst < 12, "écart moyen " + std::to_string(mean) + ", au pire " + std::to_string(worst) + " sur 255");
+    }
+
+    // Un fichier coupé ou abîmé se refuse. Il ne fait jamais tomber l'app.
+    int refused = 0, tried = 0;
+    const auto refuses = [&](const std::vector<uint8_t>& wrong) {
+        ++tried;
+        try {
+            unpack(wrong.data(), wrong.size(), crew);
+        } catch (const std::invalid_argument&) {
+            ++refused;
+        }
+    };
+    for (const size_t length : {size_t{0}, size_t{12}, size_t{70}, bytes.size() / 2, bytes.size() - 1}) refuses({bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(length)});
+    check(refused == tried, "coupé : refusé " + std::to_string(refused) + " fois sur " + std::to_string(tried));
+    std::mt19937 random(17);
+    for (int i = 0; i < 60; ++i) {
+        std::vector<uint8_t> wrong = bytes;
+        for (int n = 0; n < 4; ++n) wrong[random() % (i < 30 ? 200 : wrong.size())] = static_cast<uint8_t>(random());
+        refuses(wrong);
+    }
+    check(true, "abîmé : relu ou refusé, sans rien casser");
+}
+
+void shows_a_single_image() {
+    std::puts("L'image d'avant le traitement garde son bruit, à la clarté du viseur");
+    const Crew crew(4);
+    const auto scene = [](float x, float y, int) { return .1f + .05f * fabric(x * .2f, y * .2f); };
+    const auto raw = shoot(scene, 1, 170, WIDTH, HEIGHT, 0, 4e-4f);
+    const int width = WIDTH / 2, height = HEIGHT / 2;
+    std::vector<uint8_t> before(static_cast<size_t>(width) * height * 4), after = before;
+    glimpse({raw.data(), WIDTH, 1}, sensor(), PLAIN, .4f, {}, before.data(), width, height, width * 4, crew);
+    develop(merge({raw}, {1}), PLAIN, {Hdr::OFF, Look::NATURAL, .4f}, View{}, after.data(), width, height, width * 4, crew);
+    const auto grain = [&](const std::vector<uint8_t>& image) {
+        double total = 0;
+        for (int y = 20; y < height - 20; ++y) for (int x = 20; x < width - 20; ++x) total += std::abs(at(image, x, y, width)[1] - at(image, x + 1, y, width)[1]);
+        return total / ((width - 40) * (height - 40));
+    };
+    check(grain(before) > 1.5 * grain(after), "bruit : " + std::to_string(grain(before)) + " avant, " + std::to_string(grain(after)) + " après nettoyage");
+    std::vector<int> greens;
+    for (size_t i = 1; i < before.size(); i += 4) greens.push_back(before[i]);
+    check(std::abs(rank(greens, .5) - 102) < 10, "clarté du viseur 102, de l'image " + std::to_string(rank(greens, .5)));
+}
+
+void counts_the_images() {
+    std::puts("L'assemblage dit où il en est, image par image");
+    const Crew crew(4);
+    const auto scene = [](float x, float y, int) { return .5f * fabric(x, y); };
+    const Images images{shoot(scene, 1, 180), shoot(scene, 1, 181), shoot(scene, 1, 182)};
+    std::vector<Shot> shots;
+    for (const auto& image : images) shots.push_back({image.data(), WIDTH, 1});
+    std::vector<int> told;
+    assemble(shots, {1, 0, 0}, sensor(), PLAIN, crew, [&](int done) { told.push_back(done); });
+    check(told == std::vector{1, 2, 3}, "trois images, comptées une à une");
+}
+
 void survives_anything() {
     std::puts("Aucune image ne fait tomber le moteur");
     for (const auto& [width, height] : {std::pair{130, 98}, std::pair{258, 166}, std::pair{66, 66}}) {
@@ -443,6 +528,9 @@ int main() {
     opens_a_backlit_scene();
     enlarges_and_reduces();
     follows_the_viewfinder();
+    keeps_a_photo_for_later();
+    shows_a_single_image();
+    counts_the_images();
     survives_anything();
     std::printf(failures ? "\n%d échec(s)\n" : "\nTout est bon.\n", failures);
     return failures ? 1 : 0;

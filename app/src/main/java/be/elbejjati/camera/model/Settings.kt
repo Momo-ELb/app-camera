@@ -60,6 +60,8 @@ data class Settings(
     val hand: Hand = Hand.RIGHT,
     val rotationLocked: Boolean = false,
     val strip: Set<StripItem> = setOf(StripItem.PHOTOS, StripItem.BATTERY),
+    val hdr: HdrLevel = HdrLevel.AUTO,
+    val rendering: Rendering = Rendering.NATURAL,
     val tap: TapAction = TapAction.FOCUS,
     val faces: Boolean = true,
     val macro: Boolean = true,

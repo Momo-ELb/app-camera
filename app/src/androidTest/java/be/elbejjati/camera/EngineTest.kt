@@ -20,6 +20,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import be.elbejjati.camera.engine.Aim
 import be.elbejjati.camera.engine.Camera2Engine
+import be.elbejjati.camera.engine.CameraFailure
 import be.elbejjati.camera.engine.Controls
 import be.elbejjati.camera.engine.Darkroom
 import be.elbejjati.camera.engine.FlashUse
@@ -28,6 +29,7 @@ import be.elbejjati.camera.engine.Layout
 import be.elbejjati.camera.engine.Lookout
 import be.elbejjati.camera.engine.Outcome
 import be.elbejjati.camera.engine.PhotoRequest
+import be.elbejjati.camera.engine.Step
 import be.elbejjati.camera.engine.Surveyor
 import be.elbejjati.camera.engine.Taken
 import be.elbejjati.camera.engine.Trials
@@ -40,6 +42,8 @@ import be.elbejjati.camera.model.HdrLevel
 import be.elbejjati.camera.model.Journal
 import be.elbejjati.camera.model.Recipe
 import be.elbejjati.camera.model.Rendering
+import be.elbejjati.camera.model.Roll
+import be.elbejjati.camera.model.RollJson
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,6 +64,7 @@ import org.junit.runner.RunWith
 import java.io.ByteArrayInputStream
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
@@ -93,6 +98,7 @@ class EngineTest {
     )
     private val exif = ExifWriter("Test", "Test", "Test")
     private val fusion = Fusion()
+    private val darkroom by lazy { Darkroom(fusion, exif, Journal { Log.i("Camera", it) }) }
 
     /** Ce que l'app retient d'une ouverture à l'autre. */
     private val pages = object : Trials.Pages {
@@ -207,7 +213,7 @@ class EngineTest {
         SystemClock.sleep(1_000)
         val pressed = SystemClock.elapsedRealtime()
         var shutter = 0L
-        val auto = engine.photo(PhotoRequest(90, recipe = Recipe())) { shutter = SystemClock.elapsedRealtime() - pressed }.jpeg
+        val auto = engine.photo(PhotoRequest(90, recipe = Recipe())) { if (it == Step.Shot) shutter = SystemClock.elapsedRealtime() - pressed }.jpeg
         val done = SystemClock.elapsedRealtime() - pressed
         Log.i("EngineTest", "Photo Auto : image choisie en $shutter ms, photo finie en $done ms, ${auto.size / 1000} ko")
         assertTrue("l'image est choisie sans attendre : $shutter ms", shutter < 250)
@@ -245,6 +251,47 @@ class EngineTest {
 
     private fun story(jpeg: ByteArray) = ExifInterface(ByteArrayInputStream(jpeg)).getAttribute(ExifInterface.TAG_USER_COMMENT).orEmpty()
 
+    /** Une photo gardée se refait plus tard, sans la caméra, et sans rien perdre de ce qu'on savait d'elle. */
+    @Test
+    fun unePhotoAutoSeRefaitAvecUnAutreRendu() = runBlocking {
+        engine.look(Lookout(scene = true))
+        engine.control(Controls(ready = true))
+        SystemClock.sleep(1_000)
+        val steps = CopyOnWriteArrayList<Step>()
+        val taken = withTimeout(BURST_MS) { engine.photo(PhotoRequest(90, recipe = Recipe(), keep = true)) { steps += it } }
+        assertEquals(Step.Shot, steps.first())
+        val glimpse = steps.filterIsInstance<Step.Glimpse>().single()
+        assertTrue("l'image seule est déjà droite", glimpse.image.height > glimpse.image.width)
+        val merged = steps.filterIsInstance<Step.Merged>().map { it.done }
+        assertEquals("toutes assemblées : $merged", glimpse.images, merged.last())
+        assertEquals("l'une après l'autre", merged.sorted(), merged)
+        engine.close()
+
+        val roll = taken.roll!!
+        val pixels = roll.sheet.size.area
+        Log.i("EngineTest", "Rafale gardée : ${roll.negative.size / 1000} ko, ${roll.before.size / 1000} ko pour l'image d'avant, ${roll.negative.size * 8 / pixels} bits par pixel")
+        assertTrue("${roll.negative.size} octets", roll.negative.size < pixels * 9 / 8)
+        val again = Roll(RollJson.read(RollJson.write(roll.sheet))!!, roll.before, roll.negative)
+        val reprint = darkroom.open(again)
+        val proof = reprint.proof(Recipe(), 1_600)
+        assertTrue("l'aperçu aussi est droit", proof.height > proof.width)
+        val same = reprint.photo(Recipe()).jpeg
+        assertEquals("le même rendu redonne la même photo", 1.0, likeness(shape(taken.jpeg), shape(same)), 0.02)
+        val strong = reprint.photo(Recipe(HdrLevel.STRONG, Rendering.CONTRASTED))
+        reprint.close()
+        assertEquals(taken.millis, strong.millis)
+        keep("refaite", strong.jpeg)
+        keep("avant", roll.before)
+        assertTrue("un autre rendu se voit", light(strong.jpeg).zip(light(taken.jpeg)).any { (a, b) -> abs(a - b) > 0.02f })
+        val (before, after) = listOf(taken.jpeg, strong.jpeg).map { ExifInterface(ByteArrayInputStream(it)) }
+        for (tag in listOf(ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_ORIENTATION, ExifInterface.TAG_EXPOSURE_TIME, ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM)) {
+            assertEquals(tag, before.getAttribute(tag), after.getAttribute(tag))
+        }
+        assertTrue(story(strong.jpeg), "again" in story(strong.jpeg) && "STRONG" in story(strong.jpeg))
+        val broken = Roll(again.sheet, again.before, again.negative.copyOf(5_000))
+        assertTrue("une rafale abîmée se dit, sans faire tomber l'app", runCatching { darkroom.open(broken) }.exceptionOrNull() is CameraFailure)
+    }
+
     /** Sur le Xperia, une session acceptée n'a jamais rien envoyé : l'écran est resté vide (0.2.0-essai1). */
     @Test
     fun uneSessionMuetteCedeLaPlaceEtNEstPlusEssayee() = runBlocking {
@@ -270,7 +317,7 @@ class EngineTest {
         engine.control(Controls(ready = true, flash = FlashUse.ON))
         SystemClock.sleep(1_000)
         var clicks = 0
-        val photo = withTimeout(BURST_MS) { engine.photo(PhotoRequest(90, recipe = Recipe())) { clicks++ } }.jpeg
+        val photo = withTimeout(BURST_MS) { engine.photo(PhotoRequest(90, recipe = Recipe())) { if (it == Step.Shot) clicks++ } }.jpeg
         keep("flash", photo)
         assertTrue(story(photo), story(photo).startsWith("Auto 1+0 images, flash"))
         assertTrue("elle suit la clarté que le téléphone donne à l'image de l'éclair : ${story(photo)}", Regex("seen (0\\.[1-9]|1)").containsMatchIn(story(photo)))

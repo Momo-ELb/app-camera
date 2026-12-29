@@ -1,5 +1,6 @@
 package be.elbejjati.camera.engine
 
+import android.graphics.Bitmap
 import android.view.Surface
 import be.elbejjati.camera.model.BurstSpeed
 import be.elbejjati.camera.model.CameraInfo
@@ -9,6 +10,7 @@ import be.elbejjati.camera.model.Format
 import be.elbejjati.camera.model.GeoPoint
 import be.elbejjati.camera.model.Lens
 import be.elbejjati.camera.model.Recipe
+import be.elbejjati.camera.model.Roll
 import be.elbejjati.camera.model.SensorBox
 import be.elbejjati.camera.model.SensorPoint
 import kotlinx.coroutines.flow.Flow
@@ -69,6 +71,7 @@ enum class Sharpness { SEARCHING, SHARP, BLURRED, FIXED }
  *
  * @param camera celle qui parle.
  * @param live des images arrivent.
+ * @param raw elle donne aussi ses images RAW : les photos sont faites par l'app.
  * @param lens objectif actif.
  * @param distance mise au point, en dioptries.
  * @param brightness lumière de la scène, en EV à 100 ISO : 15 en plein soleil, 5 dans un salon, 0 de nuit.
@@ -76,6 +79,7 @@ enum class Sharpness { SEARCHING, SHARP, BLURRED, FIXED }
 data class CameraState(
     val camera: String? = null,
     val live: Boolean = false,
+    val raw: Boolean = false,
     val trouble: Trouble? = null,
     val lens: String? = null,
     val focus: Sharpness = Sharpness.SEARCHING,
@@ -87,11 +91,37 @@ data class CameraState(
  * @param rotation sens de la photo, en degrés dans le sens des aiguilles d'une montre.
  * @param fresh la lumière vient de changer : une image déjà en mémoire ne convient pas.
  * @param recipe rendu du mode Auto, ou null pour la photo simple et rapide que le téléphone compresse lui-même.
+ * @param keep garder de quoi changer ce rendu plus tard.
+ * @param most nombre d'images à assembler, au plus : un téléphone chaud en fait moins.
  */
-data class PhotoRequest(val rotation: Int, val place: GeoPoint? = null, val fresh: Boolean = false, val recipe: Recipe? = null)
+data class PhotoRequest(
+    val rotation: Int,
+    val place: GeoPoint? = null,
+    val fresh: Boolean = false,
+    val recipe: Recipe? = null,
+    val keep: Boolean = false,
+    val most: Int = Int.MAX_VALUE,
+)
 
-/** Une photo prête à être enregistrée, avec ses informations déjà écrites dedans. */
-class Taken(val jpeg: ByteArray, val millis: Long)
+/**
+ * Une photo prête à être enregistrée, avec ses informations déjà écrites dedans.
+ *
+ * @param roll de quoi la refaire avec un autre rendu, si on l'a demandé.
+ * @param rescued le traitement de l'app n'a pas abouti : le téléphone a fait la photo à sa place.
+ */
+class Taken(val jpeg: ByteArray, val millis: Long, val roll: Roll? = null, val rescued: Boolean = false)
+
+/** Ce qui arrive à une photo pendant qu'elle se fait. */
+sealed interface Step {
+    /** L'image est prise : la suite n'a plus besoin de la caméra. */
+    data object Shot : Step
+
+    /** Une seule image, sans traitement, déjà droite. @param images nombre de celles que la photo assemblera. */
+    class Glimpse(val image: Bitmap, val images: Int) : Step
+
+    /** [done] images sont assemblées. */
+    data class Merged(val done: Int) : Step
+}
 
 class CameraFailure(val trouble: Trouble, detail: String, cause: Throwable? = null) : Exception(detail, cause)
 
@@ -126,8 +156,8 @@ interface CameraEngine {
     /** Rend le focus à l'automatique. */
     fun unfocus()
 
-    /** @param onShutter appelé à l'instant où l'image est prise. */
-    suspend fun photo(request: PhotoRequest, onShutter: () -> Unit = {}): Taken
+    /** @param onStep appelé à chaque étape, depuis n'importe quel fil. */
+    suspend fun photo(request: PhotoRequest, onStep: (Step) -> Unit = {}): Taken
 
     /**
      * Prend des photos à la vitesse donnée, tant qu'il y en a une.
@@ -135,4 +165,19 @@ interface CameraEngine {
      * @param onFrame appelé à chaque photo prise, avant qu'elle soit prête.
      */
     fun burst(request: PhotoRequest, speed: StateFlow<BurstSpeed?>, onFrame: () -> Unit = {}): Flow<Taken>
+}
+
+/** Refait une photo du mode Auto avec un autre rendu. La caméra n'y est pour rien : elle peut servir à autre chose, ou être fermée. */
+fun interface Reprinter {
+    /** @throws CameraFailure si la rafale gardée est illisible, ou si la mémoire manque. */
+    suspend fun open(roll: Roll): Reprint
+}
+
+/** Une photo rouverte. À fermer. */
+interface Reprint : AutoCloseable {
+    /** Un aperçu déjà droit. @param side sa largeur quand le téléphone est couché. */
+    suspend fun proof(recipe: Recipe, side: Int): Bitmap
+
+    /** La photo entière. */
+    suspend fun photo(recipe: Recipe): Taken
 }

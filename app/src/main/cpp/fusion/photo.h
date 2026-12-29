@@ -1,4 +1,6 @@
 #pragma once
+#include <functional>
+
 #include "develop.h"
 #include "frame.h"
 
@@ -19,8 +21,9 @@ struct View {
  *
  * @param prefer pour chaque image, sa chance de servir de référence : 0 pour jamais, 1 pour l'instant même de l'appui. Entre deux
  * images aussi bien placées, la plus nette l'emporte.
+ * @param onImage appelé après chaque image, avec le nombre de celles qui sont finies.
  */
-Negative assemble(const std::vector<Shot>& shots, const std::vector<float>& prefer, const Sensor& sensor, const Light& light, const Crew& crew);
+Negative assemble(const std::vector<Shot>& shots, const std::vector<float>& prefer, const Sensor& sensor, const Light& light, const Crew& crew, const std::function<void(int)>& onImage = {});
 
 /**
  * Tire une photo d'une rafale assemblée.
@@ -32,5 +35,11 @@ void develop(const Negative& negative, const Light& light, const Style& style, c
 
 /** La même chose, en suivant ce que montrait le viseur : les lignes que l'objectif courbe redeviennent droites. */
 void develop(const Negative& negative, const Light& light, const Style& style, const View& view, uint8_t* out, int width, int height, int stride, const Crew& crew);
+
+/**
+ * Montre une image seule, telle que le capteur l'a vue : sans assemblage, avec son bruit. Bien plus petite qu'une photo, elle est prête en
+ * un clin d'œil.
+ */
+void glimpse(const Shot& shot, const Sensor& sensor, const Light& light, float seen, const View& view, uint8_t* out, int width, int height, int stride, const Crew& crew);
 
 }  // namespace fusion

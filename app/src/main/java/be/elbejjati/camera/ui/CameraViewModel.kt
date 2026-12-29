@@ -5,6 +5,7 @@ import android.util.Log
 import android.view.Surface
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import be.elbejjati.camera.data.Backstage
 import be.elbejjati.camera.data.Clock
 import be.elbejjati.camera.data.CrashReports
 import be.elbejjati.camera.data.Cue
@@ -15,11 +16,13 @@ import be.elbejjati.camera.data.PhoneWatch
 import be.elbejjati.camera.data.PhotoKeeper
 import be.elbejjati.camera.data.PhotoStore
 import be.elbejjati.camera.data.PlaceSource
+import be.elbejjati.camera.data.RollStore
 import be.elbejjati.camera.data.SettingsFiles
 import be.elbejjati.camera.data.SettingsStore
 import be.elbejjati.camera.di.Lasting
 import be.elbejjati.camera.engine.CameraEngine
 import be.elbejjati.camera.engine.Cameras
+import be.elbejjati.camera.engine.Reprinter
 import be.elbejjati.camera.engine.Trouble
 import be.elbejjati.camera.model.BurstSpeed
 import be.elbejjati.camera.model.CameraInfo
@@ -48,19 +51,23 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.launch
 import java.io.IOException
 import javax.inject.Inject
 
 /**
  * L'écran de l'app. Il ne garde qu'un seul état ; la caméra, les sons et les messages en découlent. Chaque sujet a son
- * morceau : [focus], [zoom], [shutter], [lens], [level] et [notes].
+ * morceau : [focus], [zoom], [shutter], [review], [lens], [level] et [notes].
  */
 @HiltViewModel
 class CameraViewModel @Inject constructor(
     private val engine: CameraEngine,
     private val settings: SettingsStore,
     private val photos: PhotoStore,
+    rolls: RollStore,
+    reprinter: Reprinter,
+    private val backstage: Backstage,
     private val phone: PhoneWatch,
     private val motion: MotionSource,
     private val places: PlaceSource,
@@ -69,7 +76,7 @@ class CameraViewModel @Inject constructor(
     private val journal: JournalStore,
     feedback: Feedback,
     private val clock: Clock,
-    @Lasting keeping: CoroutineScope,
+    @Lasting private val keeping: CoroutineScope,
 ) : ViewModel() {
     private val screen = ScreenStore(feedback)
     val state: StateFlow<ScreenState> = screen.state
@@ -77,7 +84,8 @@ class CameraViewModel @Inject constructor(
     val notes = Notes(screen, viewModelScope)
     val zoom = ZoomHandler(screen, engine, notes, clock, journal, viewModelScope)
     val focus = FocusHandler(screen, engine, motion, notes, viewModelScope) { zoom.tooClose(engine.state.value) }
-    val shutter = ShutterHandler(screen, engine, PhotoKeeper(photos, settings, phone), photos, notes, clock, viewModelScope, keeping)
+    val review = ReviewHandler(screen, photos, rolls, reprinter, notes, viewModelScope, keeping, ::change, ::ask)
+    val shutter = ShutterHandler(screen, engine, PhotoKeeper(photos, settings, phone), photos, rolls, review, notes, clock, viewModelScope, keeping)
     val level = LevelHandler(screen, motion, notes, viewModelScope, ::change)
     val lens = LensHandler(screen, engine, photos, notes, viewModelScope, ::ask)
 
@@ -93,6 +101,7 @@ class CameraViewModel @Inject constructor(
     private var sleeping: Job? = null
     private var waiting: Job? = null
     private var turning: Job? = null
+    private var finishing: Job? = null
 
     init {
         screen.edit { copy(crashReports = this@CameraViewModel.crashReports.available) }
@@ -114,6 +123,15 @@ class CameraViewModel @Inject constructor(
                 notes.code(sight.code)
             }
         }
+        viewModelScope.launch {
+            // Une aide se refuse pour une scène. Quand la scène ne la demande plus, le refus s'oublie.
+            state.map { it.refused - it.helps.toSet() }.distinctUntilChanged().collectLatest { idle ->
+                if (idle.isEmpty()) return@collectLatest
+                delay(FORGIVEN_MS)
+                screen.edit { copy(refused = refused - idle) }
+            }
+        }
+        viewModelScope.launch { state.map { it.phone.hot }.distinctUntilChanged().collect { if (it) notes.advise(Note(NoteKind.HOT)) } }
         // La caméra découle de l'écran : aucun geste ne lui parle directement.
         viewModelScope.launch { state.map { it.aim() }.distinctUntilChanged().filterNotNull().collect(engine::aim) }
         viewModelScope.launch { state.map { it.controls(zoom.macroFocal) }.distinctUntilChanged().filterNotNull().collect(engine::control) }
@@ -151,11 +169,19 @@ class CameraViewModel @Inject constructor(
     fun started(allowed: Boolean, locked: Boolean) {
         val back = allowed && state.value.cameraRefused
         this.allowed = allowed
+        if (finishing?.isActive == true) backstage.finishing(0)
+        finishing?.cancel()
         val away = stoppedAt?.let { clock.elapsed - it } ?: 0
         if (away > FORGET_MS) startFresh()
         stoppedAt = null
         // Téléphone verrouillé : qui le tient n'a pas à voir les photos d'avant.
-        screen.edit { copy(locked = locked, last = last.takeUnless { locked && !this.locked }) }
+        if (locked && !state.value.locked) {
+            review.since = clock.wall
+            review.close()
+            screen.edit { copy(last = null) }
+        }
+        if (!locked) review.since = 0
+        screen.edit { copy(locked = locked) }
         if (!locked && state.value.last == null) viewModelScope.launch { showLast() }
         phone.refresh()
         turning?.cancel()
@@ -183,11 +209,14 @@ class CameraViewModel @Inject constructor(
         lens.cancel()
         screen.edit { copy(torch = null, zoom = zoom.copy(left = null)) }
         engine.close()
+        finishing?.cancel()
+        finishing = keeping.launch { state.map { it.making.size }.distinctUntilChanged().transformWhile { emit(it).run { it > 0 } }.collect(backstage::finishing) }
     }
 
     /** Après un long moment, l'app rouvre prête à photographier, sans les réglages d'une autre scène. */
     private fun startFresh() {
         notes.restart()
+        review.close()
         screen.edit { copy(timer = Timer(), exposure = 0, mark = null, panel = null, sheet = null, flashAnyway = false) }
         cameras?.back?.takeIf { it != state.value.camera }?.let(zoom::use)
         zoom.restart()
@@ -249,6 +278,15 @@ class CameraViewModel @Inject constructor(
         focus.tap(at) { if (shoot) shutter.press() }
     }
 
+    /** Accepte ou refuse une aide du mode Auto pour la scène du moment. */
+    fun toggle(help: Help) = screen.edit { copy(refused = if (help in refused) refused - help else refused + help) }
+
+    /** Ferme ce qui couvre l'image de la caméra. */
+    fun toViewfinder() {
+        closeSheet()
+        review.close()
+    }
+
     fun flip() {
         val now = state.value
         if (now.busy) return
@@ -302,8 +340,13 @@ class CameraViewModel @Inject constructor(
     /** @return true si la touche a servi : Android ne change alors pas le volume. */
     fun volume(up: Boolean, pressed: Boolean, repeated: Boolean): Boolean {
         if (state.value.stage != Stage.CAMERA || state.value.sheet != null) return false
+        // Devant une photo, seul le déclencheur a un sens : il ramène au viseur.
+        if (state.value.review != null && state.value.settings.volumeKeys != VolumeKeys.PHOTO) return false
         when (state.value.settings.volumeKeys) {
-            VolumeKeys.PHOTO -> if (!pressed) shutter.keyUp() else if (!repeated) shutter.keyDown()
+            VolumeKeys.PHOTO -> {
+                toViewfinder()
+                if (!pressed) shutter.keyUp() else if (!repeated) shutter.keyDown()
+            }
             VolumeKeys.ZOOM -> if (pressed && !repeated) zoom.step(up)
             VolumeKeys.EXPOSURE -> if (pressed && !repeated) exposure(state.value.exposure + if (up) 1 else -1)
             VolumeKeys.VOLUME -> return false
@@ -366,8 +409,6 @@ class CameraViewModel @Inject constructor(
         _effects.trySend(effect)
     }
 
-    fun openLast() = state.value.last?.let { ask(Effect.ShowPhoto(it.uri)) }
-
     /** Le bouton du message affiché. */
     fun answer(note: Note) {
         notes.expire(note)
@@ -389,6 +430,8 @@ class CameraViewModel @Inject constructor(
             NoteKind.CAMERA_BUSY, NoteKind.CAMERA_FAILED -> engine.retry()
             NoteKind.CAMERA_DISABLED -> ask(Effect.AskCamera)
             NoteKind.LOCATION_REFUSED -> ask(Effect.AppSettings)
+            NoteKind.HDR_CHANGED, NoteKind.RENDERING_CHANGED -> note.recipe?.let(review::keepForNext)
+            NoteKind.DELETED -> note.uri?.let(review::restore)
             else -> Unit
         }
     }
@@ -402,6 +445,7 @@ class CameraViewModel @Inject constructor(
         /** La caméra met d'habitude moins d'une seconde à montrer son image. */
         const val SLOW_MS = 3_000L
         const val AGAIN_MS = 150L
+        const val FORGIVEN_MS = 3_000L
 
         /** Absence au bout de laquelle l'app repart de zéro. */
         const val FORGET_MS = 10 * MINUTE_MS

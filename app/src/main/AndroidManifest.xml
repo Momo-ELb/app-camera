@@ -4,6 +4,9 @@
 
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Finir ses photos quand on quitte l'app juste après les avoir prises. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Demandée seulement à celui qui active « Position dans les photos ». -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -72,6 +75,11 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+
+        <service
+            android:name=".data.FinishingService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
 
         <!-- Prête un fichier à la fois : la photo envoyée à Google Lens, ou le journal technique que l'utilisateur partage. -->
         <provider

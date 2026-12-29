@@ -25,13 +25,13 @@ class PhotoKeys(private val model: CameraViewModel) {
     private fun focus(pressed: Boolean, repeated: Boolean) {
         if (repeated) return
         // La touche photo ramène toujours au viseur, comme sur un appareil photo.
-        model.closeSheet()
+        model.toViewfinder()
         if (pressed) model.focus.halfPress() else model.focus.halfRelease()
     }
 
     private fun shoot(pressed: Boolean, repeated: Boolean) {
         if (repeated) return
-        model.closeSheet()
+        model.toViewfinder()
         if (pressed) model.shutter.keyDown() else model.shutter.keyUp()
     }
 }

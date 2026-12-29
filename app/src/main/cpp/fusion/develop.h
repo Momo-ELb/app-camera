@@ -33,6 +33,8 @@ struct Style {
      * l'utilisateur a corrigée. Négative si on ne la connaît pas.
      */
     float seen = -1;
+    /** Laisser le bruit de l'image : c'est ainsi que le capteur l'a vue. */
+    bool noisy = false;
 };
 
 /** Partie de l'image à garder, en pixels du capteur. Le zoom n'en garde que le milieu. */

@@ -58,6 +58,11 @@ jobs:
       - name: Lint, tests et couverture
         run: ./gradlew --no-daemon --continue lintDebug testDebugUnitTest createDebugUnitTestCoverageReport || (python3 scripts/print_test_failures.py app/build/test-results; python3 scripts/print_test_failures.py diagnostic/build/test-results; exit 1)
 
+      # Les écrans que l'émulateur ne peut pas montrer : une scène contrastée, des photos en attente.
+      - name: Captures des tests de l'écran
+        if: always()
+        run: SIZE=900x900 scripts/print_pictures.sh app/build/pictures/*.png
+
       - name: Remarques de lint
         if: always()
         run: python3 scripts/print_lint_errors.py app/build; python3 scripts/print_lint_errors.py diagnostic/build

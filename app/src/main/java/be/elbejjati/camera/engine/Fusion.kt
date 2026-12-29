@@ -5,8 +5,8 @@ import android.media.Image
 import be.elbejjati.camera.model.Glance
 import be.elbejjati.camera.model.RawSensor
 import be.elbejjati.camera.model.Recipe
+import be.elbejjati.camera.model.RollSheet
 import be.elbejjati.camera.model.ViewFrame
-import be.elbejjati.camera.model.ViewPart
 import java.nio.ByteBuffer
 
 /**
@@ -27,19 +27,32 @@ class Fusion {
      * Aligne et assemble une rafale. Les images peuvent être rendues à la caméra dès que la fonction rend la main.
      *
      * @param colors gains du rouge, du vert et du bleu, puis la matrice vers le sRGB, ligne par ligne.
+     * @param progress quatre octets où lire, pendant ce temps, le nombre d'images déjà assemblées.
      */
-    fun assemble(shots: List<RawShot>, sensor: RawSensor, noise: RawNoise, colors: FloatArray): Negative {
+    fun assemble(shots: List<RawShot>, sensor: RawSensor, noise: RawNoise, colors: FloatArray, progress: ByteBuffer? = null): Negative {
         val address = assemble(
             images = Array(shots.size) { shots[it].pixels },
             strides = IntArray(shots.size) { shots[it].stride },
             exposures = FloatArray(shots.size) { shots[it].exposure },
             preferences = FloatArray(shots.size) { shots[it].preference },
             sensor = sensor.numbers(),
-            levels = floatArrayOf(sensor.black, sensor.white, noise.shot, noise.read),
+            levels = sensor.levels(noise),
             colors = colors,
+            progress = progress,
         )
         return Negative(address)
     }
+
+    /** Montre une image seule, telle que le capteur l'a vue, à la taille de [into]. Bien plus rapide qu'une photo. */
+    fun glimpse(shot: RawShot, sensor: RawSensor, noise: RawNoise, sheet: RollSheet, into: Bitmap) =
+        glimpse(shot.pixels, shot.stride, sensor.numbers(), sensor.levels(noise), sheet.colors.toFloatArray(), sheet.seen ?: UNKNOWN, sheet.view(), into)
+
+    /** Retrouve une rafale assemblée d'après ses octets. @throws IllegalArgumentException s'ils sont abîmés. */
+    fun unpack(bytes: ByteArray): Negative = Negative(unpackAll(bytes))
+
+    private fun RawSensor.levels(noise: RawNoise) = floatArrayOf(black, white, noise.shot, noise.read)
+
+    private fun RollSheet.view() = frame.toArray() + floatArrayOf(part.width, part.height)
 
     private fun RawSensor.numbers() = intArrayOf(size.width, size.height, *mosaic.toIntArray())
 
@@ -50,7 +63,7 @@ class Fusion {
      */
     fun survey(raw: Image, sensor: RawSensor, view: Glance, guess: ViewFrame): Pair<ViewFrame, Float> {
         val plane = raw.planes[0]
-        val found = survey(plane.buffer, plane.rowStride, sensor.numbers(), floatArrayOf(sensor.black, sensor.white, 0f, 0f), view.light, view.width, view.height, guess.toArray())
+        val found = survey(plane.buffer, plane.rowStride, sensor.numbers(), sensor.levels(RawNoise(0f, 0f)), view.light, view.width, view.height, guess.toArray())
         return ViewFrame.of(found) to found.last()
     }
 
@@ -68,12 +81,14 @@ class Fusion {
         val noise: RawNoise get() = RawNoise(facts[2], facts[3])
         val corners: Float get() = facts[4]
 
-        /** Tire une photo de la taille de [into]. @param seen clarté du milieu de l'image dans le viseur, de 0 à 1, si on la connaît. */
-        @Suppress("LongParameterList")
-        fun develop(colors: FloatArray, recipe: Recipe, seen: Float?, frame: ViewFrame, part: ViewPart, into: Bitmap) {
-            check(address != 0L) { "Négatif déjà fermé" }
-            develop(address, colors, recipe.hdr.ordinal, recipe.rendering.ordinal, seen ?: UNKNOWN, frame.toArray() + floatArrayOf(part.width, part.height), into)
-        }
+        /** Tire une photo de la taille de [into], avec ce rendu. */
+        fun develop(sheet: RollSheet, recipe: Recipe, into: Bitmap) =
+            develop(open(), sheet.colors.toFloatArray(), recipe.hdr.ordinal, recipe.rendering.ordinal, sheet.seen ?: UNKNOWN, sheet.view(), into)
+
+        /** Les octets à garder pour la développer plus tard. */
+        fun pack(): ByteArray = pack(open())
+
+        private fun open(): Long = address.also { check(it != 0L) { "Négatif déjà fermé" } }
 
         override fun close() {
             if (address != 0L) close(address)
@@ -82,7 +97,10 @@ class Fusion {
     }
 
     @Suppress("LongParameterList")
-    private external fun assemble(images: Array<ByteBuffer>, strides: IntArray, exposures: FloatArray, preferences: FloatArray, sensor: IntArray, levels: FloatArray, colors: FloatArray): Long
+    private external fun assemble(images: Array<ByteBuffer>, strides: IntArray, exposures: FloatArray, preferences: FloatArray, sensor: IntArray, levels: FloatArray, colors: FloatArray, progress: ByteBuffer?): Long
+
+    @Suppress("LongParameterList")
+    private external fun glimpse(image: ByteBuffer, stride: Int, sensor: IntArray, levels: FloatArray, colors: FloatArray, seen: Float, view: FloatArray, bitmap: Bitmap)
     private external fun describe(negative: Long): FloatArray
 
     @Suppress("LongParameterList")
@@ -90,6 +108,8 @@ class Fusion {
 
     @Suppress("LongParameterList")
     private external fun survey(image: ByteBuffer, stride: Int, sensor: IntArray, levels: FloatArray, view: ByteArray, width: Int, height: Int, guess: FloatArray): FloatArray
+    private external fun pack(negative: Long): ByteArray
+    private external fun unpackAll(bytes: ByteArray): Long
     private external fun close(negative: Long)
 
     private companion object {

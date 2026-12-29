@@ -8,7 +8,7 @@ import org.junit.Test
 class SettingsJsonTest {
     private val changed = Settings(
         grid = Grid.GOLDEN, level = false, levelSignal = LevelSignal.SOUND, hand = Hand.LEFT, rotationLocked = true, strip = setOf(StripItem.POSITION, StripItem.FORMAT),
-        tap = TapAction.FOCUS_AND_SHOOT, faces = false, macro = false, codes = false, selfieLight = SelfieLight.WARM,
+        hdr = HdrLevel.STRONG, rendering = Rendering.CONTRASTED, tap = TapAction.FOCUS_AND_SHOOT, faces = false, macro = false, codes = false, selfieLight = SelfieLight.WARM,
         volumeKeys = VolumeKeys.EXPOSURE, zoomSpeed = ZoomSpeed.FAST, sounds = Sounds.ALL, vibrations = false, storage = Storage.CARD,
         naming = Naming.NUMBER, position = true, sleep = SleepDelay.NEVER, crashReports = true, format = Format.SQUARE,
         flash = Flash.ON, selfieFlash = Flash.OFF, pinned = setOf(Extra.LENS),

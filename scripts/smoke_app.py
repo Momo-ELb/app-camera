@@ -1,7 +1,7 @@
 """Essaie l'APK livré, optimisé par R8, sur l'émulateur : le test end-to-end ne couvre que la version de débogage.
 
-Installe l'app en français et s'en sert comme un utilisateur : accueil, aides, photo, téléphone couché, réglages, Google Lens,
-partage du journal.
+Installe l'app en français et s'en sert comme un utilisateur : accueil, aides, photo, autre rendu, téléphone couché, réglages,
+Google Lens, partage du journal.
 Vérifie que les photos sont dans la galerie, dans le bon sens, et qu'aucune erreur n'a fermé l'app. Garde une capture de chaque
 écran dans e2e/.
 
@@ -73,22 +73,50 @@ def take_photo():
         if time.time() > end:
             fail("La photo n'est pas arrivée dans la galerie")
         time.sleep(1)
-    rows = adb("shell", "content", "query", "--uri", PICTURES, "--projection", "_id:width:height:orientation")
-    found = re.findall(r"_id=(\d+), width=(\d+), height=(\d+), orientation=(\w+)", rows)
-    number, width, height, orientation = max(found, key=lambda row: int(row[0]))
+    number, width, height, orientation = newest()
     made_by_the_app(number)
     turned = orientation in ("90", "270")
     return (int(width) > int(height)) != turned
 
 
-def made_by_the_app(number):
-    """Vérifie que la photo sort du moteur Auto. Une panne ne se verrait pas : la photo du téléphone prendrait sa place."""
+def newest():
+    """Numéro, largeur, hauteur et sens de la dernière photo."""
+    rows = adb("shell", "content", "query", "--uri", PICTURES, "--projection", "_id:width:height:orientation")
+    return max(re.findall(r"_id=(\d+), width=(\d+), height=(\d+), orientation=(\w+)", rows), key=lambda row: int(row[0]))
+
+
+def story(number):
+    """Ce que la photo dit d'elle-même, ou rien quand elle ne sort pas du moteur Auto."""
     row = adb("shell", "content", "query", "--uri", f"{PICTURES}/{number}", "--projection", "_data")
     path = re.search(r"_data=(\S+)", row)
-    story = re.search(rb"ASCII\0\0\0(Auto [ -~]+)", adb("exec-out", "cat", path.group(1), binary=True)) if path else None
-    if not story:
-        fail(f"La photo n'est pas sortie du moteur Auto : {row.strip()}")
-    print(f"Photo : {story.group(1).decode()}")
+    found = re.search(rb"ASCII\0\0\0(Auto [ -~]+)", adb("exec-out", "cat", path.group(1), binary=True)) if path else None
+    return found.group(1).decode() if found else ""
+
+
+def made_by_the_app(number):
+    """Vérifie que la photo sort du moteur Auto. Une panne ne se verrait pas : la photo du téléphone prendrait sa place."""
+    said = story(number)
+    if not said:
+        fail(f"La photo {number} n'est pas sortie du moteur Auto")
+    print(f"Photo : {said}")
+
+
+def review():
+    """Ouvre la dernière photo et change son rendu : l'app la refait à partir de la rafale qu'elle a gardée."""
+    number = newest()[0]
+    tap("Voir la dernière photo")
+    wait_for("Rendu contrasté")
+    capture("revue")
+    tap("Rendu contrasté")
+    end = time.time() + 30
+    while "again" not in story(number):
+        if time.time() > end:
+            fail(f"Le rendu de la photo n'a pas changé : {story(number)}")
+        time.sleep(1)
+    made_by_the_app(number)
+    capture("revue-contraste")
+    tap("Revenir au viseur")
+    wait_for("Voir la dernière photo")
 
 
 def screen_is_wide():
@@ -190,6 +218,7 @@ def main():
     capture("viseur")
     if take_photo():
         fail("Téléphone debout, la photo est couchée")
+    review()
     lean("9.81:0:0", wide=True)
     capture("paysage")
     if not take_photo():

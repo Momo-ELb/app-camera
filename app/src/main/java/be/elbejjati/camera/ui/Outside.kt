@@ -33,6 +33,7 @@ class Outside(private val activity: Activity) {
     /** @return le message à montrer, ou null quand tout va bien. */
     fun open(effect: Effect): NoteKind? = when (effect) {
         is Effect.ShowPhoto -> start(photo(MediaStore.ACTION_REVIEW, effect.uri), photo(Intent.ACTION_VIEW, effect.uri))
+        is Effect.SharePhoto -> start(Intent.createChooser(sending(JPEG, effect.uri), null))
         is Effect.OpenCode -> open(effect.code)
         is Effect.OpenLens -> lens(effect.photo)
         is Effect.ShareJournal -> start(Intent.createChooser(sending(TEXT, effect.copy), null))

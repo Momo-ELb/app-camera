@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -40,10 +41,17 @@ import be.elbejjati.camera.ui.timerText
 import be.elbejjati.camera.ui.theme.Tones
 import be.elbejjati.camera.ui.theme.Type
 
-/** Un bouton de la barre : le pictogramme dit quoi, le mot dit où on en est. En bleu quand ce n'est pas la valeur habituelle. */
-private class Cell(val panel: Panel?, val name: String, val value: String, val icon: String, val usual: Boolean) {
-    val tag: String get() = panel?.let(TestTags::panel) ?: TestTags.SETTINGS
+/** Un réglage de la barre, ou les réglages de l'app quand [panel] est null. */
+private class Entry(val panel: Panel?, name: String, value: String, icon: String, usual: Boolean) {
+    val cell = Cell(panel?.let(TestTags::panel) ?: TestTags.SETTINGS, name, value, icon, usual)
 }
+
+/**
+ * Un bouton de la barre : le pictogramme dit quoi, le mot dit où on en est. En bleu quand ce n'est pas la valeur habituelle.
+ *
+ * @param fill part pleine du pictogramme. @param enabled false quand il n'y a rien à faire en ce moment : il s'efface.
+ */
+class Cell(val tag: String, val name: String, val value: String, val icon: String, val usual: Boolean, val fill: String? = null, val enabled: Boolean = true)
 
 /** Ce que l'utilisateur fait avec la barre. */
 interface BarActions {
@@ -65,19 +73,19 @@ interface BarActions {
 @Composable
 fun ControlBar(state: ScreenState, lay: Lay, glide: Glide, actions: BarActions, modifier: Modifier = Modifier) {
     val cells = listOf(
-        Cell(Panel.FLASH, stringResource(R.string.flash), stringResource(state.flash.short), Glyphs.FLASH, state.flash == state.usualFlash),
-        Cell(Panel.TIMER, stringResource(R.string.timer), timerText(state.timer), Glyphs.TIMER, state.timer == Timer()),
-        Cell(Panel.FORMAT, stringResource(R.string.format), state.format.label, Glyphs.FORMATS[state.format.ordinal], state.format == Format.FOUR_THIRDS),
-        Cell(Panel.EXPOSURE, stringResource(R.string.exposure), exposureText(state.exposure), Glyphs.SUN, state.exposure == 0),
-        Cell(null, stringResource(R.string.settings), stringResource(R.string.settings), Glyphs.SLIDERS, usual = true),
+        Entry(Panel.FLASH, stringResource(R.string.flash), stringResource(state.flash.short), Glyphs.FLASH, state.flash == state.usualFlash),
+        Entry(Panel.TIMER, stringResource(R.string.timer), timerText(state.timer), Glyphs.TIMER, state.timer == Timer()),
+        Entry(Panel.FORMAT, stringResource(R.string.format), state.format.label, Glyphs.FORMATS[state.format.ordinal], state.format == Format.FOUR_THIRDS),
+        Entry(Panel.EXPOSURE, stringResource(R.string.exposure), exposureText(state.exposure), Glyphs.SUN, state.exposure == 0),
+        Entry(null, stringResource(R.string.settings), stringResource(R.string.settings), Glyphs.SLIDERS, usual = true),
     )
     val usual = stringResource(R.string.back_to_usual)
     val exposure by rememberUpdatedState(state.exposure)
     val current by rememberUpdatedState(actions)
     Box(modifier.systemGestureExclusion()) {
         val length = lay.length / cells.size
-        cells.forEachIndexed { index, cell ->
-            val panel = cell.panel
+        cells.forEachIndexed { index, entry ->
+            val panel = entry.panel
             val touch = if (panel == null) {
                 Modifier.clickable(role = Role.Button, onClick = actions::settings)
             } else {
@@ -88,13 +96,13 @@ fun ControlBar(state: ScreenState, lay: Lay, glide: Glide, actions: BarActions, 
                     }
                     .glides(lay, glide, { exposure }) { current.glide(panel) }
             }
-            BarCell(cell, open = panel != null && state.panel == panel, lay, lay.place(length * index, 0.dp, length, lay.depth), touch)
+            BarCell(entry.cell, open = panel != null && state.panel == panel, lay, lay.place(length * index, 0.dp, length, lay.depth), touch)
         }
     }
 }
 
 @Composable
-private fun BarCell(cell: Cell, open: Boolean, lay: Lay, modifier: Modifier, touch: Modifier) {
+fun BarCell(cell: Cell, open: Boolean, lay: Lay, modifier: Modifier, touch: Modifier) {
     val ink = if (cell.usual && !open) Tones.Ink else Tones.Mark
     val name = cell.name
     val value = cell.value
@@ -107,6 +115,7 @@ private fun BarCell(cell: Cell, open: Boolean, lay: Lay, modifier: Modifier, tou
     Column(
         modifier
             .testTag(cell.tag)
+            .alpha(if (cell.enabled) 1f else IDLE)
             .background(if (open) Tones.Recess else Tones.Ground, shape)
             .then(touch)
             .semantics(mergeDescendants = true) {
@@ -116,7 +125,9 @@ private fun BarCell(cell: Cell, open: Boolean, lay: Lay, modifier: Modifier, tou
         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Glyph(cell.icon, ink, size = 23.dp)
+        Glyph(cell.icon, ink, size = 23.dp, fill = cell.fill)
         Text(cell.value, Modifier.clearAndSetSemantics {}, style = Type.Cell, color = ink, maxLines = 1, softWrap = false)
     }
 }
+
+private const val IDLE = 0.35f

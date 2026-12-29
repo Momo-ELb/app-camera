@@ -267,6 +267,54 @@
     <string name="tip_burst_left">Slide the shutter to the left for a burst.</string>
     <string name="tip_burst_right">Slide the shutter to the right for a burst.</string>
     <string name="tips_read">Got it</string>
+    <string name="hdr" translatable="false">HDR</string>
+    <string name="hdr_help">Keeps detail in the sky and the shadows</string>
+    <string name="hdr_strong">Strong</string>
+    <string name="say_hdr_off">HDR off</string>
+    <string name="say_hdr_auto">HDR auto</string>
+    <string name="say_hdr_strong">HDR strong</string>
+    <string name="rendering">Look</string>
+    <string name="rendering_help">Can also be changed on a photo you have already taken</string>
+    <string name="rendering_natural">Natural</string>
+    <string name="rendering_contrasted">Contrasty</string>
+    <string name="say_rendering_natural">Natural look</string>
+    <string name="say_rendering_contrasted">Contrasty look</string>
+    <string name="motion">Motion</string>
+    <string name="help_refused">%1$s off</string>
+    <string name="say_help_hdr">Automatic HDR: keeps the sky and the shadows</string>
+    <string name="say_help_motion">Automatic speed: freezes a moving subject</string>
+    <string name="say_help_refused">Turned off for this scene</string>
+    <string name="help_refuse">turn it off</string>
+    <string name="help_allow">turn it back on</string>
+    <string name="fraction_seconds" translatable="false">1/%1$d s</string>
+    <string name="whole_seconds" translatable="false">%1$s s</string>
+    <string name="back_to_viewfinder">Back to the viewfinder</string>
+    <string name="photo_previous">Previous photo</string>
+    <string name="photo_next">Next photo</string>
+    <string name="photo_shown">Photo</string>
+    <string name="before">Before</string>
+    <string name="before_help">Before: a single frame, unprocessed</string>
+    <string name="say_before">See the photo before processing</string>
+    <string name="delete">Delete</string>
+    <string name="gallery_app">Gallery</string>
+    <string name="say_gallery_app">Open the photo in the gallery</string>
+    <string name="aperture_value" translatable="false">f/%1$s</string>
+    <string name="iso_value" translatable="false">ISO %1$d</string>
+    <string name="focal_value" translatable="false">%1$d mm</string>
+    <string name="processing">Processing</string>
+    <string name="look_settled" tools:ignore="PluralsCandidate">HDR and look can no longer be changed on this photo: the app keeps the original frames of the last %1$d.</string>
+    <string name="note_hot">The phone is hot: the app merges fewer frames for now.</string>
+    <string name="note_rescued">Processing did not finish: the phone’s own photo is kept.</string>
+    <string name="note_look_changed">%1$s for this photo.</string>
+    <string name="note_reprint_failed">The look could not be changed. The photo stays as it was.</string>
+    <string name="note_deleted">Photo moved to the gallery’s bin.</string>
+    <string name="note_delete_failed">The photo could not be deleted.</string>
+    <string name="do_keep_for_next">Keep for the next ones</string>
+    <string name="do_undo">Undo</string>
+    <string name="words_hdr">backlight sky shadows dynamic range</string>
+    <string name="words_rendering">colours colors contrast style filter</string>
+    <string name="finishing_channel">Photo processing</string>
+    <string name="finishing_text">They finish on their own and land in the gallery.</string>
 
     <plurals name="photos">
         <item quantity="one">%1$s photo</item>
@@ -295,5 +343,17 @@
     <plurals name="search_found">
         <item quantity="one">%1$d setting for “%2$s”, change it right here</item>
         <item quantity="other">%1$d settings for “%2$s”, change them right here</item>
+    </plurals>
+    <plurals name="photos_making">
+        <item quantity="one">Processing the photo</item>
+        <item quantity="other">%1$d photos being processed</item>
+    </plurals>
+    <plurals name="images">
+        <item quantity="one">%1$d frame</item>
+        <item quantity="other">%1$d frames</item>
+    </plurals>
+    <plurals name="merging">
+        <item quantity="one">Developing %1$d frame</item>
+        <item quantity="other">Merging %1$d frames</item>
     </plurals>
 </resources>

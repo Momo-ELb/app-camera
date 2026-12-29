@@ -7,6 +7,8 @@ data class PhoneState(
     val phoneFree: Long = Long.MAX_VALUE,
     /** Place libre sur la carte SD, ou null sans carte. */
     val cardFree: Long? = null,
+    /** Trop chaud pour travailler comme d'habitude : Android ralentit déjà le téléphone. */
+    val hot: Boolean = false,
 ) {
     val hasCard: Boolean get() = cardFree != null
 

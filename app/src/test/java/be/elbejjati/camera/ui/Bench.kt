@@ -5,6 +5,7 @@ import be.elbejjati.camera.model.Memory
 import be.elbejjati.camera.model.Settings
 import be.elbejjati.camera.support.BACK_CAMERA
 import be.elbejjati.camera.support.FRONT_CAMERA
+import be.elbejjati.camera.support.FakeBackstage
 import be.elbejjati.camera.support.FakeClock
 import be.elbejjati.camera.support.FakeCrashReports
 import be.elbejjati.camera.support.FakeEngine
@@ -15,6 +16,8 @@ import be.elbejjati.camera.support.FakeMotion
 import be.elbejjati.camera.support.FakePhoneWatch
 import be.elbejjati.camera.support.FakePhotoStore
 import be.elbejjati.camera.support.FakePlaces
+import be.elbejjati.camera.support.FakeReprinter
+import be.elbejjati.camera.support.FakeRollStore
 import be.elbejjati.camera.support.FakeSettingsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +41,9 @@ class Bench(private val test: TestScope, settings: Settings, cameras: Cameras?) 
     val engine = FakeEngine(cameras) { FakeEngine.NOON + test.testScheduler.currentTime }
     val settings = FakeSettingsStore(settings)
     val photos = FakePhotoStore()
+    val rolls = FakeRollStore()
+    val reprinter = FakeReprinter()
+    val backstage = FakeBackstage()
     val phone = FakePhoneWatch()
     val motion = FakeMotion()
     val places = FakePlaces()
@@ -47,7 +53,7 @@ class Bench(private val test: TestScope, settings: Settings, cameras: Cameras?) 
     val feedback = FakeFeedback()
     private val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(test.testScheduler))
     val effects = mutableListOf<Effect>()
-    val model = CameraViewModel(engine, this.settings, photos, phone, motion, places, files, crashReports, journal, feedback, clock, scope)
+    val model = CameraViewModel(engine, this.settings, photos, rolls, reprinter, backstage, phone, motion, places, files, crashReports, journal, feedback, clock, scope)
     val state: ScreenState get() = model.state.value
 
     init {

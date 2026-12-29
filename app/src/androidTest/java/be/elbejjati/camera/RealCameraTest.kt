@@ -17,6 +17,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -29,6 +30,7 @@ import androidx.test.uiautomator.UiDevice
 import be.elbejjati.camera.model.Facing
 import be.elbejjati.camera.model.Format
 import be.elbejjati.camera.ui.CameraViewModel
+import be.elbejjati.camera.ui.NoteKind
 import be.elbejjati.camera.ui.Panel
 import be.elbejjati.camera.ui.ScreenState
 import be.elbejjati.camera.ui.TestTags
@@ -240,6 +242,10 @@ class RealCameraTest {
         press(TestTags.SHEET_CLOSE)
         val shot = photosAfter(1) { press(TestTags.SHUTTER) }.single()
         assertEquals("le sens de la photo suit le téléphone", state.photoRotation, shot.rotation)
+        press(TestTags.GALLERY)
+        compose.waitUntil("photo ouverte : ${state.review}", PHOTO_MS) { state.review?.loaded == true }
+        picture("paysage-revue")
+        press(TestTags.PHOTO)
         compose.runOnUiThread { model.change { copy(rotationLocked = false) } }
     }
 
@@ -278,15 +284,53 @@ class RealCameraTest {
         photosAfter(1) { instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_VOLUME_DOWN) }
     }
 
+    /** Android garde l'app au premier plan le temps qu'elle finisse ses photos. */
+    private fun finishing() = "isForeground=true" in device.executeShellCommand("dumpsys activity services ${app.packageName}/.data.FinishingService")
+
     @Test
     fun quitterEtRevenirRouvreLaCamera() {
-        // La photo part juste avant de quitter : elle ne doit pas se perdre.
-        photosAfter(1) {
-            compose.runOnUiThread { model.shutter.press() }
+        // Les photos partent juste avant de quitter : aucune ne doit se perdre, et Android n'arrête pas l'app avant la fin.
+        photosAfter(3) {
+            compose.runOnUiThread { repeat(3) { model.shutter.press() } }
             device.pressHome()
+            compose.waitUntil("l'app reste en vie, ${state.making.size} photo(s) à finir", SHORT_MS) { finishing() }
         }
+        compose.waitUntil("plus rien à finir", SHORT_MS) { !finishing() }
         compose.waitUntil("la caméra est rendue aux autres apps", SHORT_MS) { !state.live }
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        waitForLive()
+        photosAfter(1) { press(TestTags.SHUTTER) }
+    }
+
+    /** De la vignette à la photo refaite, effacée puis reprise, dans la vraie galerie d'Android. */
+    @Test
+    fun laPhotoSOuvreSeRefaitEtSEffaceSansQuitterLApp() {
+        fun comment(uri: Uri) = app.contentResolver.openInputStream(uri)?.use { ExifInterface(it).getAttribute(ExifInterface.TAG_USER_COMMENT) }.orEmpty()
+        repeat(2) { photosAfter(1) { press(TestTags.SHUTTER) } }
+        val shot = shots().last()
+        press(TestTags.GALLERY)
+        compose.waitUntil("photo ouverte : ${state.review}", PHOTO_MS) { state.review?.run { loaded && uri != null && previous != null } == true }
+        picture("revue")
+        val uri = state.review!!.uri!!
+        assertEquals(ContentUris.parseId(shot.uri), ContentUris.parseId(uri))
+        assertTrue("l'app a gardé de quoi la refaire : ${comment(uri)}", state.review!!.recipe != null)
+        compose.onNodeWithContentDescription(app.getString(R.string.say_rendering_contrasted)).performClick()
+        compose.waitUntil("photo refaite : ${state.note}", PHOTO_MS) { "again" in comment(uri) }
+        picture("revue-contraste")
+        assertEquals("mêmes pixels, même sens, même date", listOf(shot.width, shot.height, shot.rotation, shot.exif), read(uri, "", "").run { listOf(width, height, rotation, exif) })
+        press(TestTags.BEFORE)
+        picture("revue-avant")
+        press(TestTags.PREVIOUS)
+        compose.waitUntil("photo d'avant", SHORT_MS) { state.review?.run { loaded && this.uri != uri } == true }
+        compose.runOnUiThread { model.review.turn(older = false) }
+        compose.waitUntil("retour à la dernière", SHORT_MS) { state.review?.run { loaded && this.uri == uri } == true }
+        val count = countShots()
+        press(TestTags.DELETE)
+        compose.waitUntil("photo effacée : ${state.note}", SHORT_MS) { countShots() == count - 1 && state.note?.kind == NoteKind.DELETED }
+        picture("revue-supprimee")
+        press(TestTags.NOTE_ACTION)
+        compose.waitUntil("photo reprise : ${state.note}", SHORT_MS) { countShots() == count && state.review?.uri?.let(ContentUris::parseId) == ContentUris.parseId(uri) }
+        press(TestTags.BACK)
         waitForLive()
         photosAfter(1) { press(TestTags.SHUTTER) }
     }

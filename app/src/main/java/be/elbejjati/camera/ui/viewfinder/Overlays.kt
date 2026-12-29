@@ -43,18 +43,22 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import be.elbejjati.camera.R
 import be.elbejjati.camera.model.Area
 import be.elbejjati.camera.model.SelfieLight
 import be.elbejjati.camera.ui.Glyph
 import be.elbejjati.camera.ui.Glyphs
+import be.elbejjati.camera.ui.Help
 import be.elbejjati.camera.ui.Note
 import be.elbejjati.camera.ui.TestTags
 import be.elbejjati.camera.ui.action
+import be.elbejjati.camera.ui.shutterText
 import be.elbejjati.camera.ui.text
 import be.elbejjati.camera.ui.theme.Tones
 import be.elbejjati.camera.ui.theme.Type
@@ -114,23 +118,63 @@ private fun NoteButton(text: String, onClick: () -> Unit) {
 
 /** La macro est en marche. Un toucher la coupe. */
 @Composable
-fun MacroChip(onStop: () -> Unit, modifier: Modifier = Modifier) {
-    val says = stringResource(R.string.macro_on)
-    val does = stringResource(R.string.macro_stop)
+fun MacroChip(onStop: () -> Unit, modifier: Modifier = Modifier) = Chip(
+    Glyphs.MACRO, stringResource(R.string.macro), stringResource(R.string.macro_on), stringResource(R.string.macro_stop), onStop, modifier.testTag(TestTags.MACRO),
+)
+
+/** Ce que le mode Auto fait de lui-même pour cette scène. Un toucher le coupe, un autre le remet. */
+@Composable
+fun HelpChip(help: Help, refused: Boolean, shutterNs: Long?, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+    val name = stringResource(if (help == Help.HDR) R.string.hdr else R.string.motion)
+    Chip(
+        icon = if (help == Help.HDR) Glyphs.HDR else Glyphs.MOTION,
+        text = if (refused) stringResource(R.string.help_refused, name) else name,
+        says = stringResource(if (help == Help.HDR) R.string.say_help_hdr else R.string.say_help_motion),
+        does = stringResource(if (refused) R.string.help_allow else R.string.help_refuse),
+        onClick = onToggle,
+        modifier = modifier.testTag(TestTags.help(help)),
+        fill = Glyphs.HDR_HALF.takeIf { help == Help.HDR },
+        detail = shutterNs?.takeIf { help == Help.MOTION && !refused }?.let { shutterText(it) },
+        state = if (refused) stringResource(R.string.say_help_refused) else null,
+        ink = if (refused) Tones.Faint else Tones.Mark,
+    )
+}
+
+/**
+ * Une pastille posée sur l'image.
+ *
+ * @param says ce que lit TalkBack, @param state où elle en est, et @param does ce que fait un toucher.
+ */
+@Composable
+private fun Chip(
+    icon: String,
+    text: String,
+    says: String,
+    does: String,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    fill: String? = null,
+    detail: String? = null,
+    state: String? = null,
+    ink: Color = Tones.Mark,
+) {
     Row(
         modifier
-            .testTag(TestTags.MACRO)
             .clip(RoundedCornerShape(22.dp))
             .background(Tones.Veil)
-            .clickable(onClickLabel = does, role = Role.Button, onClick = onStop)
-            .semantics(mergeDescendants = true) { contentDescription = says }
+            .clickable(onClickLabel = does, role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) {
+                contentDescription = listOfNotNull(says, detail).joinToString(", ")
+                state?.let { stateDescription = it }
+            }
             .height(44.dp)
             .padding(start = 13.dp, end = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Glyph(Glyphs.MACRO, Tones.Mark, size = 19.dp, stroke = 2f)
-        Text(stringResource(R.string.macro), style = Type.Pill, color = Tones.Ink)
+        Glyph(icon, ink, size = 19.dp, stroke = 2f, fill = fill)
+        Text(text, Modifier.clearAndSetSemantics {}, style = Type.Pill, color = Tones.Ink, maxLines = 1, softWrap = false)
+        detail?.let { Text(it, Modifier.clearAndSetSemantics {}, style = Type.Strip, color = Tones.Body, maxLines = 1, softWrap = false) }
     }
 }
 

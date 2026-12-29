@@ -252,6 +252,48 @@
     <string name="tip_burst_left">Glisse le déclencheur vers la gauche pour prendre une rafale.</string>
     <string name="tip_burst_right">Glisse le déclencheur vers la droite pour prendre une rafale.</string>
     <string name="tips_read">J’ai compris</string>
+    <string name="hdr_help">Garde le détail du ciel et des ombres</string>
+    <string name="hdr_strong">Fort</string>
+    <string name="say_hdr_off">HDR non</string>
+    <string name="say_hdr_auto">HDR auto</string>
+    <string name="say_hdr_strong">HDR fort</string>
+    <string name="rendering">Rendu</string>
+    <string name="rendering_help">Se change aussi sur une photo déjà prise</string>
+    <string name="rendering_natural">Naturel</string>
+    <string name="rendering_contrasted">Contrasté</string>
+    <string name="say_rendering_natural">Rendu naturel</string>
+    <string name="say_rendering_contrasted">Rendu contrasté</string>
+    <string name="motion">Mouvement</string>
+    <string name="help_refused">%1$s non</string>
+    <string name="say_help_hdr">HDR automatique : garde le ciel et les ombres</string>
+    <string name="say_help_motion">Vitesse automatique : fige le sujet qui bouge</string>
+    <string name="say_help_refused">Coupé pour cette scène</string>
+    <string name="help_refuse">le couper</string>
+    <string name="help_allow">le remettre</string>
+    <string name="back_to_viewfinder">Revenir au viseur</string>
+    <string name="photo_previous">Photo précédente</string>
+    <string name="photo_next">Photo suivante</string>
+    <string name="photo_shown">Photo</string>
+    <string name="before">Avant</string>
+    <string name="before_help">Avant : une seule image, sans traitement</string>
+    <string name="say_before">Voir la photo avant le traitement</string>
+    <string name="delete">Supprimer</string>
+    <string name="gallery_app">Galerie</string>
+    <string name="say_gallery_app">Ouvrir la photo dans la galerie</string>
+    <string name="processing">Traitement en cours</string>
+    <string name="look_settled" tools:ignore="PluralsCandidate">HDR et rendu ne se changent plus sur cette photo : l’app garde les images d’origine des %1$d dernières.</string>
+    <string name="note_hot">Téléphone chaud : l’app assemble moins d’images pour le moment.</string>
+    <string name="note_rescued">Le traitement n’a pas abouti : la photo simple est gardée.</string>
+    <string name="note_look_changed">%1$s pour cette photo.</string>
+    <string name="note_reprint_failed">Le rendu n’a pas pu changer. La photo reste comme elle était.</string>
+    <string name="note_deleted">Photo mise dans la corbeille de la galerie.</string>
+    <string name="note_delete_failed">La photo n’a pas pu être supprimée.</string>
+    <string name="do_keep_for_next">Garder pour les suivantes</string>
+    <string name="do_undo">Annuler</string>
+    <string name="words_hdr">contre-jour ciel ombres plage dynamique lumière</string>
+    <string name="words_rendering">couleurs contraste style filtre</string>
+    <string name="finishing_channel">Traitement des photos</string>
+    <string name="finishing_text">Elles finissent toutes seules et arrivent dans la galerie.</string>
 
     <plurals name="photos">
         <item quantity="one">%1$s photo</item>
@@ -287,5 +329,20 @@
         <item quantity="one">%1$d réglage pour « %2$s », à changer ici même</item>
         <item quantity="many">%1$d réglages pour « %2$s », à changer ici même</item>
         <item quantity="other">%1$d réglages pour « %2$s », à changer ici même</item>
+    </plurals>
+    <plurals name="photos_making">
+        <item quantity="one">Photo en cours de traitement</item>
+        <item quantity="many">%1$d photos en cours de traitement</item>
+        <item quantity="other">%1$d photos en cours de traitement</item>
+    </plurals>
+    <plurals name="images">
+        <item quantity="one">%1$d image</item>
+        <item quantity="many">%1$d images</item>
+        <item quantity="other">%1$d images</item>
+    </plurals>
+    <plurals name="merging">
+        <item quantity="one">Développement de %1$d image</item>
+        <item quantity="many">Assemblage de %1$d images</item>
+        <item quantity="other">Assemblage de %1$d images</item>
     </plurals>
 </resources>

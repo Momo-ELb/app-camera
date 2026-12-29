@@ -28,6 +28,8 @@ object SettingsJson {
         put("hand", settings.hand.name)
         put("rotationLocked", settings.rotationLocked)
         put("strip", names(settings.strip))
+        put("hdr", settings.hdr.name)
+        put("rendering", settings.rendering.name)
         put("tap", settings.tap.name)
         put("faces", settings.faces)
         put("macro", settings.macro)
@@ -70,6 +72,8 @@ object SettingsJson {
             hand = json.choice("hand", usual.hand),
             rotationLocked = json.flag("rotationLocked", usual.rotationLocked),
             strip = json.choices("strip", usual.strip),
+            hdr = json.choice("hdr", usual.hdr),
+            rendering = json.choice("rendering", usual.rendering),
             tap = json.choice("tap", usual.tap),
             faces = json.flag("faces", usual.faces),
             macro = json.flag("macro", usual.macro),

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Environment
+import android.os.PowerManager
 import android.os.StatFs
 import be.elbejjati.camera.model.PhoneState
 import kotlinx.coroutines.Dispatchers
@@ -49,8 +50,18 @@ class SystemPhoneWatch(private val context: Context) : PhoneWatch {
         awaitClose { context.unregisterReceiver(receiver) }
     }
 
+    private val heat: Flow<Int> = callbackFlow {
+        val power = context.getSystemService(PowerManager::class.java)
+        val listener = PowerManager.OnThermalStatusChangedListener { trySend(it) }
+        // Android l'appelle tout de suite une première fois, avec la température du moment.
+        power.addThermalStatusListener(listener)
+        awaitClose { power.removeThermalStatusListener(listener) }
+    }
+
     override val phone: Flow<PhoneState> =
-        combine(battery, card.onStart { emit(null) }, rounds) { state, _, _ -> read(state) }.flowOn(Dispatchers.IO)
+        combine(battery, card.onStart { emit(null) }, rounds, heat.onStart { emit(PowerManager.THERMAL_STATUS_NONE) }) { state, _, _, heat ->
+            read(state).copy(hot = heat >= PowerManager.THERMAL_STATUS_SEVERE)
+        }.flowOn(Dispatchers.IO)
 
     override fun refresh() = rounds.update { it + 1 }
 

@@ -5,15 +5,16 @@ import be.elbejjati.camera.data.Clock
 import be.elbejjati.camera.data.Cue
 import be.elbejjati.camera.data.PhotoKeeper
 import be.elbejjati.camera.data.PhotoStore
+import be.elbejjati.camera.data.RollStore
 import be.elbejjati.camera.engine.CameraEngine
 import be.elbejjati.camera.engine.CameraFailure
 import be.elbejjati.camera.engine.PhotoRequest
+import be.elbejjati.camera.engine.Step
 import be.elbejjati.camera.engine.Taken
 import be.elbejjati.camera.model.BurstSpeed
 import be.elbejjati.camera.model.Facing
 import be.elbejjati.camera.model.Flash
 import be.elbejjati.camera.model.GeoPoint
-import be.elbejjati.camera.model.Recipe
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -34,12 +35,18 @@ class ShutterHandler(
     private val engine: CameraEngine,
     private val keeper: PhotoKeeper,
     private val photos: PhotoStore,
+    private val rolls: RollStore,
+    private val review: ReviewHandler,
     private val notes: Notes,
     private val clock: Clock,
     private val scope: CoroutineScope,
     private val keeping: CoroutineScope,
 ) {
     var place: GeoPoint? = null
+    private val numbers = AtomicInteger()
+
+    /** Numéro de la plus récente des photos enregistrées : deux qui finissent ensemble ne se doublent pas sur la vignette. */
+    private val newest = AtomicInteger()
     private val speed = MutableStateFlow<BurstSpeed?>(null)
     private var counting: Job? = null
     private var holding: Job? = null
@@ -103,6 +110,8 @@ class ShutterHandler(
     /** @param onShot appelé dès que la photo est prise, ou ratée : elle n'est pas encore développée. */
     private suspend fun take(onShot: () -> Unit = {}) {
         val now = screen.now
+        val id = numbers.incrementAndGet()
+        screen.edit { copy(making = making + Making(id)) }
         val lit = now.camera?.facing == Facing.FRONT && now.camera.hasFlash.not() && wantsLight(now)
         if (lit) {
             screen.edit { copy(light = settings.selfieLight) }
@@ -110,8 +119,10 @@ class ShutterHandler(
             delay(LIGHT_MS)
         }
         try {
-            val taken = engine.photo(PhotoRequest(now.photoRotation, place, fresh = lit, recipe = Recipe())) {
-                screen.shot()
+            val request = PhotoRequest(now.photoRotation, place, fresh = lit, recipe = now.recipe, keep = true, most = if (now.phone.hot) FEW_IMAGES else Int.MAX_VALUE)
+            val taken = engine.photo(request) { step ->
+                follow(id, step)
+                if (step != Step.Shot) return@photo
                 onShot()
                 if (lit) keeping.launch {
                     // Le temps des poses courtes. Le développement, lui, n'a pas besoin de lumière.
@@ -119,14 +130,33 @@ class ShutterHandler(
                     screen.edit { copy(light = null) }
                 }
             }
-            keeping.launch { keep(taken) }
+            keeping.launch { keep(id, taken) }
         } catch (failed: CameraFailure) {
             Log.w(TAG, "Photo ratée", failed)
+            drop(id)
             if (lit) screen.edit { copy(light = null) }
             notes.show(Note(NoteKind.PHOTO_FAILED))
         } finally {
             onShot()
         }
+    }
+
+    /** La file avance. Une photo que le téléphone refait à la place de l'app ne se fait pas entendre deux fois. */
+    private fun follow(id: Int, step: Step) {
+        val before = screen.now.making.firstOrNull { it.id == id } ?: return
+        val after = when (step) {
+            Step.Shot -> before.copy(shot = true)
+            is Step.Glimpse -> before.copy(glimpse = step.image, images = step.images)
+            is Step.Merged -> before.copy(merged = step.done)
+        }
+        screen.edit { copy(making = making.map { if (it.id == id) after else it }) }
+        if (step == Step.Shot && !before.shot) screen.shot()
+        if (step is Step.Glimpse) review.advanced(after)
+    }
+
+    private fun drop(id: Int) {
+        screen.edit { copy(making = making.filter { it.id != id }) }
+        review.lost(id)
     }
 
     private fun wantsLight(now: ScreenState) = when (now.flash) {
@@ -135,14 +165,18 @@ class ShutterHandler(
         else -> false
     }
 
-    private suspend fun keep(taken: Taken) {
+    private suspend fun keep(id: Int, taken: Taken) {
         try {
             val kept = keeper.keep(taken)
-            val last = photos.preview(kept.saved, taken)
-            screen.edit { copy(last = last) }
-            if (kept.redirected) notes.show(Note(NoteKind.CARD_FULL))
+            taken.roll?.let { rolls.keep(kept.saved.uri, it) }
+            val photo = photos.preview(kept.saved, taken)
+            val latest = newest.updateAndGet { maxOf(it, id) } == id
+            screen.edit { copy(last = if (latest) photo else last, making = making.filter { it.id != id }) }
+            review.saved(id, photo)
+            if (kept.redirected) notes.show(Note(NoteKind.CARD_FULL)) else if (taken.rescued) notes.show(Note(NoteKind.RESCUED))
         } catch (full: IOException) {
             Log.w(TAG, "Photo pas enregistrée", full)
+            drop(id)
             notes.show(Note(NoteKind.FULL))
         }
     }
@@ -229,6 +263,9 @@ class ShutterHandler(
         /** Vibration toutes les cinq photos : on sent la rafale sans la regarder. */
         const val PULSE = 5
         const val BRIGHT = 15f
+
+        /** Images d'une photo quand le téléphone est chaud : deux fois moins de calcul, et un peu plus de bruit. */
+        const val FEW_IMAGES = 4
         const val DARK_EV = 5f
     }
 }

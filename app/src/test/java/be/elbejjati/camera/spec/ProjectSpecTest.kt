@@ -24,7 +24,9 @@ class ProjectSpecTest {
     @Test
     fun `étant donné les autorisations annoncées, quand on lit le manifeste, alors il n'y en a pas une de plus`() {
         val asked = Regex("""<uses-permission android:name="android\.permission\.(\w+)""").findAll(manifest).map { it.groupValues[1] }.toSet()
-        assertEquals(setOf("CAMERA", "VIBRATE", "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"), asked)
+        val shooting = setOf("CAMERA", "VIBRATE", "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION")
+        // Finir les photos quand on quitte l'app juste après, et le dire si cela dure.
+        assertEquals(shooting + setOf("FOREGROUND_SERVICE", "POST_NOTIFICATIONS"), asked)
     }
 
     @Test

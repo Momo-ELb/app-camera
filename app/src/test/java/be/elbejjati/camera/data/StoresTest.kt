@@ -13,10 +13,14 @@ import be.elbejjati.camera.engine.Taken
 import be.elbejjati.camera.engine.Trials
 import be.elbejjati.camera.engine.Verdict
 import be.elbejjati.camera.model.Grid
+import be.elbejjati.camera.model.HdrLevel
 import be.elbejjati.camera.model.Memory
 import be.elbejjati.camera.model.PhoneState
+import be.elbejjati.camera.model.Recipe
+import be.elbejjati.camera.model.Rendering
 import be.elbejjati.camera.model.Settings
 import be.elbejjati.camera.support.FakeCrashReports
+import be.elbejjati.camera.support.FakeEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -124,6 +128,42 @@ class StoresTest {
         assertFalse(next.avoids("session A"))
         assertTrue("jamais finie : elle a bloqué l'app", next.avoids("session B"))
         assertFalse("la mise à jour l'a peut-être corrigée", Trials(TrialPages(context, "5"), boot = 7).avoids("session B"))
+    }
+
+    private fun photo(id: Int): Uri = Uri.parse("content://media/external/images/media/$id")
+
+    @Test
+    fun `de quoi refaire une photo se retrouve au prochain lancement, avec son dernier rendu`() = runBlocking {
+        val roll = FakeEngine.roll(Recipe())
+        CacheRollStore(context).keep(photo(1), roll)
+        val store = CacheRollStore(context)
+        val found = store.load(photo(1))!!
+        assertEquals(roll.sheet, found.sheet)
+        assertArrayEquals(roll.before, found.before)
+        assertArrayEquals(roll.negative, found.negative)
+        val chosen = Recipe(HdrLevel.STRONG, Rendering.CONTRASTED)
+        store.mark(photo(1), chosen)
+        assertEquals(chosen, CacheRollStore(context).find(photo(1))?.sheet?.recipe)
+        assertArrayEquals("le reste n'a pas bougé", roll.negative, store.load(photo(1))?.negative)
+        store.forget(photo(1))
+        assertNull(store.find(photo(1)))
+    }
+
+    @Test
+    fun `seules les dernières photos se refont, et un fichier abîmé vaut un fichier absent`() = runBlocking {
+        val store = CacheRollStore(context, most = 2)
+        (1..3).forEach {
+            store.keep(photo(it), FakeEngine.roll(Recipe()))
+            File(context.cacheDir, "rolls/$it.roll").setLastModified(it * 10_000L)
+        }
+        store.keep(photo(4), FakeEngine.roll(Recipe()))
+        assertEquals(setOf("3.roll", "4.roll"), File(context.cacheDir, "rolls").list()?.toSet())
+        File(context.cacheDir, "rolls/3.roll").run { writeBytes(readBytes().copyOf(20)) }
+        assertNull("coupé", store.load(photo(3)))
+        File(context.cacheDir, "rolls/4.roll").writeText("autre chose, assez long pour se lire")
+        assertNull("étranger", store.find(photo(4)))
+        assertNull("jamais gardé", store.find(photo(9)))
+        store.mark(photo(9), Recipe())
     }
 
     @Suppress("DEPRECATION")

@@ -63,14 +63,15 @@ private class Turning(sections: List<Section>, private val notch: Float) {
  * Un réglage à crans, à la place du zoom : le repère montre le choix, comme sur une molette d'appareil photo.
  *
  * @param onNotch le doigt qui glisse vient de passer un cran.
+ * @param onClose revient au zoom, ou null quand cette réglette n'a rien à fermer.
  */
 @Composable
-fun Dial(sections: List<Section>, lay: Lay, glide: Glide, onNotch: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun Dial(sections: List<Section>, lay: Lay, glide: Glide, modifier: Modifier = Modifier, onNotch: () -> Unit = {}, onClose: (() -> Unit)? = null) {
     val plan = DialPlan(lay, sections.map { it.stops.size })
     val turning = Turning(sections, plan.width.coerceAtMost(LONGEST_NOTCH))
     val reached = glide.distance?.let(turning::reached)
     fun shown(section: Section, stop: Stop) = if (reached != null && section.turns) stop === reached else stop.chosen
-    TurnDial(glide, turning, onNotch, onClose)
+    TurnDial(glide, turning, onNotch) { onClose?.invoke() }
     val chosen = sections.mapIndexedNotNull { index, section ->
         section.stops.indexOfFirst { shown(section, it) }.takeIf { it >= 0 }?.let { plan.stop(index, it) }
     }
@@ -90,7 +91,7 @@ fun Dial(sections: List<Section>, lay: Lay, glide: Glide, onNotch: () -> Unit, o
                 section.stops.forEachIndexed { place, stop -> DialStop(stop, shown(section, stop), plan.stop(index, place), plan.width, lay) }
             }
         }
-        CloseDial(lay, onClose)
+        onClose?.let { CloseDial(lay, it) }
     }
 }
 
@@ -135,7 +136,7 @@ private class DialPlan(private val lay: Lay, private val counts: List<Int>) {
 }
 
 @Composable
-private fun DialTitle(title: String, along: Float, lay: Lay) {
+fun DialTitle(title: String, along: Float, lay: Lay) {
     val place = if (lay.upright) lay.place(along.dp, 2.dp, 150.dp, 20.dp) else lay.place(along.dp, 0.dp, 24.dp, lay.depth)
     Box(place.padding(horizontal = if (lay.upright) 0.dp else 12.dp), contentAlignment = lay.inward) {
         Text(title, style = Type.Pill, color = Tones.Ink, maxLines = 1, softWrap = false, modifier = Modifier.semantics { heading() })

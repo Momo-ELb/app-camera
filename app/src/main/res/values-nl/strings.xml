@@ -252,6 +252,48 @@
     <string name="tip_burst_left">Schuif de ontspanner naar links voor een reeks.</string>
     <string name="tip_burst_right">Schuif de ontspanner naar rechts voor een reeks.</string>
     <string name="tips_read">Begrepen</string>
+    <string name="hdr_help">Behoudt detail in de lucht en de schaduwen</string>
+    <string name="hdr_strong">Sterk</string>
+    <string name="say_hdr_off">HDR uit</string>
+    <string name="say_hdr_auto">HDR auto</string>
+    <string name="say_hdr_strong">HDR sterk</string>
+    <string name="rendering">Stijl</string>
+    <string name="rendering_help">Kan ook nog veranderen op een genomen foto</string>
+    <string name="rendering_natural">Natuurlijk</string>
+    <string name="rendering_contrasted">Contrastrijk</string>
+    <string name="say_rendering_natural">Natuurlijke stijl</string>
+    <string name="say_rendering_contrasted">Contrastrijke stijl</string>
+    <string name="motion">Beweging</string>
+    <string name="help_refused">%1$s uit</string>
+    <string name="say_help_hdr">Automatische HDR: behoudt de lucht en de schaduwen</string>
+    <string name="say_help_motion">Automatische sluitertijd: bevriest een bewegend onderwerp</string>
+    <string name="say_help_refused">Uit voor deze scène</string>
+    <string name="help_refuse">uitzetten</string>
+    <string name="help_allow">weer aanzetten</string>
+    <string name="back_to_viewfinder">Terug naar de zoeker</string>
+    <string name="photo_previous">Vorige foto</string>
+    <string name="photo_next">Volgende foto</string>
+    <string name="photo_shown">Foto</string>
+    <string name="before">Vóór</string>
+    <string name="before_help">Vóór: één beeld, onbewerkt</string>
+    <string name="say_before">De foto vóór de verwerking bekijken</string>
+    <string name="delete">Verwijderen</string>
+    <string name="gallery_app">Galerij</string>
+    <string name="say_gallery_app">De foto in de galerij openen</string>
+    <string name="processing">Bezig met verwerken</string>
+    <string name="look_settled" tools:ignore="PluralsCandidate">HDR en stijl kunnen op deze foto niet meer veranderen: de app bewaart de originele beelden van de laatste %1$d.</string>
+    <string name="note_hot">De telefoon is warm: de app voegt voorlopig minder beelden samen.</string>
+    <string name="note_rescued">De verwerking is niet gelukt: de gewone foto is bewaard.</string>
+    <string name="note_look_changed">%1$s voor deze foto.</string>
+    <string name="note_reprint_failed">De stijl kon niet veranderen. De foto blijft zoals ze was.</string>
+    <string name="note_deleted">Foto naar de prullenbak van de galerij.</string>
+    <string name="note_delete_failed">De foto kon niet worden verwijderd.</string>
+    <string name="do_keep_for_next">Houden voor de volgende</string>
+    <string name="do_undo">Ongedaan maken</string>
+    <string name="words_hdr">tegenlicht lucht schaduw dynamisch bereik</string>
+    <string name="words_rendering">kleuren contrast stijl filter</string>
+    <string name="finishing_channel">Fotoverwerking</string>
+    <string name="finishing_text">Ze worden vanzelf afgewerkt en komen in de galerij.</string>
 
     <plurals name="photos">
         <item quantity="one">%1$s foto</item>
@@ -280,5 +322,17 @@
     <plurals name="search_found">
         <item quantity="one">%1$d instelling voor ‘%2$s’, wijzig ze hier</item>
         <item quantity="other">%1$d instellingen voor ‘%2$s’, wijzig ze hier</item>
+    </plurals>
+    <plurals name="photos_making">
+        <item quantity="one">Foto wordt verwerkt</item>
+        <item quantity="other">%1$d foto’s worden verwerkt</item>
+    </plurals>
+    <plurals name="images">
+        <item quantity="one">%1$d beeld</item>
+        <item quantity="other">%1$d beelden</item>
+    </plurals>
+    <plurals name="merging">
+        <item quantity="one">%1$d beeld ontwikkelen</item>
+        <item quantity="other">%1$d beelden samenvoegen</item>
     </plurals>
 </resources>

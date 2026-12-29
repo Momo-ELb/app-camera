@@ -43,7 +43,7 @@ Negative keep(const Plane<float>& image, const Merger& merger, const Sensor& sen
 
 }  // namespace
 
-Negative assemble(const std::vector<Shot>& shots, const std::vector<float>& prefer, const Sensor& sensor, const Light& light, const Crew& crew) {
+Negative assemble(const std::vector<Shot>& shots, const std::vector<float>& prefer, const Sensor& sensor, const Light& light, const Crew& crew, const std::function<void(int)>& onImage) {
     // Les images se comparent à une lumière commune, la plus forte : aucune n'y dépasse le blanc.
     const float most = std::max_element(shots.begin(), shots.end(), [](const Shot& a, const Shot& b) { return a.exposure < b.exposure; })->exposure;
     std::vector<Pyramid> looks;
@@ -72,10 +72,14 @@ Negative assemble(const std::vector<Shot>& shots, const std::vector<float>& pref
 
     Merger merger(relative(best), sensor, crew);
     float limit = 1;
+    // Une image écartée compte aussi : le total est celui de la rafale.
+    int finished = static_cast<int>(shots.size() - order.size());
+    if (onImage) onImage(finished);
     for (const int i : order) {
         const Shot shot = relative(i);
         merger.add(shot, align(looks[best], looks[i], crew));
         limit = std::max(limit, 1 / shot.exposure);
+        if (onImage) onImage(++finished);
     }
     return keep(merger.finish(light.gains), merger, sensor, limit, best, crew);
 }
@@ -83,9 +87,10 @@ Negative assemble(const std::vector<Shot>& shots, const std::vector<float>& pref
 namespace {
 
 /** Les couleurs d'une partie de l'image, sans bruit. Un aperçu part d'une image réduite : il est prêt en un clin d'œil. */
-Picture colors(const Negative& negative, const Light& light, const Crop& crop, int step, const Crew& crew) {
+Picture colors(const Negative& negative, const Light& light, const Style& style, const Crop& crop, int step, const Crew& crew) {
     const Noise& noise = negative.grain.noise;
     Picture picture = step > 0 ? reduce(negative, light, crop, step, crew) : demosaic(negative, light, crop, crew);
+    if (style.noisy) return picture;
     const float share = step > 0 ? 1.5f / static_cast<float>(step * step) : 1;
     clean(picture, remains(negative, crop, std::max(2 * step, 1), crew), {noise.shot * share, noise.read * share}, crew);
     return picture;
@@ -131,7 +136,7 @@ void redraw(Picture& picture, int width, int height, const Where& where, const C
 
 void develop(const Negative& negative, const Light& light, const Style& style, const Crop& crop, uint8_t* out, int width, int height, int stride, const Crew& crew) {
     const int step = crop.width / (2 * width);
-    Picture picture = colors(negative, light, crop, step, crew);
+    Picture picture = colors(negative, light, style, crop, step, crew);
     const float side = static_cast<float>(std::max(2 * step, 1)), across = static_cast<float>(crop.width) / side / static_cast<float>(width), down = static_cast<float>(crop.height) / side / static_cast<float>(height);
     if (picture.width() != width || picture.height() != height) {
         for (Plane<float>* plane : picture.planes()) *plane = resize(*plane, width, height, across, down, crew);
@@ -160,13 +165,27 @@ void develop(const Negative& negative, const Light& light, const Style& style, c
     if (plain) return develop(negative, light, style, crop, out, width, height, stride, crew);
 
     const int step = crop.width / (2 * width);
-    Picture picture = colors(negative, light, crop, step, crew);
+    Picture picture = colors(negative, light, style, crop, step, crew);
     const float side = static_cast<float>(std::max(2 * step, 1));
     redraw(picture, width, height, [&](int x, int y) -> std::array<float, 2> {
         const auto [a, b] = edge(static_cast<float>(x) + .5f, static_cast<float>(y) + .5f);
         return {(a - static_cast<float>(crop.left)) / side - .5f, (b - static_cast<float>(crop.top)) / side - .5f};
     }, crew);
     render(picture, light, style, static_cast<float>(width) / static_cast<float>(crop.width), out, stride, crew);
+}
+
+void glimpse(const Shot& shot, const Sensor& sensor, const Light& light, float seen, const View& view, uint8_t* out, int width, int height, int stride, const Crew& crew) {
+    Negative alone{sensor.mosaic, Plane<uint16_t>(sensor.width, sensor.height), Plane<uint8_t>(sensor.width / 2, sensor.height / 2), {sensor.noise}};
+    const float scale = 1 / (sensor.white - sensor.black);
+    crew.rows(sensor.height, [&](int from, int to) {
+        for (int y = from; y < to; ++y) {
+            const uint16_t* in = shot.pixels + static_cast<size_t>(y) * shot.stride;
+            uint16_t* q = alone.roots.row(y);
+            for (int x = 0; x < sensor.width; ++x) q[x] = static_cast<uint16_t>(static_cast<int>(std::sqrt(std::clamp((static_cast<float>(in[x]) - sensor.black) * scale, 0.f, 1.f)) * 65535.f + .5f));
+        }
+    });
+    for (int y = 0; y < alone.weight.height(); ++y) std::fill_n(alone.weight.row(y), alone.weight.width(), uint8_t{16});
+    develop(alone, light, Style{Hdr::OFF, Look::NATURAL, seen, true}, view, out, width, height, stride, crew);
 }
 
 }  // namespace fusion

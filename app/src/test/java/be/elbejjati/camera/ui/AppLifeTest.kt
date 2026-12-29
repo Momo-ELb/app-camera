@@ -425,14 +425,38 @@ class AppLifeTest {
     }
 
     @Test
-    fun `la dernière photo s'ouvre dans la galerie`() = onBench {
-        open().model.openLast()
+    fun `un téléphone chaud assemble moins d'images, et le dit une fois`() = onBench {
+        open()
+        phone.phone.value = phone.phone.value.copy(hot = true)
         settle()
-        assertEquals("sans photo, rien à ouvrir", emptyList<Effect>(), effects)
+        assertEquals(NoteKind.HOT, state.note?.kind)
         model.shutter.press()
         elapse(1_000)
-        model.openLast()
+        assertEquals(4, engine.requests.last().most)
+        model.notes.expire(state.note!!)
+        phone.phone.value = phone.phone.value.copy(hot = false)
         settle()
-        assertEquals(listOf<Effect>(Effect.ShowPhoto(state.last!!.uri)), effects)
+        model.shutter.press()
+        elapse(1_000)
+        assertEquals("refroidi, il reprend comme avant", Int.MAX_VALUE, engine.requests.last().most)
+        phone.phone.value = phone.phone.value.copy(hot = true)
+        settle()
+        assertNull(state.note)
+    }
+
+    @Test
+    fun `quitter l'app pendant le traitement la garde en vie jusqu'à la dernière photo`() = onBench {
+        engine.developing = 2_000
+        open()
+        repeat(2) {
+            model.shutter.press()
+            elapse(500)
+        }
+        model.stopped()
+        settle()
+        assertEquals(listOf(2), backstage.told)
+        elapse(3_000)
+        assertEquals("chacune de moins, puis plus rien à attendre", listOf(2, 1, 0), backstage.told)
+        assertEquals(2, photos.saved.size)
     }
 }

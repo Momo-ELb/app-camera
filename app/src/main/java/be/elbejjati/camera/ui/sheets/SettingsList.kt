@@ -7,8 +7,10 @@ import be.elbejjati.camera.data.SystemTime
 import be.elbejjati.camera.model.FileNames
 import be.elbejjati.camera.model.Grid
 import be.elbejjati.camera.model.Hand
+import be.elbejjati.camera.model.HdrLevel
 import be.elbejjati.camera.model.LevelSignal
 import be.elbejjati.camera.model.Naming
+import be.elbejjati.camera.model.Rendering
 import be.elbejjati.camera.model.SelfieLight
 import be.elbejjati.camera.model.SleepDelay
 import be.elbejjati.camera.model.Sounds
@@ -84,6 +86,14 @@ private fun calibration(done: Boolean, model: CameraViewModel): SettingRow {
 private fun shootingRows(state: ScreenState, model: CameraViewModel): List<SettingRow> {
     val settings = state.settings
     return listOfNotNull(
+        ChoiceRow(
+            "hdr", stringResource(R.string.hdr), HdrLevel.entries.map { stringResource(it.label) }, settings.hdr.ordinal, help = stringResource(R.string.hdr_help),
+            words = stringResource(R.string.words_hdr),
+        ) { model.change { copy(hdr = HdrLevel.entries[it]) } },
+        ChoiceRow(
+            "rendering", stringResource(R.string.rendering), Rendering.entries.map { stringResource(it.label) }, settings.rendering.ordinal,
+            help = stringResource(R.string.rendering_help), words = stringResource(R.string.words_rendering),
+        ) { model.change { copy(rendering = Rendering.entries[it]) } },
         ChoiceRow(
             "tap", stringResource(R.string.tap), names(R.string.tap_focus, R.string.tap_focus_photo), settings.tap.ordinal, words = stringResource(R.string.words_tap),
         ) { model.change { copy(tap = TapAction.entries[it]) } },

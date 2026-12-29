@@ -17,6 +17,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import be.elbejjati.camera.MainActivity
 import be.elbejjati.camera.R
+import be.elbejjati.camera.data.Backstage
 import be.elbejjati.camera.data.Clock
 import be.elbejjati.camera.data.CrashReports
 import be.elbejjati.camera.data.Feedback
@@ -25,11 +26,14 @@ import be.elbejjati.camera.data.MotionSource
 import be.elbejjati.camera.data.PhoneWatch
 import be.elbejjati.camera.data.PhotoStore
 import be.elbejjati.camera.data.PlaceSource
+import be.elbejjati.camera.data.RollStore
 import be.elbejjati.camera.data.SettingsFiles
 import be.elbejjati.camera.data.SettingsStore
 import be.elbejjati.camera.di.CameraModule
 import be.elbejjati.camera.di.Lasting
 import be.elbejjati.camera.engine.CameraEngine
+import be.elbejjati.camera.engine.Reprinter
+import be.elbejjati.camera.support.FakeBackstage
 import be.elbejjati.camera.support.FakeClock
 import be.elbejjati.camera.support.FakeCrashReports
 import be.elbejjati.camera.support.FakeEngine
@@ -40,6 +44,8 @@ import be.elbejjati.camera.support.FakeMotion
 import be.elbejjati.camera.support.FakePhoneWatch
 import be.elbejjati.camera.support.FakePhotoStore
 import be.elbejjati.camera.support.FakePlaces
+import be.elbejjati.camera.support.FakeReprinter
+import be.elbejjati.camera.support.FakeRollStore
 import be.elbejjati.camera.support.FakeSettingsStore
 import dagger.hilt.android.testing.BindValue
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -80,6 +86,15 @@ class FirstLaunchTest {
 
     @BindValue
     val photos: PhotoStore = FakePhotoStore()
+
+    @BindValue
+    val rolls: RollStore = FakeRollStore()
+
+    @BindValue
+    val reprinter: Reprinter = FakeReprinter()
+
+    @BindValue
+    val backstage: Backstage = FakeBackstage()
 
     @BindValue
     val phone: PhoneWatch = FakePhoneWatch()

@@ -22,7 +22,8 @@ add_library(fusion STATIC
     fusion/grain.cpp
     fusion/merge.cpp
     fusion/photo.cpp
-    fusion/render.cpp)
+    fusion/render.cpp
+    fusion/roll.cpp)
 target_include_directories(fusion PUBLIC .)
 target_link_libraries(fusion PUBLIC Threads::Threads)
 # Même en version de mise au point : sans optimisation, une photo prendrait une minute.

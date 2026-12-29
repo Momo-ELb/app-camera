@@ -15,6 +15,7 @@ import be.elbejjati.camera.model.HdrLevel
 import be.elbejjati.camera.model.Journal
 import be.elbejjati.camera.model.Lens
 import be.elbejjati.camera.model.Recipe
+import be.elbejjati.camera.model.RollSheet
 import be.elbejjati.camera.model.SensorPoint
 import be.elbejjati.camera.model.ShotInfo
 import be.elbejjati.camera.model.ViewPart
@@ -165,16 +166,24 @@ class Camera2Engine(
         }
     }
 
-    override suspend fun photo(request: PhotoRequest, onShutter: () -> Unit): Taken = withContext(dispatcher) {
+    override suspend fun photo(request: PhotoRequest, onStep: (Step) -> Unit): Taken = withContext(dispatcher) {
         val shooter = shooter { it.photo || it.raw }
-        request.recipe?.let { auto(shooter, request, it, onShutter) } ?: simple(request, onShutter)
+        val recipe = request.recipe ?: return@withContext simple(request, onStep)
+        try {
+            auto(shooter, request, recipe, onStep) ?: simple(request, onStep)
+        } catch (failed: ProcessingFailure) {
+            journal.note("Photo Auto impossible : ${failed.told()}")
+            simple(request, onStep, rescued = true)
+        }
     }
 
     /**
      * La photo que le téléphone traite et compresse lui-même. La session du mode Auto n'a pas de flux pour elle : le viseur s'arrête un
      * instant, le temps de passer à une autre.
+     *
+     * @param rescued elle remplace une photo que l'app n'a pas pu finir.
      */
-    private suspend fun simple(request: PhotoRequest, onShutter: () -> Unit): Taken {
+    private suspend fun simple(request: PhotoRequest, onStep: (Step) -> Unit, rescued: Boolean = false): Taken {
         plain.update { it + 1 }
         try {
             val before = shooters.value
@@ -184,17 +193,17 @@ class Camera2Engine(
             var millis = System.currentTimeMillis()
             val jpeg = shooter.photo(request) {
                 millis = System.currentTimeMillis()
-                onShutter()
+                onStep(Step.Shot)
             }
             journal.note("Photo faite par le téléphone")
-            return Taken(jpeg, millis)
+            return Taken(jpeg, millis, rescued = rescued)
         } finally {
             plain.update { it - 1 }
         }
     }
 
     /** @return null si l'app ne peut pas faire sa propre photo maintenant : celle du téléphone la remplace. */
-    private suspend fun auto(shooter: Shooter, request: PhotoRequest, recipe: Recipe, onShutter: () -> Unit): Taken? {
+    private suspend fun auto(shooter: Shooter, request: PhotoRequest, recipe: Recipe, onStep: (Step) -> Unit): Taken? {
         val aim = aim.value ?: return null
         val size = aim.camera.photos[aim.format] ?: return null
         val focal = focal()
@@ -202,7 +211,7 @@ class Camera2Engine(
         var millis = 0L
         val burst = shooter.auto(request, sight.value.scene.contrast, watchman) {
             millis = System.currentTimeMillis()
-            onShutter()
+            onStep(Step.Shot)
         } ?: return null
         val shown = when {
             // L'éclair change tout : la photo suit la clarté que le téléphone donne à cette image-là. Presque noire, elle ne dit rien.
@@ -211,16 +220,16 @@ class Camera2Engine(
             request.fresh || seen == null -> watchman.middleSoon()
             else -> seen
         }
-        val frame = surveyor.frame(burst.aim.lens, burst.aim.zoom)
-        val info = ShotInfo(millis, request.rotation, focal = focal, place = request.place)
-        // Au flash, remonter les ombres éclaircirait trop ce qui est tout près.
-        val look = if (burst.lit) recipe.copy(hdr = HdrLevel.OFF) else recipe
-        return try {
-            Taken(darkroom.photo(burst, look, frame, ViewPart.of(aim.format), shown, size, info), millis)
-        } catch (failed: CameraFailure) {
-            journal.note("Photo Auto impossible : ${failed.told()}")
-            null
-        }
+        val sheet = RollSheet(
+            // Au flash, remonter les ombres éclaircirait trop ce qui est tout près.
+            recipe = if (burst.lit) recipe.copy(hdr = HdrLevel.OFF) else recipe,
+            seen = shown,
+            frame = surveyor.frame(burst.aim.lens, burst.aim.zoom),
+            part = ViewPart.of(aim.format),
+            size = size,
+            info = ShotInfo(millis, request.rotation, size.width, size.height, focal = focal, place = request.place),
+        )
+        return darkroom.photo(burst, sheet, request.keep, onStep)
     }
 
     override fun burst(request: PhotoRequest, speed: StateFlow<BurstSpeed?>, onFrame: () -> Unit): Flow<Taken> = channelFlow {
@@ -387,7 +396,7 @@ class Camera2Engine(
         }
     }
 
-    private fun CameraFailure.told() = listOfNotNull(message, cause?.toString()).joinToString(", ")
+    private fun Throwable.told() = listOfNotNull(message, cause?.toString()).joinToString(", ")
 
     private fun read(reading: Reading, spec: CameraSpec) {
         failures = 0
@@ -402,6 +411,7 @@ class Camera2Engine(
             it.copy(
                 camera = spec.id,
                 live = true,
+                raw = trying?.raw == true,
                 trouble = null,
                 lens = lens,
                 focus = reading.sharpness,

@@ -37,12 +37,15 @@ data class AutoPlan(val frames: Int, val briefs: List<Pose>) {
         private const val FEW = 5
         const val MANY = 8
 
-        /** @param bright une partie de l'image est trop claire pour la pose du viseur. */
-        fun of(pose: Pose, bright: Boolean, limits: PoseLimits): AutoPlan {
+        /**
+         * @param bright une partie de l'image est trop claire pour la pose du viseur.
+         * @param most nombre d'images à ne pas dépasser.
+         */
+        fun of(pose: Pose, bright: Boolean, limits: PoseLimits, most: Int = MANY): AutoPlan {
             val briefs = if (bright) STEPS.map { pose.darker(it, limits) } else emptyList()
             // Déjà au plus court : une pose à peine plus sombre n'apprendrait rien.
             val useful = briefs.filter { it.amount < pose.amount * WORTHWHILE }
-            return AutoPlan(if (pose.iso <= CLEAN_ISO) FEW else MANY, useful)
+            return AutoPlan((if (pose.iso <= CLEAN_ISO) FEW else MANY).coerceAtMost(most), useful)
         }
 
         private const val WORTHWHILE = 0.6

@@ -1,8 +1,10 @@
 package be.elbejjati.camera.ui.viewfinder
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -59,7 +61,7 @@ fun Viewfinder(state: ScreenState, rotation: Int, model: CameraViewModel, modifi
         Cover(state.pictured, Modifier.fillMaxSize())
         Blink(state.shots, Modifier.fillMaxSize())
         Countdown(state.countdown, Modifier.fillMaxSize())
-        Foot(state, model)
+        if (state.review == null) Foot(state, model)
     }
 }
 
@@ -69,7 +71,7 @@ private fun LiveLevel(model: CameraViewModel, rotation: Int) {
     Level(tilt, Modifier.fillMaxSize())
 }
 
-/** En bas de l'image : un message, sinon les verrous, sinon la macro. Jamais deux choses à la fois. */
+/** En bas de l'image : un message, sinon les verrous, sinon ce que l'app fait d'elle-même. Jamais deux choses à la fois. */
 @Composable
 private fun BoxScope.Foot(state: ScreenState, model: CameraViewModel) {
     val mark = state.mark
@@ -77,8 +79,14 @@ private fun BoxScope.Foot(state: ScreenState, model: CameraViewModel) {
     val note = state.note?.takeUnless { state.sheet != null && it.kind.answers }
     if (state.note == null && mark?.locks != null) {
         LockChips(mark, model.focus::toggleLock, Modifier.align(Alignment.BottomCenter).padding(12.dp))
-    } else if (state.note == null && state.zoom.macro) {
-        MacroChip(model.zoom::macroOff, Modifier.align(Alignment.BottomStart).padding(12.dp))
+    } else if (state.note == null && state.burst == null) {
+        Row(Modifier.align(Alignment.BottomStart).padding(12.dp), Arrangement.spacedBy(8.dp)) {
+            if (state.zoom.macro) MacroChip(model.zoom::macroOff)
+            // À côté de la macro, une seule aide tient sur l'image : le mouvement, qui se joue à l'instant même.
+            state.helps.takeLast(if (state.zoom.macro) 1 else 2).forEach { help ->
+                HelpChip(help, help in state.refused, state.scene.shutterNs, { model.toggle(help) })
+            }
+        }
     }
     NoteCard(note, model::answer, model.notes::expire, Modifier.align(Alignment.BottomCenter).padding(12.dp))
 }

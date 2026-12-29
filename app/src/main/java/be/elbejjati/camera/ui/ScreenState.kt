@@ -17,9 +17,11 @@ import be.elbejjati.camera.model.Face
 import be.elbejjati.camera.model.Facing
 import be.elbejjati.camera.model.Flash
 import be.elbejjati.camera.model.Format
+import be.elbejjati.camera.model.HdrLevel
 import be.elbejjati.camera.model.Lens
 import be.elbejjati.camera.model.LensRole
 import be.elbejjati.camera.model.PhoneState
+import be.elbejjati.camera.model.Recipe
 import be.elbejjati.camera.model.SelfieLight
 import be.elbejjati.camera.model.SensorPoint
 import be.elbejjati.camera.model.SensorView
@@ -69,10 +71,20 @@ data class ZoomState(
     val forced: Lens? get() = single?.lenses?.singleOrNull()
 }
 
+/** Ce que le mode Auto fait de lui-même quand la scène le demande. Un toucher sur sa pastille le refuse. */
+enum class Help { HDR, MOTION }
+
 data class BurstState(val speed: BurstSpeed, val taken: Int = 0)
 
 /** Ce que l'app a à dire. Chaque message porte sa solution, sur un bouton. */
-data class Note(val kind: NoteKind, val count: Int = 0, val lens: Lens? = null, val code: CodeContent? = null, val uri: Uri? = null)
+data class Note(
+    val kind: NoteKind,
+    val count: Int = 0,
+    val lens: Lens? = null,
+    val code: CodeContent? = null,
+    val uri: Uri? = null,
+    val recipe: Recipe? = null,
+)
 
 /**
  * @param rank importance : 0 pour un code, 1 pour un conseil, 2 pour la réponse à un geste, 3 pour la place, 4 pour une panne.
@@ -80,10 +92,11 @@ data class Note(val kind: NoteKind, val count: Int = 0, val lens: Lens? = null, 
  */
 enum class NoteKind(val rank: Int, val lasts: Long?) {
     CODE(0, null),
-    TELE_DARK(1, 7_000), TELE_CLOSE(1, 7_000), TOO_CLOSE(1, 6_000), STEP_BACK(1, 5_000), NOT_SHARP(1, 6_000), LOW_BATTERY(1, 8_000),
+    TELE_DARK(1, 7_000), TELE_CLOSE(1, 7_000), TOO_CLOSE(1, 6_000), STEP_BACK(1, 5_000), NOT_SHARP(1, 6_000), LOW_BATTERY(1, 8_000), HOT(1, 7_000),
     BURST_DONE(2, 5_000), SETTINGS_SAVED(2, 4_000), SETTINGS_LOADED(2, 4_000), SETTINGS_FAILED(2, 6_000), SETTINGS_UNREADABLE(2, 6_000),
     NO_APP(2, 5_000), COPIED(2, 3_000), LOCATION_REFUSED(2, 8_000), PHOTO_FAILED(2, 6_000),
     LEVEL_WAIT(2, null), LEVEL_SET(2, 4_000), LEVEL_FAILED(2, 7_000),
+    RESCUED(2, 6_000), HDR_CHANGED(2, 6_000), RENDERING_CHANGED(2, 6_000), REPRINT_FAILED(2, 6_000), DELETED(2, 6_000), DELETE_FAILED(2, 5_000),
     CARD_FULL(3, 10_000), FULL(3, 10_000),
     CAMERA_SLOW(4, null), CAMERA_BUSY(4, null), CAMERA_DISABLED(4, null), CAMERA_FAILED(4, null);
 
@@ -94,6 +107,7 @@ enum class NoteKind(val rank: Int, val lasts: Long?) {
 /** Ce que l'écran demande à Android. */
 sealed interface Effect {
     data class ShowPhoto(val uri: Uri) : Effect
+    data class SharePhoto(val uri: Uri) : Effect
     data class OpenCode(val code: CodeContent) : Effect
     data class OpenLens(val photo: Uri) : Effect
     data class ShareJournal(val copy: Uri) : Effect
@@ -128,12 +142,20 @@ data class ScreenState(
     val code: CodeHit? = null,
     /** Ce que la scène demande au mode Auto. */
     val scene: Scene = Scene(),
+    /** Les aides refusées pour cette scène. */
+    val refused: Set<Help> = emptySet(),
+    /** L'app fait elle-même les photos, à partir d'images RAW. */
+    val raw: Boolean = false,
     val countdown: Int? = null,
     val burst: BurstState? = null,
     /** Photos prises depuis l'ouverture : l'écran cligne à chaque changement. */
     val shots: Int = 0,
     val light: SelfieLight? = null,
     val last: LastPhoto? = null,
+    /** Photos demandées et pas encore enregistrées, de la plus ancienne à la plus récente. */
+    val making: List<Making> = emptyList(),
+    /** Photo ouverte à la place du viseur. */
+    val review: Review? = null,
     val note: Note? = null,
     val sheet: Sheet? = null,
     /** Angle du téléphone, au quart de tour près. */
@@ -152,6 +174,13 @@ data class ScreenState(
 
     /** L'écran montre une image : celle de la caméra, ou la dernière de l'objectif qu'on quitte. */
     val pictured: Boolean get() = live || zoom.left != null
+
+    /** Les aides que la scène demande en ce moment, refusées ou non. */
+    val helps: List<Help>
+        get() = listOfNotNull(Help.HDR.takeIf { raw && scene.contrast && settings.hdr != HdrLevel.OFF }, Help.MOTION.takeIf { scene.shutterNs != null })
+
+    /** Rendu des prochaines photos. */
+    val recipe: Recipe get() = Recipe(if (Help.HDR in refused) HdrLevel.OFF else settings.hdr, settings.rendering)
 
     val format: Format get() = settings.format.takeIf { aimed?.formats.orEmpty().contains(it) } ?: Format.FOUR_THIRDS
 
@@ -194,7 +223,7 @@ data class ScreenState(
     /** Ce que dit la caméra. Juste après en avoir changé, les images viennent encore de la précédente. */
     fun heard(from: CameraState): ScreenState {
         val live = from.live && from.camera == aimed?.id
-        return copy(live = live, zoom = if (live || from.trouble != null) zoom.copy(left = null) else zoom)
+        return copy(live = live, raw = if (live) from.raw else raw, zoom = if (live || from.trouble != null) zoom.copy(left = null) else zoom)
     }
 
     fun aim(): Aim? = aimed?.let { Aim(it, format) }
@@ -216,8 +245,8 @@ data class ScreenState(
             lockExposure = mark?.settled == true && mark.locks?.exposure == true,
             subject = face?.takeIf { mark == null }?.let { Subject(it.box, it.gaze) },
             // Une exposition verrouillée ne bouge plus, même si le sujet s'agite.
-            shutterNs = scene.shutterNs.takeIf { mark?.locks?.exposure != true },
-            ready = live && stage == Stage.CAMERA && sheet == null && burst == null,
+            shutterNs = scene.shutterNs.takeIf { mark?.locks?.exposure != true && Help.MOTION !in refused },
+            ready = live && stage == Stage.CAMERA && sheet == null && review == null && burst == null,
         )
     }
 

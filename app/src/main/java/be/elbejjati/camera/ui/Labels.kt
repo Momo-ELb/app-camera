@@ -12,11 +12,14 @@ import be.elbejjati.camera.model.CodeContent
 import be.elbejjati.camera.model.Extra
 import be.elbejjati.camera.model.Flash
 import be.elbejjati.camera.model.Format
+import be.elbejjati.camera.model.HdrLevel
 import be.elbejjati.camera.model.LensRole
+import be.elbejjati.camera.model.Rendering
 import be.elbejjati.camera.model.StripItem
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /** Les mots de l'app : ce que chaque valeur devient à l'écran. */
 
@@ -59,6 +62,36 @@ val Flash.say: Int
         Flash.TORCH_LOW -> R.string.say_torch_low
         Flash.TORCH_MEDIUM -> R.string.say_torch_medium
         Flash.TORCH_HIGH -> R.string.say_torch_high
+    }
+
+@get:StringRes
+val HdrLevel.label: Int
+    get() = when (this) {
+        HdrLevel.OFF -> R.string.off
+        HdrLevel.AUTO -> R.string.auto
+        HdrLevel.STRONG -> R.string.hdr_strong
+    }
+
+@get:StringRes
+val HdrLevel.say: Int
+    get() = when (this) {
+        HdrLevel.OFF -> R.string.say_hdr_off
+        HdrLevel.AUTO -> R.string.say_hdr_auto
+        HdrLevel.STRONG -> R.string.say_hdr_strong
+    }
+
+@get:StringRes
+val Rendering.label: Int
+    get() = when (this) {
+        Rendering.NATURAL -> R.string.rendering_natural
+        Rendering.CONTRASTED -> R.string.rendering_contrasted
+    }
+
+@get:StringRes
+val Rendering.say: Int
+    get() = when (this) {
+        Rendering.NATURAL -> R.string.say_rendering_natural
+        Rendering.CONTRASTED -> R.string.say_rendering_contrasted
     }
 
 /** Les rapports d'image s'écrivent pareil dans toutes les langues. */
@@ -106,6 +139,17 @@ fun exposureText(thirds: Int): String {
     return (if (thirds > 0) "+" else "\u2212") + number
 }
 
+/** Un nombre avec la virgule ou le point de la langue, et sans décimale inutile : « 1,9 », « 2 ». */
+@Composable
+fun decimalText(value: Float): String = DecimalFormat("0.#", DecimalFormatSymbols(locale())).format(value)
+
+/** Une durée de pose comme la lisent les photographes : « 1/120 s », ou « 1,3 s ». */
+@Composable
+fun shutterText(nanos: Long): String {
+    val seconds = nanos / NANOS
+    return if (seconds < LONG_POSE) stringResource(R.string.fraction_seconds, (1 / seconds).roundToInt()) else stringResource(R.string.whole_seconds, decimalText(seconds.toFloat()))
+}
+
 /** « 3 s ×5 », ou « Non » sans retardateur ni série. */
 @Composable
 fun timerText(timer: Timer): String {
@@ -145,6 +189,13 @@ fun Note.text(): String = when (kind) {
     NoteKind.CAMERA_BUSY -> stringResource(R.string.note_camera_busy)
     NoteKind.CAMERA_DISABLED -> stringResource(R.string.note_camera_disabled)
     NoteKind.CAMERA_FAILED -> stringResource(R.string.note_camera_failed)
+    NoteKind.HOT -> stringResource(R.string.note_hot)
+    NoteKind.RESCUED -> stringResource(R.string.note_rescued)
+    NoteKind.HDR_CHANGED -> recipe?.let { stringResource(R.string.note_look_changed, stringResource(it.hdr.say)) }.orEmpty()
+    NoteKind.RENDERING_CHANGED -> recipe?.let { stringResource(R.string.note_look_changed, stringResource(it.rendering.say)) }.orEmpty()
+    NoteKind.REPRINT_FAILED -> stringResource(R.string.note_reprint_failed)
+    NoteKind.DELETED -> stringResource(R.string.note_deleted)
+    NoteKind.DELETE_FAILED -> stringResource(R.string.note_delete_failed)
 }
 
 @Composable
@@ -172,6 +223,8 @@ fun Note.action(): Int? = when (kind) {
     NoteKind.CAMERA_BUSY -> R.string.do_take_back
     NoteKind.CAMERA_FAILED -> R.string.do_retry
     NoteKind.CAMERA_DISABLED, NoteKind.LOCATION_REFUSED -> R.string.do_allow
+    NoteKind.HDR_CHANGED, NoteKind.RENDERING_CHANGED -> R.string.do_keep_for_next
+    NoteKind.DELETED -> R.string.do_undo
     else -> null
 }
 
@@ -187,3 +240,7 @@ private fun CodeContent.action(): Int = when (this) {
 }
 
 private const val LONGEST_CODE = 160
+private const val NANOS = 1e9
+
+/** Au-delà, une fraction de seconde ne se lit plus d'un coup d'œil. */
+private const val LONG_POSE = 0.4

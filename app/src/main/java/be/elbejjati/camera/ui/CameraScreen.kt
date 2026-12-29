@@ -3,6 +3,7 @@ package be.elbejjati.camera.ui
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.view.Surface
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -29,6 +30,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import be.elbejjati.camera.R
@@ -49,7 +51,12 @@ import be.elbejjati.camera.ui.controls.ModesRow
 import be.elbejjati.camera.ui.controls.PILL_LENGTH
 import be.elbejjati.camera.ui.controls.ShutterActions
 import be.elbejjati.camera.ui.controls.ShutterRow
+import be.elbejjati.camera.ui.controls.SideActions
 import be.elbejjati.camera.ui.controls.ZoomRuler
+import be.elbejjati.camera.ui.review.ReviewBar
+import be.elbejjati.camera.ui.review.ReviewPane
+import be.elbejjati.camera.ui.review.ReviewRuler
+import be.elbejjati.camera.ui.review.ReviewStrip
 import be.elbejjati.camera.ui.sheets.MoreList
 import be.elbejjati.camera.ui.sheets.SearchBar
 import be.elbejjati.camera.ui.sheets.SettingsList
@@ -84,39 +91,47 @@ private fun Controls(model: CameraViewModel, state: ScreenState, plan: ScreenPla
     val mirrored = plan.portrait && hand == Hand.LEFT
     // Pendant une rafale, les réglages ne répondent plus : ils s'effacent.
     val calm by animateFloatAsState(if (state.burst != null) RESTING else 1f, label = "réglages")
-    StripRow(state, Lay.of(plan.strip, plan.portrait, hand), Modifier.area(plan.strip))
-    Viewfinder(state, rotation, model, Modifier.area(plan.viewfinder))
+    val review = state.review
+    val strip = Lay.of(plan.strip, plan.portrait, hand)
+    if (review == null) StripRow(state, strip, Modifier.area(plan.strip)) else ReviewStrip(review, strip, Modifier.area(plan.strip))
+    // Sous une photo, l'image de la caméra n'est plus là pour TalkBack non plus.
+    Viewfinder(state, rotation, model, Modifier.area(plan.viewfinder).then(if (review == null) Modifier else Modifier.clearAndSetSemantics {}))
+    ReviewPane(state, model, Modifier.area(plan.viewfinder))
     val glide = remember { Glide() }
     Ruler(model, state, plan, mirrored, glide)
-    ControlBar(
-        state, Lay.of(plan.bar, plan.portrait, hand), glide, remember(model) { ModelBar(model) },
-        Modifier.area(plan.bar).graphicsLayer { alpha = calm },
-    )
+    val bar = Lay.of(plan.bar, plan.portrait, hand)
+    if (review == null) {
+        ControlBar(state, bar, glide, remember(model) { ModelBar(model) }, Modifier.area(plan.bar).graphicsLayer { alpha = calm })
+    } else {
+        ReviewBar(review, bar, model.review, Modifier.area(plan.bar))
+    }
     ShutterRow(
-        state, Lay.of(plan.shutter, plan.portrait, hand), mirrored, remember(model) { ModelShutter(model) },
-        onGallery = { model.openLast() }, onFlip = model::flip, Modifier.area(plan.shutter),
+        state, Lay.of(plan.shutter, plan.portrait, hand), mirrored, remember(model) { ModelShutter(model) }, remember(model) { ModelSides(model) },
+        Modifier.area(plan.shutter),
     )
     ModesRow(
-        state.settings.pinned, Lay.of(plan.modes, plan.portrait, hand),
+        state.settings.pinned, Lay.of(plan.modes, plan.portrait, hand), onPhoto = model::toViewfinder,
         onExtra = { model.open(it) }, onMore = { if (!state.busy) model.open(Sheet.MORE) }, Modifier.area(plan.modes).graphicsLayer { alpha = calm },
     )
+    BackHandler(enabled = review != null, onBack = model::toViewfinder)
 }
 
-/** La réglette sert à tout : au zoom d'habitude, à un réglage quand il est ouvert, à la vitesse pendant une rafale. */
+/** La réglette sert à tout : au zoom d'habitude, à un réglage quand il est ouvert, à la vitesse pendant une rafale, au rendu devant une photo. */
 @Composable
 private fun Ruler(model: CameraViewModel, state: ScreenState, plan: ScreenPlan, mirrored: Boolean, glide: Glide) {
     val camera = state.camera
     val lay = Lay.of(plan.scale, plan.portrait, state.settings.hand)
     val burst = state.burst
     val panel = state.panel
+    val review = state.review
+    // Couchés, les mots ont besoin de largeur : la réglette déborde un peu sur l'image, le temps du réglage.
+    val wide = if (plan.portrait) plan.scale else plan.scale.widened(DIAL_EXTRA, state.settings.hand)
+    val wideLay = Lay.of(wide, plan.portrait, state.settings.hand)
     when {
+        review != null -> ReviewRuler(review, state.making, wideLay, model.review, Modifier.area(wide))
         camera == null -> EmptyRuler(Modifier.area(plan.scale))
         burst != null -> BurstRuler(burst, lay, mirrored, Modifier.area(plan.scale))
-        panel != null -> {
-            // Couchés, les mots ont besoin de largeur : la réglette déborde un peu sur l'image, le temps du réglage.
-            val area = if (plan.portrait) plan.scale else plan.scale.widened(DIAL_EXTRA, state.settings.hand)
-            PanelDial(panel, state, model, glide, Lay.of(area, plan.portrait, state.settings.hand), Modifier.area(area))
-        }
+        panel != null -> PanelDial(panel, state, model, glide, wideLay, Modifier.area(wide))
         else -> {
             ZoomRuler(camera, state.zoom, lay, model.zoom, Modifier.area(plan.scale))
             Pill(model, state, plan, lay)
@@ -158,12 +173,31 @@ private fun BoxScope.Sheets(model: CameraViewModel, state: ScreenState, plan: Sc
     }
 }
 
-/** Les gestes du déclencheur, et la courte rafale de ceux qui ne peuvent pas glisser. */
+/** Les gestes du déclencheur, et la courte rafale de ceux qui ne peuvent pas glisser. Devant une photo, il ramène d'abord au viseur. */
 private class ModelShutter(private val model: CameraViewModel) : ShutterActions {
-    override fun press() = model.shutter.press()
-    override fun slide(speed: BurstSpeed) = model.shutter.slide(speed)
+    override fun press() {
+        model.toViewfinder()
+        model.shutter.press()
+    }
+
+    override fun slide(speed: BurstSpeed) {
+        model.toViewfinder()
+        model.shutter.slide(speed)
+    }
+
     override fun release() = model.shutter.release()
-    override fun shortBurst() = model.shutter.shortBurst()
+
+    override fun shortBurst() {
+        model.toViewfinder()
+        model.shutter.shortBurst()
+    }
+}
+
+private class ModelSides(private val model: CameraViewModel) : SideActions {
+    override fun open() = model.review.open()
+    override fun flip() = model.flip()
+    override fun back() = model.toViewfinder()
+    override fun previous() = model.review.turn(older = true)
 }
 
 /** La barre ne répond pas pendant une rafale ou un compte à rebours. */

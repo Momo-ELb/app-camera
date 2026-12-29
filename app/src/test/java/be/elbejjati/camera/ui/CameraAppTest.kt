@@ -3,6 +3,8 @@ package be.elbejjati.camera.ui
 import android.Manifest
 import android.app.Application
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -13,14 +15,17 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -30,10 +35,13 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.createBitmap
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import be.elbejjati.camera.MainActivity
 import be.elbejjati.camera.R
+import be.elbejjati.camera.data.Backstage
+import be.elbejjati.camera.data.CacheRollStore
 import be.elbejjati.camera.data.Clock
 import be.elbejjati.camera.data.CrashReports
 import be.elbejjati.camera.data.Feedback
@@ -42,11 +50,14 @@ import be.elbejjati.camera.data.MotionSource
 import be.elbejjati.camera.data.PhoneWatch
 import be.elbejjati.camera.data.PhotoStore
 import be.elbejjati.camera.data.PlaceSource
+import be.elbejjati.camera.data.RollStore
 import be.elbejjati.camera.data.SettingsFiles
 import be.elbejjati.camera.data.SettingsStore
 import be.elbejjati.camera.di.CameraModule
 import be.elbejjati.camera.di.Lasting
 import be.elbejjati.camera.engine.CameraEngine
+import be.elbejjati.camera.engine.Reprinter
+import be.elbejjati.camera.engine.Scene
 import be.elbejjati.camera.engine.Sharpness
 import be.elbejjati.camera.engine.Sight
 import be.elbejjati.camera.engine.Trouble
@@ -58,10 +69,14 @@ import be.elbejjati.camera.model.Flash
 import be.elbejjati.camera.model.Format
 import be.elbejjati.camera.model.Grid
 import be.elbejjati.camera.model.Hand
+import be.elbejjati.camera.model.HdrLevel
 import be.elbejjati.camera.model.LevelSignal
 import be.elbejjati.camera.model.PhoneState
+import be.elbejjati.camera.model.Recipe
+import be.elbejjati.camera.model.Rendering
 import be.elbejjati.camera.model.SensorBox
 import be.elbejjati.camera.model.SensorPoint
+import be.elbejjati.camera.support.FakeBackstage
 import be.elbejjati.camera.support.FakeClock
 import be.elbejjati.camera.support.FakeCrashReports
 import be.elbejjati.camera.support.FakeEngine
@@ -72,11 +87,14 @@ import be.elbejjati.camera.support.FakeMotion
 import be.elbejjati.camera.support.FakePhoneWatch
 import be.elbejjati.camera.support.FakePhotoStore
 import be.elbejjati.camera.support.FakePlaces
+import be.elbejjati.camera.support.FakeReprinter
+import be.elbejjati.camera.support.FakeRollStore
 import be.elbejjati.camera.support.FakeSettingsStore
 import dagger.hilt.android.testing.BindValue
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.UninstallModules
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -111,6 +129,8 @@ class CameraAppTest {
     private val fakeEngine = FakeEngine()
     private val fakeSettings = FakeSettingsStore(WELCOMED)
     private val fakePhotos = FakePhotoStore()
+    private val fakeRolls = FakeRollStore()
+    private val fakeReprinter = FakeReprinter()
     private val fakeMotion = FakeMotion()
     private val fakePhone = FakePhoneWatch(PhoneState(battery = 82, phoneFree = 100_000_000_000, cardFree = 50_000_000_000))
 
@@ -122,6 +142,15 @@ class CameraAppTest {
 
     @BindValue
     val photos: PhotoStore = fakePhotos
+
+    @BindValue
+    val rolls: RollStore = fakeRolls
+
+    @BindValue
+    val reprinter: Reprinter = fakeReprinter
+
+    @BindValue
+    val backstage: Backstage = FakeBackstage()
 
     @BindValue
     val phone: PhoneWatch = fakePhone
@@ -185,16 +214,120 @@ class CameraAppTest {
         }
     }
 
+    /** Une capture de l'écran, avec la caméra imaginaire. La CI la met dans son journal. */
+    private fun picture(name: String) = compose.runOnUiThread {
+        val screen = compose.activity.window.decorView
+        val image = createBitmap(screen.width, screen.height)
+        screen.draw(Canvas(image))
+        File("build/pictures").apply { mkdirs() }.resolve("$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun says(@StringRes id: Int, vararg values: Any) = compose.onNodeWithContentDescription(text(id, *values))
+
     @Test
-    fun `appuyer prend une photo, et la galerie la montre`() {
+    fun `appuyer prend une photo, et la vignette l'ouvre à la place du viseur`() {
         press(TestTags.SHUTTER)
         after(1_000)
         assertEquals(1, fakePhotos.saved.size)
-        compose.onNodeWithContentDescription(text(R.string.gallery)).performClick()
-        after(100)
+        press(TestTags.GALLERY)
+        after(300)
+        tag(TestTags.REVIEW).assertIsDisplayed()
+        assertTrue("le viseur ne se lit plus dessous", compose.onAllNodesWithTag(TestTags.VIEWFINDER).fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithContentDescription("24 mm, f/1.9, 1/120 s, ISO 100, 8 frames").assertIsDisplayed()
+        says(R.string.say_hdr_auto).assertIsSelected()
+        checkButtons()
+        picture("revue")
+        press(TestTags.GALLERY_APP)
         val opened = shadowOf(compose.activity).nextStartedActivity
         assertEquals("image/jpeg", opened.type)
         assertTrue(opened.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+        press(TestTags.SHARE)
+        assertEquals(Intent.ACTION_CHOOSER, shadowOf(compose.activity).nextStartedActivity.action)
+        press(TestTags.BACK)
+        after(300)
+        tag(TestTags.VIEWFINDER).assertIsDisplayed()
+        tag(TestTags.ZOOM).assertIsDisplayed()
+    }
+
+    @Test
+    fun `le rendu d'une photo se change, se garde pour les suivantes, et l'avant se montre sous le doigt`() {
+        press(TestTags.SHUTTER)
+        after(1_000)
+        press(TestTags.GALLERY)
+        after(300)
+        says(R.string.say_rendering_contrasted).performClick()
+        after(50)
+        compose.onNodeWithText(text(R.string.note_look_changed, text(R.string.say_rendering_contrasted))).assertIsDisplayed()
+        checkButtons()
+        picture("revue-rendu")
+        press(TestTags.NOTE_ACTION)
+        after(2_000)
+        assertEquals(Rendering.CONTRASTED, fakeSettings.settings.value.rendering)
+        assertEquals(listOf(Recipe(rendering = Rendering.CONTRASTED)), fakeReprinter.photos)
+        assertEquals(1, fakePhotos.replaced.size)
+        press(TestTags.BEFORE)
+        compose.onNodeWithText(text(R.string.before_help)).assertIsDisplayed()
+        press(TestTags.BEFORE)
+        after(300)
+        assertTrue(compose.onAllNodesWithText(text(R.string.before_help)).fetchSemanticsNodes().isEmpty())
+        tag(TestTags.REVIEW).performTouchInput {
+            down(center)
+            advanceEventTime(400)
+            move()
+        }
+        after(100)
+        compose.onNodeWithText(text(R.string.before_help)).assertIsDisplayed()
+        tag(TestTags.REVIEW).performTouchInput { up() }
+        after(300)
+        assertTrue(compose.onAllNodesWithText(text(R.string.before_help)).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun `la vignette compte les photos qui se font, et l'assemblage se suit`() {
+        fakeEngine.developing = 8_000
+        press(TestTags.SHUTTER)
+        after(500)
+        press(TestTags.SHUTTER)
+        after(500)
+        tag(TestTags.GALLERY).assert(hasStateDescription(plural(R.plurals.photos_making, 2)))
+        picture("file")
+        press(TestTags.GALLERY)
+        after(2_000)
+        compose.onNodeWithContentDescription(plural(R.plurals.merging, FakeEngine.IMAGES)).assertIsDisplayed()
+        checkButtons()
+        picture("revue-assemblage")
+        after(10_000)
+        tag(TestTags.DIAL).assertIsDisplayed()
+        assertEquals(2, fakePhotos.saved.size)
+        press(TestTags.PREVIOUS)
+        after(300)
+        press(TestTags.DELETE)
+        after(300)
+        compose.onNodeWithText(text(R.string.note_deleted)).assertIsDisplayed()
+        press(TestTags.NOTE_ACTION)
+        after(300)
+        assertEquals(2, fakePhotos.gallery.size)
+        fakeRolls.kept.clear()
+        press(TestTags.BACK)
+        after(300)
+        press(TestTags.GALLERY)
+        after(300)
+        compose.onNodeWithText(text(R.string.look_settled, CacheRollStore.MOST)).assertIsDisplayed()
+    }
+
+    @Test
+    fun `une scène contrastée l'annonce, et un toucher coupe le HDR`() {
+        fakeEngine.sight.value = Sight(scene = Scene(contrast = true, shutterNs = 1_000_000))
+        after(100)
+        checkButtons()
+        compose.onNodeWithContentDescription(text(R.string.say_help_motion) + ", 1/1000 s").assertIsDisplayed()
+        picture("aides-auto")
+        press(TestTags.help(Help.HDR))
+        picture("aides-auto-refus")
+        tag(TestTags.help(Help.HDR)).assert(hasStateDescription(text(R.string.say_help_refused)))
+        press(TestTags.SHUTTER)
+        after(1_000)
+        assertEquals(HdrLevel.OFF, fakeEngine.requests.last().recipe?.hdr)
     }
 
     @Test
@@ -452,6 +585,7 @@ class CameraAppTest {
             after(50)
         }
         for ((word, tag) in listOf(
+            text(R.string.hdr) to TestTags.option("hdr", 2), text(R.string.rendering) to TestTags.option("rendering", 1),
             text(R.string.hand) to TestTags.option("hand", 1), text(R.string.tap) to TestTags.option("tap", 1), text(R.string.codes) to TestTags.row("codes"),
             text(R.string.auto_macro) to TestTags.row("macro"), text(R.string.faces) to TestTags.row("faces"), text(R.string.selfie_light) to TestTags.option("selfie", 2),
             text(R.string.volume_keys) to TestTags.option("volume", 1), text(R.string.zoom_speed) to TestTags.option("speed", 2), text(R.string.sounds) to TestTags.option("sounds", 2),
@@ -465,6 +599,7 @@ class CameraAppTest {
         }
         val after = fakeSettings.settings.value
         listOf(
+            before.hdr to after.hdr, before.rendering to after.rendering,
             before.hand to after.hand, before.tap to after.tap, before.codes to after.codes, before.macro to after.macro, before.faces to after.faces,
             before.selfieLight to after.selfieLight, before.volumeKeys to after.volumeKeys, before.zoomSpeed to after.zoomSpeed, before.sounds to after.sounds,
             before.vibrations to after.vibrations, before.storage to after.storage, before.naming to after.naming, before.sleep to after.sleep,
@@ -589,6 +724,18 @@ class CameraAppTest {
         for ((a, first) in boxes) for ((b, second) in boxes) if (a < b) assertTrue("$a et $b", !first.deflate(1f).overlaps(second.deflate(1f)))
         assertTrue(boxes.getValue(TestTags.SHUTTER).left > boxes.getValue(TestTags.VIEWFINDER).right)
         checkButtons()
+        press(TestTags.SHUTTER)
+        after(1_000)
+        press(TestTags.GALLERY)
+        after(300)
+        val review = listOf(TestTags.DIAL, TestTags.BEFORE, TestTags.SHARE, TestTags.DELETE, TestTags.GALLERY_APP, TestTags.BACK, TestTags.SHUTTER, TestTags.PHOTO)
+            .associateWith { tag(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
+        for ((a, first) in review) for ((b, second) in review) if (a < b) assertTrue("$a et $b", !first.deflate(1f).overlaps(second.deflate(1f)))
+        says(R.string.say_rendering_contrasted).assertIsDisplayed()
+        checkButtons()
+        picture("paysage-revue")
+        press(TestTags.PHOTO)
+        after(300)
         press(TestTags.panel(Panel.FLASH))
         compose.onNodeWithContentDescription(text(R.string.say_torch_high)).assertIsDisplayed()
         press(TestTags.SETTINGS)

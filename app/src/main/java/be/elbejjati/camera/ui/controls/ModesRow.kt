@@ -28,11 +28,11 @@ import be.elbejjati.camera.ui.theme.Type
 
 private class Mode(val tag: String, val name: String, val current: Boolean, val open: () -> Unit)
 
-/** Les modes, et ce que l'utilisateur a épinglé à côté. */
+/** Les modes, et ce que l'utilisateur a épinglé à côté. @param onPhoto revient au viseur du mode en cours. */
 @Composable
-fun ModesRow(pinned: Set<Extra>, lay: Lay, onExtra: (Extra) -> Unit, onMore: () -> Unit, modifier: Modifier = Modifier) {
+fun ModesRow(pinned: Set<Extra>, lay: Lay, onPhoto: () -> Unit, onExtra: (Extra) -> Unit, onMore: () -> Unit, modifier: Modifier = Modifier) {
     val modes = buildList {
-        add(Mode(TestTags.PHOTO, stringResource(R.string.mode_photo), current = true) {})
+        add(Mode(TestTags.PHOTO, stringResource(R.string.mode_photo), current = true, open = onPhoto))
         pinned.forEach { add(Mode(TestTags.extra(it), stringResource(it.label), current = false) { onExtra(it) }) }
         add(Mode(TestTags.MORE, stringResource(R.string.more), current = false, open = onMore))
     }

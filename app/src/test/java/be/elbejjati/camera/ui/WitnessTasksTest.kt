@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import be.elbejjati.camera.MainActivity
+import be.elbejjati.camera.data.Backstage
 import be.elbejjati.camera.data.Clock
 import be.elbejjati.camera.data.CrashReports
 import be.elbejjati.camera.data.Feedback
@@ -28,12 +29,14 @@ import be.elbejjati.camera.data.MotionSource
 import be.elbejjati.camera.data.PhoneWatch
 import be.elbejjati.camera.data.PhotoStore
 import be.elbejjati.camera.data.PlaceSource
+import be.elbejjati.camera.data.RollStore
 import be.elbejjati.camera.data.SettingsFiles
 import be.elbejjati.camera.data.SettingsStore
 import be.elbejjati.camera.di.CameraModule
 import be.elbejjati.camera.di.Lasting
 import be.elbejjati.camera.engine.CameraEngine
 import be.elbejjati.camera.engine.FlashUse
+import be.elbejjati.camera.engine.Reprinter
 import be.elbejjati.camera.engine.Sight
 import be.elbejjati.camera.model.CodeContent
 import be.elbejjati.camera.model.CodeHit
@@ -47,6 +50,7 @@ import be.elbejjati.camera.model.Storage
 import be.elbejjati.camera.model.VolumeKeys
 import be.elbejjati.camera.model.ZoomScale
 import be.elbejjati.camera.support.BACK_CAMERA
+import be.elbejjati.camera.support.FakeBackstage
 import be.elbejjati.camera.support.FakeClock
 import be.elbejjati.camera.support.FakeCrashReports
 import be.elbejjati.camera.support.FakeEngine
@@ -57,6 +61,8 @@ import be.elbejjati.camera.support.FakeMotion
 import be.elbejjati.camera.support.FakePhoneWatch
 import be.elbejjati.camera.support.FakePhotoStore
 import be.elbejjati.camera.support.FakePlaces
+import be.elbejjati.camera.support.FakeReprinter
+import be.elbejjati.camera.support.FakeRollStore
 import be.elbejjati.camera.support.FakeSettingsStore
 import dagger.hilt.android.testing.BindValue
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -104,6 +110,15 @@ class WitnessTasksTest {
 
     @BindValue
     val photos: PhotoStore = saved
+
+    @BindValue
+    val rolls: RollStore = FakeRollStore()
+
+    @BindValue
+    val reprinter: Reprinter = FakeReprinter()
+
+    @BindValue
+    val backstage: Backstage = FakeBackstage()
 
     @BindValue
     val phone: PhoneWatch = FakePhoneWatch(PhoneState(battery = 82, phoneFree = 100_000_000_000, cardFree = 50_000_000_000))
@@ -195,10 +210,10 @@ class WitnessTasksTest {
         }
     }
 
+    private fun count(task: WitnessTask, act: Finger.() -> Unit) = assertEquals("${task.title} : gestes", task.here, Finger().apply(act).gestures)
+
     private fun task(task: WitnessTask, act: Finger.() -> Unit) {
-        val finger = Finger()
-        finger.act()
-        assertEquals("${task.title} : gestes", task.here, finger.gestures)
+        count(task, act)
         listOf(TestTags.DIAL, TestTags.SHEET).forEach { assertTrue("retour au viseur : $it", compose.onAllNodesWithTag(it).fetchSemanticsNodes().isEmpty()) }
     }
 
@@ -219,8 +234,8 @@ class WitnessTasksTest {
     fun last() {
         Finger().tap(TestTags.SHUTTER)
         photographed()
-        task(WitnessTask.LAST) { tap(TestTags.GALLERY) }
-        assertEquals("image/jpeg", shadowOf(compose.activity).nextStartedActivity.type)
+        count(WitnessTask.LAST) { tap(TestTags.GALLERY) }
+        compose.onNodeWithTag(TestTags.REVIEW).assertIsDisplayed()
     }
 
     @Test

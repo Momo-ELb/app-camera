@@ -6,6 +6,8 @@ import android.os.Build
 import android.provider.Settings
 import be.elbejjati.camera.BuildConfig
 import be.elbejjati.camera.data.AppCrashReports
+import be.elbejjati.camera.data.Backstage
+import be.elbejjati.camera.data.CacheRollStore
 import be.elbejjati.camera.data.Clock
 import be.elbejjati.camera.data.ContentSettingsFiles
 import be.elbejjati.camera.data.CrashReports
@@ -19,9 +21,11 @@ import be.elbejjati.camera.data.PhoneFeedback
 import be.elbejjati.camera.data.PhoneWatch
 import be.elbejjati.camera.data.PhotoStore
 import be.elbejjati.camera.data.PlaceSource
+import be.elbejjati.camera.data.RollStore
 import be.elbejjati.camera.data.SensorMotionSource
 import be.elbejjati.camera.data.SettingsFiles
 import be.elbejjati.camera.data.SettingsStore
+import be.elbejjati.camera.data.SystemBackstage
 import be.elbejjati.camera.data.SystemPhoneWatch
 import be.elbejjati.camera.data.SystemPlaceSource
 import be.elbejjati.camera.data.SystemTime
@@ -31,6 +35,7 @@ import be.elbejjati.camera.engine.Camera2Engine
 import be.elbejjati.camera.engine.CameraEngine
 import be.elbejjati.camera.engine.Darkroom
 import be.elbejjati.camera.engine.Fusion
+import be.elbejjati.camera.engine.Reprinter
 import be.elbejjati.camera.engine.Surveyor
 import be.elbejjati.camera.engine.Trials
 import be.elbejjati.camera.engine.Watchman
@@ -62,16 +67,31 @@ object CameraModule {
         note("App ${BuildConfig.VERSION_NAME}, ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, ${Build.DISPLAY}")
     }
 
+    /** Le moteur d'assemblage. Il charge du code C++ : les tests s'en passent. */
     @Provides
     @Singleton
-    fun engine(@ApplicationContext context: Context, journal: JournalStore): CameraEngine {
-        val exif = ExifWriter(Build.MANUFACTURER, Build.MODEL, "${context.applicationInfo.loadLabel(context.packageManager)} ${BuildConfig.VERSION_NAME}")
-        val fusion = Fusion()
+    fun fusion() = Fusion()
+
+    @Provides
+    @Singleton
+    fun exif(@ApplicationContext context: Context) =
+        ExifWriter(Build.MANUFACTURER, Build.MODEL, "${context.applicationInfo.loadLabel(context.packageManager)} ${BuildConfig.VERSION_NAME}")
+
+    @Provides
+    @Singleton
+    fun darkroom(fusion: Fusion, exif: ExifWriter, journal: JournalStore) = Darkroom(fusion, exif, journal)
+
+    @Provides
+    fun reprinter(darkroom: Darkroom): Reprinter = darkroom
+
+    @Provides
+    @Singleton
+    fun engine(@ApplicationContext context: Context, fusion: Fusion, exif: ExifWriter, darkroom: Darkroom, journal: JournalStore): CameraEngine {
         val watchman = Watchman(BlazeFaceFinder(context), ZxingCodeFinder())
         val boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
         val trials = Trials(TrialPages(context, "${BuildConfig.VERSION_CODE} ${Build.FINGERPRINT}"), boot, journal)
         return Camera2Engine(
-            context.getSystemService(CameraManager::class.java), watchman, Surveyor(fusion, watchman, journal), Darkroom(fusion, exif, journal), exif, trials, journal,
+            context.getSystemService(CameraManager::class.java), watchman, Surveyor(fusion, watchman, journal), darkroom, exif, trials, journal,
         )
     }
 
@@ -82,6 +102,14 @@ object CameraModule {
     @Provides
     @Singleton
     fun photos(@ApplicationContext context: Context): PhotoStore = MediaPhotoStore(context)
+
+    @Provides
+    @Singleton
+    fun rolls(@ApplicationContext context: Context): RollStore = CacheRollStore(context)
+
+    @Provides
+    @Singleton
+    fun backstage(@ApplicationContext context: Context): Backstage = SystemBackstage(context)
 
     @Provides
     @Singleton

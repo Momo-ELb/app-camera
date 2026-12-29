@@ -6,6 +6,7 @@ import be.elbejjati.camera.engine.Sight
 import be.elbejjati.camera.model.BurstSpeed
 import be.elbejjati.camera.model.HdrLevel
 import be.elbejjati.camera.model.Recipe
+import be.elbejjati.camera.model.Rendering
 import be.elbejjati.camera.model.SensorPoint
 import be.elbejjati.camera.support.FakeEngine
 import org.junit.Assert.assertEquals
@@ -70,5 +71,56 @@ class AutoSceneTest {
         model.lens.open()
         elapse(FakeEngine.PHOTO_MS)
         assertEquals(Recipe(), engine.requests.last().recipe)
+    }
+
+    @Test
+    fun `une scène contrastée annonce le HDR, et un toucher le refuse pour elle seule`() = onBench {
+        open()
+        assertEquals(emptyList<Help>(), state.helps)
+        engine.sight.value = Sight(scene = Scene(contrast = true))
+        settle()
+        assertEquals(listOf(Help.HDR), state.helps)
+        model.toggle(Help.HDR)
+        model.shutter.press()
+        elapse(1_000)
+        assertEquals(HdrLevel.OFF, engine.requests.last().recipe?.hdr)
+        engine.sight.value = Sight()
+        elapse(1_000)
+        engine.sight.value = Sight(scene = Scene(contrast = true))
+        settle()
+        assertTrue("la même scène, un instant plus tard", Help.HDR in state.refused)
+        engine.sight.value = Sight()
+        elapse(3_100)
+        assertEquals("une autre scène : le refus s'oublie", emptySet<Help>(), state.refused)
+        assertEquals(HdrLevel.AUTO, state.recipe.hdr)
+    }
+
+    @Test
+    fun `refuser le mouvement rend la pose au téléphone`() = onBench {
+        open()
+        engine.sight.value = running
+        settle()
+        assertEquals(listOf(Help.MOTION), state.helps)
+        model.toggle(Help.MOTION)
+        settle()
+        assertNull(engine.controls.shutterNs)
+        model.toggle(Help.MOTION)
+        settle()
+        assertEquals(4_000_000L, engine.controls.shutterNs)
+    }
+
+    @Test
+    fun `sans images RAW ou HDR coupé dans les réglages, la pastille ne promet rien`() = onBench(WELCOMED.copy(hdr = HdrLevel.OFF)) {
+        open()
+        engine.sight.value = Sight(scene = Scene(contrast = true))
+        settle()
+        assertEquals("coupé dans les réglages", emptyList<Help>(), state.helps)
+        model.change { copy(hdr = HdrLevel.STRONG, rendering = Rendering.CONTRASTED) }
+        settle()
+        assertEquals(listOf(Help.HDR), state.helps)
+        assertEquals(Recipe(HdrLevel.STRONG, Rendering.CONTRASTED), state.recipe)
+        engine.state.value = engine.state.value.copy(raw = false)
+        settle()
+        assertEquals("le téléphone fait alors les photos lui-même", emptyList<Help>(), state.helps)
     }
 }

@@ -182,7 +182,7 @@ class Shooter(
         val newest = known.lastOrNull() ?: return null
         val part = part(newest)
         val sensor = part.raw ?: return null
-        val plan = AutoPlan.of(newest.pose ?: return null, contrast, part.poses)
+        val plan = AutoPlan.of(newest.pose ?: return null, contrast, part.poses, request.most)
         val before = ring.borrow(known.takeLast(plan.frames))
         var burst: RawBurst? = null
         try {
