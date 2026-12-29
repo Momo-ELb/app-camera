@@ -69,9 +69,9 @@ object CameraModule {
         val fusion = Fusion()
         val watchman = Watchman(BlazeFaceFinder(context), ZxingCodeFinder())
         val boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
-        val trials = Trials(TrialPages(context, "${BuildConfig.VERSION_CODE} ${Build.FINGERPRINT}"), boot)
+        val trials = Trials(TrialPages(context, "${BuildConfig.VERSION_CODE} ${Build.FINGERPRINT}"), boot, journal)
         return Camera2Engine(
-            context.getSystemService(CameraManager::class.java), watchman, Surveyor(fusion, watchman), Darkroom(fusion, exif, journal), exif, trials, journal,
+            context.getSystemService(CameraManager::class.java), watchman, Surveyor(fusion, watchman, journal), Darkroom(fusion, exif, journal), exif, trials, journal,
         )
     }
 

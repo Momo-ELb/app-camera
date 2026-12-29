@@ -56,6 +56,9 @@ class FakeEngine(found: Cameras? = Cameras(BACK_CAMERA, FRONT_CAMERA), private v
 
     var opened = false
     var aim: Aim? = null
+
+    /** Les caméras ouvertes l'une après l'autre. */
+    val visited = mutableListOf<String>()
     var controls = Controls()
     var lookout = Lookout()
     var retries = 0
@@ -71,10 +74,13 @@ class FakeEngine(found: Cameras? = Cameras(BACK_CAMERA, FRONT_CAMERA), private v
     /** La caméra s'ouvre, mais n'envoie aucune image. */
     var mute = false
 
+    /** Elle n'a pas encore remarqué ce qu'on lui demande, et continue comme avant. */
+    var late = false
+
     /** Temps que prend le développement, après la prise de vue. */
     var developing = 0L
 
-    override fun alone(lens: Lens): CameraInfo? = SINGLES[lens.id]
+    override fun alone(lens: Lens): CameraInfo? = LENSES[lens.id]
 
     override fun open() {
         opened = true
@@ -82,9 +88,9 @@ class FakeEngine(found: Cameras? = Cameras(BACK_CAMERA, FRONT_CAMERA), private v
     }
 
     /** Comme la vraie : des images dès que l'app est ouverte et qu'une caméra est choisie. */
-    private fun start() {
+    fun start() {
         val camera = aim?.camera ?: return
-        if (opened && !mute) state.update { it.copy(live = true, lens = camera.lenses.singleOrNull()?.id ?: "2", brightness = 10f) }
+        if (opened && !mute) state.update { it.copy(camera = camera.id, live = true, lens = camera.lenses.singleOrNull()?.id ?: "2", brightness = 10f) }
     }
 
     override fun close() {
@@ -95,7 +101,10 @@ class FakeEngine(found: Cameras? = Cameras(BACK_CAMERA, FRONT_CAMERA), private v
     override fun aim(aim: Aim) {
         val changed = aim.camera.id != this.aim?.camera?.id
         this.aim = aim
-        if (changed) start()
+        if (!changed || late) return
+        visited += aim.camera.id
+        state.value = CameraState()
+        start()
     }
 
     override fun show(surface: Surface?) = Unit
@@ -151,11 +160,6 @@ class FakeEngine(found: Cameras? = Cameras(BACK_CAMERA, FRONT_CAMERA), private v
         /** 28 décembre 2026, 20 h 04 min 12 s à Bruxelles. */
         const val NOON = 1_798_484_652_000L
         val JPEG = ByteArray(1_000)
-
-        /** Les objectifs du Xperia ouverts seuls. */
-        val SINGLES = BACK_CAMERA.lenses.associate { lens ->
-            lens.id to BACK_CAMERA.copy(id = lens.id, focal = lens.focal, zoom = if (lens.focal == 16) 1f..5f else 1f..6f, lenses = listOf(lens), single = true)
-        }
     }
 }
 

@@ -111,7 +111,8 @@ class EngineTest {
             lines += it
         }
         return Camera2Engine(
-            app.getSystemService(CameraManager::class.java), watchman, Surveyor(fusion, watchman), Darkroom(fusion, exif, journal), exif, Trials(pages, boot = 1), journal, patience,
+            app.getSystemService(CameraManager::class.java), watchman, Surveyor(fusion, watchman, journal), Darkroom(fusion, exif, journal), exif,
+            Trials(pages, boot = 1, journal), journal, patience,
         )
     }
 
@@ -296,6 +297,28 @@ class EngineTest {
         delay(60)
         engine.close()
         assertTrue(withTimeout(BURST_MS) { last.await() }.jpeg.size > 10_000)
+    }
+
+    /** Comme quand le zoom passe d'un objectif à l'autre : chacun a sa caméra, et n'entend que ses propres réglages. */
+    @Test
+    fun unePhotoDemandeeEnChangeantDeCameraVientDeLaNouvelle() = runBlocking {
+        val (back, front) = engine.cameras.value!!
+        assumeTrue("le téléphone a deux caméras", back != null && front != null)
+        engine.look(Lookout(scene = true))
+        for (camera in listOf(front!!, back!!, front)) {
+            engine.aim(Aim(camera, Format.FOUR_THIRDS))
+            engine.control(Controls(camera = camera.id, ready = true, zoom = 1.5f))
+            val asked = SystemClock.elapsedRealtime()
+            val photo = withTimeout(BURST_MS) { engine.photo(PhotoRequest(90, recipe = Recipe())) }.jpeg
+            Log.i("EngineTest", "Caméra ${camera.id} : photo faite ${SystemClock.elapsedRealtime() - asked} ms après le changement")
+            assertTrue("${story(photo)}\n${lines.joinToString("\n")}", "lens ${camera.id} x1.50" in story(photo))
+            assertEquals(camera.id, engine.state.value.camera)
+        }
+        engine.control(Controls(camera = back.id, zoom = 3f))
+        SystemClock.sleep(500)
+        val photo = engine.photo(PhotoRequest(90, recipe = Recipe())).jpeg
+        assertTrue("un réglage destiné à une autre caméra ne change rien : ${story(photo)}", "lens ${front.id} x1.50" in story(photo))
+        assertTrue("changer de caméra n'est pas une panne : ${pages.written}", pages.written.values.all { it.outcome == Outcome.WORKS })
     }
 
     @Test

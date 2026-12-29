@@ -22,11 +22,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Lumière que la caméra mesure, pour savoir quelle vitesse la scène permet.
+ * Ce que la caméra mesure et montre, pour savoir quelle vitesse la scène demande et permet.
  *
  * @param brightness en EV à 100 ISO. @param lowestIso sensibilité la plus basse de l'objectif.
  */
-data class Metering(val brightness: Float? = null, val aperture: Float = 0f, val lowestIso: Int = 0)
+data class Metering(val brightness: Float? = null, val aperture: Float = 0f, val lowestIso: Int = 0, val zoom: Float = 1f)
 
 /** Regarde les images du viseur sur son propre fil, à un rythme qui ménage la batterie, et dit ce qu'il y voit. */
 class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
@@ -62,6 +62,8 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
     private var seenFace = 0L
     private var seenCode = 0L
     private val glances = ArrayDeque<Glance>()
+    private var zoom = 1f
+    private var zoomedAt = 0L
     private var contrast = ContrastWatch()
     private var shutter = ShutterRule()
 
@@ -157,7 +159,12 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
         glances += glance
         middle = glance.middle()
         val light = metering
-        val subject = old?.let { MotionMeter.between(it, glance) }?.subject ?: 0f
+        if (light.zoom != zoom) {
+            zoom = light.zoom
+            zoomedAt = now
+        }
+        // Zoomer agrandit tout : ce n'est pas un sujet qui bouge.
+        val subject = old?.takeIf { now - zoomedAt > ZOOMING_MS }?.let { MotionMeter.between(it, glance) }?.subject ?: 0f
         return Scene(contrast.next(glance), shutter.next(subject, light.brightness, light.aperture, light.lowestIso))
     }
 
@@ -172,6 +179,9 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
         const val FINE = 320
         const val APART_NS = 90_000_000L
         const val TOO_OLD_NS = 400_000_000L
+
+        /** Les deux images comparées doivent dater d'après le zoom. */
+        const val ZOOMING_MS = 450L
 
         /** Un essai sur deux est en négatif : il faut patienter plus qu'un tour avant de dire que le code est parti. */
         const val KEEP_CODE_MS = 900L

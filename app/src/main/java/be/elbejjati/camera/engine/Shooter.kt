@@ -65,6 +65,7 @@ class Shooter(
     @Volatile
     private var onBurst: ((Image) -> Unit)? = null
 
+    val camera: String get() = spec.id
     val layout: Layout get() = streams.layout
     val pulse = Pulse(streams.raw != null)
 

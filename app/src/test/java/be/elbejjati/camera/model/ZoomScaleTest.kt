@@ -1,8 +1,11 @@
 package be.elbejjati.camera.model
 
 import be.elbejjati.camera.support.BACK_CAMERA
+import be.elbejjati.camera.support.COMBINED_CAMERA
 import be.elbejjati.camera.support.FRONT_CAMERA
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -12,8 +15,10 @@ class ZoomScaleTest {
 
     @Test
     fun `la réglette arrière porte les focales des maquettes`() {
-        assertEquals(listOf(16, 24, 35, 50, 70, 100, 140, 200, 300, 432), scale.marks.map { it.label })
+        assertEquals(listOf(16, 24, 35, 50, 70, 100, 140, 200, 300, 420), scale.marks.map { it.label })
         assertEquals(listOf(16, 24, 70, 140), scale.marks.filter { it.main }.map { it.label })
+        val combined = ZoomScale(COMBINED_CAMERA.focals, COMBINED_CAMERA.lenses)
+        assertEquals("la caméra combinée va un peu plus loin", listOf(16, 24, 35, 50, 70, 100, 140, 200, 300, 432), combined.marks.map { it.label })
     }
 
     @Test
@@ -66,6 +71,18 @@ class ZoomScaleTest {
         assertEquals(LensRole.MAIN, BACK_CAMERA.expectedLens(69f)?.role)
         assertEquals(LensRole.TELE, BACK_CAMERA.expectedLens(70f)?.role)
         assertEquals(LensRole.ULTRA_WIDE, BACK_CAMERA.expectedLens(BACK_CAMERA.focals.start)?.role)
+    }
+
+    @Test
+    fun `chaque focale a sa caméra, et celle-ci sait la montrer`() {
+        assertEquals(listOf("4", "4", "2", "2", "3", "3"), listOf(16f, 23f, 24f, 69f, 70f, 420f).map { BACK_CAMERA.part(it)?.id })
+        for (mm in listOf(16f, 23.9f, 24f, 69.9f, 70f, 420f)) assertEquals(mm, BACK_CAMERA.part(mm)!!.run { focalFor(zoomFor(mm)) }, 0.01f)
+        assertEquals("4", BACK_CAMERA.part(LensRole.ULTRA_WIDE)?.id)
+        assertNull("la caméra combinée choisit elle-même", COMBINED_CAMERA.part(70f))
+        assertNull(COMBINED_CAMERA.part(LensRole.ULTRA_WIDE))
+        val main = BACK_CAMERA.part(24f)!!
+        assertTrue(main.shows(24f) && main.shows(144f))
+        assertFalse(main.shows(23f) || main.shows(150f))
     }
 
     @Test

@@ -3,6 +3,7 @@ package be.elbejjati.camera.ui
 import android.net.Uri
 import be.elbejjati.camera.data.LastPhoto
 import be.elbejjati.camera.engine.Aim
+import be.elbejjati.camera.engine.CameraState
 import be.elbejjati.camera.engine.Controls
 import be.elbejjati.camera.engine.FlashUse
 import be.elbejjati.camera.engine.Lookout
@@ -17,6 +18,7 @@ import be.elbejjati.camera.model.Facing
 import be.elbejjati.camera.model.Flash
 import be.elbejjati.camera.model.Format
 import be.elbejjati.camera.model.Lens
+import be.elbejjati.camera.model.LensRole
 import be.elbejjati.camera.model.PhoneState
 import be.elbejjati.camera.model.SelfieLight
 import be.elbejjati.camera.model.SensorPoint
@@ -52,9 +54,18 @@ data class FocusMark(val at: SensorPoint, val locks: Locks? = null, val shown: B
 /**
  * @param mm focale affichée, en équivalent 24 × 36.
  * @param lens objectif actif.
- * @param single l'objectif imposé, ouvert seul.
+ * @param part l'objectif que l'app a ouvert, quand elle les ouvre elle-même.
+ * @param single l'objectif imposé par l'utilisateur, ouvert seul.
+ * @param left l'app passe à un autre objectif : focale de la dernière image du précédent. Elle reste affichée en attendant la suivante.
  */
-data class ZoomState(val mm: Float = 24f, val lens: Lens? = null, val single: CameraInfo? = null, val macro: Boolean = false) {
+data class ZoomState(
+    val mm: Float = 24f,
+    val lens: Lens? = null,
+    val part: CameraInfo? = null,
+    val single: CameraInfo? = null,
+    val macro: Boolean = false,
+    val left: Float? = null,
+) {
     val forced: Lens? get() = single?.lenses?.singleOrNull()
 }
 
@@ -136,8 +147,11 @@ data class ScreenState(
     val shutterForced: Boolean = false,
     val crashReports: Boolean = false,
 ) {
-    /** La caméra réellement ouverte : la combinée, ou l'objectif imposé. */
-    val aimed: CameraInfo? get() = zoom.single ?: camera
+    /** La caméra réellement ouverte : l'objectif imposé, celui que l'app a choisi, ou la combinée. */
+    val aimed: CameraInfo? get() = zoom.single ?: zoom.part ?: camera
+
+    /** L'écran montre une image : celle de la caméra, ou la dernière de l'objectif qu'on quitte. */
+    val pictured: Boolean get() = live || zoom.left != null
 
     val format: Format get() = settings.format.takeIf { aimed?.formats.orEmpty().contains(it) } ?: Format.FOUR_THIRDS
 
@@ -162,12 +176,35 @@ data class ScreenState(
 
     val busy: Boolean get() = countdown != null || burst != null
 
+    /**
+     * Le zoom change, et l'objectif avec lui. Quand l'app les ouvre elle-même, passer à un autre arrête l'image une demi-seconde : tant que
+     * le zoom suit un doigt, celui qui est en place recadre la sienne. La dernière image reste ensuite affichée en attendant la nouvelle.
+     *
+     * @param goal focale où va le zoom. @param moving il peut encore aller ailleurs.
+     */
+    fun zoomed(next: ZoomState, goal: Float = next.mm, moving: Boolean = false): ScreenState {
+        // Une caméra qui s'ouvre finit de s'ouvrir.
+        val kept = zoom.part?.takeIf { moving && (!live || it.shows(goal)) }
+        val after = copy(zoom = next.copy(part = if (next.macro) camera?.part(LensRole.ULTRA_WIDE) else kept ?: camera?.part(goal)))
+        val opened = after.aimed
+        if (opened == null || opened.id == aimed?.id) return after
+        return after.copy(live = false, zoom = after.zoom.copy(lens = opened.expectedLens(next.mm), left = zoom.left ?: zoom.mm.takeIf { live }))
+    }
+
+    /** Ce que dit la caméra. Juste après en avoir changé, les images viennent encore de la précédente. */
+    fun heard(from: CameraState): ScreenState {
+        val live = from.live && from.camera == aimed?.id
+        return copy(live = live, zoom = if (live || from.trouble != null) zoom.copy(left = null) else zoom)
+    }
+
     fun aim(): Aim? = aimed?.let { Aim(it, format) }
 
-    /** @param macro focale de la macro automatique, juste sous le principal. */
+    /** @param macro focale de la macro automatique sur la caméra combinée, juste sous le principal. */
     fun controls(macro: Float): Controls? = aimed?.let { camera ->
         Controls(
-            zoom = camera.zoomFor(if (zoom.macro) macro else zoom.mm),
+            camera = camera.id,
+            // Ouvert seul, l'ultra grand-angle garde le cadrage de lui-même ; la caméra combinée ne le prend qu'à cette focale.
+            zoom = camera.zoomFor(if (zoom.macro && !camera.single) macro else zoom.mm),
             exposureSteps = camera.exposureSteps(exposure),
             // En selfie, c'est l'écran qui éclaire : la caméra n'en sait rien.
             flash = when (flash.takeIf { camera.hasFlash }) {

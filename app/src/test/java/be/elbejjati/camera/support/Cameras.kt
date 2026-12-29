@@ -14,8 +14,8 @@ private val PHOTOS = mapOf(
     Format.SQUARE to Pixels(3000, 3000),
 )
 
-/** Les caméras du Xperia 1 VIII, avec les valeurs mesurées par le diagnostic (docs/XPERIA-1-VIII.md). */
-val BACK_CAMERA = CameraInfo(
+/** La caméra du Xperia 1 VIII qui réunit ses trois objectifs arrière, avec les valeurs mesurées par le diagnostic (docs/XPERIA-1-VIII.md). */
+val COMBINED_CAMERA = CameraInfo(
     id = "0",
     facing = Facing.BACK,
     focal = 24,
@@ -32,6 +32,14 @@ val BACK_CAMERA = CameraInfo(
     sensorOrientation = 90,
     photos = PHOTOS,
 )
+
+/** Les mêmes objectifs, ouverts seuls. */
+val LENSES: Map<String, CameraInfo> = COMBINED_CAMERA.lenses.associate { lens ->
+    lens.id to COMBINED_CAMERA.copy(id = lens.id, focal = lens.focal, zoom = if (lens.focal == 16) 1f..5f else 1f..6f, lenses = listOf(lens), single = true)
+}
+
+/** La caméra arrière telle que l'app s'en sert : elle ouvre elle-même l'objectif qu'il faut. */
+val BACK_CAMERA = COMBINED_CAMERA.inParts(LENSES.values.toList())
 
 val FRONT_CAMERA = CameraInfo(
     id = "1",

@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.merge
@@ -150,7 +151,7 @@ class Camera2Engine(
         retries.tryEmit(Unit)
     }
 
-    override suspend fun focus(at: SensorPoint): Boolean = withContext(dispatcher) { shooters.filterNotNull().first().focus(at) }
+    override suspend fun focus(at: SensorPoint): Boolean = withContext(dispatcher) { shooter { true }.focus(at) }
 
     override fun unfocus() {
         scope.launch {
@@ -234,8 +235,10 @@ class Camera2Engine(
 
     private fun focal(): Int = aim.value?.camera?.focalFor(controls.value.zoom)?.roundToInt() ?: 0
 
+    /** La session de la caméra voulue. Pendant un changement d'objectif, c'est le suivant qui photographie. */
     private suspend fun shooter(fits: (Layout) -> Boolean): Shooter =
-        withTimeoutOrNull(READY_MS) { shooters.filterNotNull().first { fits(it.layout) } } ?: throw CameraFailure(Trouble.FAILED, "caméra pas prête")
+        withTimeoutOrNull(READY_MS) { shooters.filterNotNull().first { it.camera == aim.value?.camera?.id && fits(it.layout) } }
+            ?: throw CameraFailure(Trouble.FAILED, "caméra pas prête")
 
     /** Garde la caméra ouverte, et la rouvre si le téléphone la ferme. */
     private suspend fun keepOpen(id: String) {
@@ -271,7 +274,7 @@ class Camera2Engine(
 
     /** Une panne passe souvent toute seule : on réessaie avant d'en parler, puis on attend un geste ou que la caméra se libère. */
     private suspend fun recover(id: String, failure: CameraFailure) {
-        journal.note("Caméra $id perdue : ${failure.told()}")
+        journal.note("Caméra $id perdue : ${failure.told()}. Demandé : ${controls.value}")
         val trouble = failure.trouble
         if (trouble != Trouble.DISABLED && failures++ < QUIET_TRIES) {
             delay(AGAIN_MS)
@@ -304,7 +307,7 @@ class Camera2Engine(
             coroutineScope {
                 launch {
                     // Un doigt sur la réglette change le zoom plus vite que la caméra ne rend ses images.
-                    controls.collect {
+                    controls.filter { it.camera == null || it.camera == spec.id }.collect {
                         shooter.control(it)
                         delay(CONTROL_MS)
                     }
@@ -351,7 +354,7 @@ class Camera2Engine(
                 val session = device.session(streams.outputs(), executor, parameters)
                 closeUsed(kept = streams)
                 filled.value = wanted.surface
-                val shooter = Shooter(session, streams, spec, catalog::spec, executor, frames, trials, ::read)
+                val shooter = Shooter(session, streams, spec, catalog::spec, executor, frames, trials) { read(it, spec) }
                 watchman.watch(streams, shooter.pulse::look)
                 return shooter
             } catch (_: SessionRefused) {
@@ -373,26 +376,32 @@ class Camera2Engine(
      * Les sessions qui montrent le viseur, de la meilleure à la plus simple. Si la meilleure ne prépare pas la rafale, celle-ci a sa
      * propre session, et le viseur s'arrête un instant pour y passer.
      */
-    private fun whole(spec: CameraSpec, format: Format): List<Layout> = Layout.entries.filter { layout ->
-        val title = layout.title(spec.id, format)
-        layout.sight && layout.fits(spec, format) && (layout == Layout.PHOTO || title !in refused && !trials.avoids(title))
+    private fun whole(spec: CameraSpec, format: Format): List<Layout> {
+        // Quand celle du mode Auto est restée muette, la suivante l'est aussi sur le Xperia : l'app va droit à la plus simple.
+        val mute = trials.avoids(Layout.AUTO.title(spec.id, format))
+        return Layout.entries.filter { layout ->
+            val title = layout.title(spec.id, format)
+            layout.sight && layout.fits(spec, format) && (layout == Layout.PHOTO || title !in refused && !mute && !trials.avoids(title))
+        }
     }
 
     private fun CameraFailure.told() = listOfNotNull(message, cause?.toString()).joinToString(", ")
 
-    private fun read(reading: Reading) {
+    private fun read(reading: Reading, spec: CameraSpec) {
         failures = 0
         // Une pose courte ou un éclair ne sont pas ce que montre le viseur.
         if (reading.apart) return
         if (reading.lens != null && reading.lens != _state.value.lens) {
             journal.note("Objectif ${reading.lens}, zoom ${reading.zoom}, ${reading.exposureNs?.div(NANOS_PER_MICRO)} µs, ISO ${reading.iso}")
         }
-        aim.value?.camera?.id?.let { watchman.metering = Metering(reading.brightness, reading.aperture ?: 0f, catalog.spec(reading.lens ?: it).poses.iso.first) }
+        val lens = reading.lens ?: spec.id
+        watchman.metering = Metering(reading.brightness, reading.aperture ?: 0f, catalog.spec(lens).poses.iso.first, reading.zoom)
         _state.update {
             it.copy(
+                camera = spec.id,
                 live = true,
                 trouble = null,
-                lens = reading.lens ?: aim.value?.camera?.lenses?.singleOrNull()?.id,
+                lens = lens,
                 focus = reading.sharpness,
                 distance = reading.distance?.let { distance -> (distance * TENTHS).roundToInt() / TENTHS },
                 brightness = reading.brightness,

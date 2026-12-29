@@ -42,6 +42,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -99,8 +100,9 @@ class CameraViewModel @Inject constructor(
         viewModelScope.launch { phone.phone.collect { screen.edit { copy(phone = it) } } }
         viewModelScope.launch { engine.cameras.filterNotNull().first().let(::camerasFound) }
         viewModelScope.launch {
-            engine.state.collect {
-                screen.edit { copy(live = it.live) }
+            // Ce que disait une caméra ne compte plus dès que l'app en vise une autre.
+            combine(engine.state, state.map { it.aimed?.id }.distinctUntilChanged()) { said, _ -> said }.collect {
+                screen.edit { heard(it) }
                 notes.trouble(it.trouble ?: Trouble.FAILED.takeIf { noCamera })
                 zoom.follow(it)
             }
@@ -178,7 +180,7 @@ class CameraViewModel @Inject constructor(
         shutter.cancelTimer()
         shutter.release()
         lens.cancel()
-        screen.edit { copy(torch = null) }
+        screen.edit { copy(torch = null, zoom = zoom.copy(left = null)) }
         engine.close()
     }
 
@@ -199,6 +201,8 @@ class CameraViewModel @Inject constructor(
             state.map { it.live }.distinctUntilChanged().collectLatest { live ->
                 if (live) return@collectLatest
                 delay(SLOW_MS)
+                // Une image figée ferait croire que la caméra marche.
+                screen.edit { copy(zoom = zoom.copy(left = null)) }
                 if (state.value.note?.kind?.rank != NoteKind.CAMERA_SLOW.rank) notes.show(Note(NoteKind.CAMERA_SLOW))
             }
         }

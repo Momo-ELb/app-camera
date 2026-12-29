@@ -1,27 +1,32 @@
 package be.elbejjati.camera.engine
 
-/** Ce qu'un essai a donné. */
-enum class Outcome {
-    /** La caméra est tombée pendant l'essai. Peut-être à cause de lui. */
-    DOUBTFUL,
+import be.elbejjati.camera.model.Journal
 
-    /** Elle est tombée aussi sans lui : elle était sans doute déjà bloquée. */
-    EXCUSED,
-    WORKS,
-    FAILS,
+/** Ce qu'un essai a donné, et @param told comment le journal le dit. */
+enum class Outcome(val told: String) {
+    /** La caméra est tombée pendant l'essai. Peut-être à cause de lui. */
+    DOUBTFUL("premier essai"),
+
+    /** Elle est tombée aussi sans lui, ou il avait marché avant : il aura une autre chance quand le téléphone aura redémarré. */
+    EXCUSED("à réessayer quand le téléphone aura redémarré"),
+    WORKS("marche"),
+    FAILS("n'est plus essayé"),
 }
 
-/** @param boot numéro du démarrage du téléphone où on l'a su. */
-data class Verdict(val outcome: Outcome, val boot: Int)
+/**
+ * @param boot numéro du démarrage du téléphone où on l'a su.
+ * @param falls nombre de fois où, depuis ce démarrage, la caméra est tombée sans autre raison alors qu'il avait déjà marché.
+ */
+data class Verdict(val outcome: Outcome, val boot: Int, val falls: Int = 0)
 
 /**
  * Ce que l'app a déjà essayé avec la caméra de ce téléphone. Il peut accepter une demande, puis ne plus jamais répondre : seul l'essai
  * le dit. Une demande qui fait tomber une caméra en bonne santé n'est plus faite, jusqu'à la prochaine mise à jour, la sienne ou celle
- * du téléphone. Si rien d'autre ne marche non plus, elle a une seconde chance après un redémarrage.
+ * du téléphone. Si rien d'autre ne marche non plus, ou si elle avait déjà marché, elle a une seconde chance après un redémarrage.
  *
  * @param boot numéro du démarrage en cours.
  */
-class Trials(private val pages: Pages, private val boot: Int) {
+class Trials(private val pages: Pages, private val boot: Int, private val journal: Journal = Journal { }) {
     /** Où ces souvenirs sont écrits, et aussitôt : l'app peut être arrêtée pendant un essai. */
     interface Pages {
         fun load(): Map<String, Verdict>
@@ -59,7 +64,7 @@ class Trials(private val pages: Pages, private val boot: Int) {
     fun works(what: String) {
         if (known[what]?.outcome != Outcome.WORKS) note(what, Outcome.WORKS)
         // La caméra va bien : ce qui l'a fait tomber était donc en cause.
-        known.filter { (other, verdict) -> other !in running && verdict == Verdict(Outcome.DOUBTFUL, boot) }.keys.forEach { note(it, Outcome.FAILS) }
+        known.filter { (other, verdict) -> other !in running && verdict.outcome == Outcome.DOUBTFUL && verdict.boot == boot }.keys.forEach { note(it, Outcome.FAILS) }
     }
 
     /** Fin normale. Sans réponse, on n'en sait pas plus qu'avant. */
@@ -74,21 +79,36 @@ class Trials(private val pages: Pages, private val boot: Int) {
     fun endAll() = running.keys.toList().forEach(::end)
 
     /**
-     * La caméra est tombée pendant les essais en cours.
+     * La caméra est tombée pendant les essais en cours. Une session qui marchait ne tombe pas toute seule : ce qu'elle essayait de nouveau est
+     * suspect avant elle.
      *
      * @param anyway elle tombe aussi avec la demande la plus simple, ou ne s'ouvre même pas.
      */
     fun fail(anyway: Boolean) {
-        resting += running.keys
+        val (proven, unproven) = running.keys.partition { known[it]?.outcome == Outcome.WORKS }
         running.clear()
-        if (anyway) known.filterValues { it == Verdict(Outcome.DOUBTFUL, boot) }.keys.forEach { note(it, Outcome.EXCUSED) }
+        resting += unproven.ifEmpty { proven }
+        if (unproven.isEmpty()) proven.forEach(::fell)
+        if (anyway) known.filterValues { it.outcome == Outcome.DOUBTFUL && it.boot == boot }.keys.forEach { note(it, Outcome.EXCUSED) }
+    }
+
+    /** Une fois peut être un hasard. Deux fois, l'app s'en passe pour un temps : figer l'image à chaque ouverture serait pire. */
+    private fun fell(what: String) {
+        val before = known.getValue(what)
+        val falls = if (before.boot == boot) before.falls + 1 else 1
+        note(what, if (falls < MOST_FALLS) Outcome.WORKS else Outcome.EXCUSED, falls)
     }
 
     /** L'app s'ouvre à nouveau : ce qui a déjà marché peut être repris. */
     fun reopen() = resting.clear()
 
-    private fun note(what: String, outcome: Outcome) {
-        known[what] = Verdict(outcome, boot)
+    private fun note(what: String, outcome: Outcome, falls: Int = 0) {
+        if (outcome != known[what]?.outcome) journal.note("Essai : $what, ${outcome.told}")
+        known[what] = Verdict(outcome, boot, falls)
         pages.save(known)
+    }
+
+    private companion object {
+        const val MOST_FALLS = 2
     }
 }

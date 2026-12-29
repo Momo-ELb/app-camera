@@ -20,19 +20,20 @@ class TrialPages(context: Context, private val version: String) : Trials.Pages {
     }
 
     private fun read(text: String): Verdict? {
-        val (name, boot) = text.split(' ', limit = 2).takeIf { it.size == 2 } ?: return null
+        val (name, boot, falls) = text.split(' ').takeIf { it.size == PARTS } ?: return null
         val outcome = Outcome.entries.find { it.name == name } ?: return null
-        return boot.toIntOrNull()?.let { Verdict(outcome, it) }
+        return Verdict(outcome, boot.toIntOrNull() ?: return null, falls.toIntOrNull() ?: return null)
     }
 
     // Écrit avant de rendre la main : si l'essai bloque le téléphone, il en reste une trace.
     override fun save(all: Map<String, Verdict>) = file.edit(commit = true) {
         clear()
         putString(VERSION, version)
-        all.forEach { (what, verdict) -> putString(what, "${verdict.outcome} ${verdict.boot}") }
+        all.forEach { (what, verdict) -> putString(what, "${verdict.outcome.name} ${verdict.boot} ${verdict.falls}") }
     }
 
     private companion object {
         const val VERSION = "version"
+        const val PARTS = 3
     }
 }

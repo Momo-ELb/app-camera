@@ -3,6 +3,7 @@ package be.elbejjati.camera.ui
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import be.elbejjati.camera.data.Cue
 import be.elbejjati.camera.engine.CameraState
+import be.elbejjati.camera.engine.Cameras
 import be.elbejjati.camera.engine.FlashUse
 import be.elbejjati.camera.engine.Sharpness
 import be.elbejjati.camera.engine.Sight
@@ -13,6 +14,8 @@ import be.elbejjati.camera.model.Format
 import be.elbejjati.camera.model.LensRole
 import be.elbejjati.camera.model.SensorBox
 import be.elbejjati.camera.model.SensorPoint
+import be.elbejjati.camera.support.COMBINED_CAMERA
+import be.elbejjati.camera.support.FRONT_CAMERA
 import be.elbejjati.camera.support.FakeEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,6 +28,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class FramingControlsTest {
     private val point = SensorPoint(0.3f, 0.6f)
+    private val combined = Cameras(COMBINED_CAMERA, FRONT_CAMERA)
 
     @Test
     fun `toucher fait le focus là, et le cadre s'efface sans que le focus bouge`() = onBench {
@@ -121,7 +125,7 @@ class FramingControlsTest {
         model.answer(state.note!!)
         settle()
         assertTrue(state.zoom.macro)
-        assertEquals("la macro passe par l'ultra grand-angle", 0.99f, engine.controls.zoom, 0.001f)
+        assertEquals("la macro passe par l'ultra grand-angle", "4", engine.aim?.camera?.id)
     }
 
     @Test
@@ -158,14 +162,14 @@ class FramingControlsTest {
         settle()
         assertTrue("en route", state.zoom.mm < 400f)
         elapse(400)
-        assertEquals(431.7f, state.zoom.mm, 0.1f)
+        assertEquals(420f, state.zoom.mm, 0.1f)
         model.zoom.step(up = false)
         elapse(400)
         assertEquals(300f, state.zoom.mm, 0f)
     }
 
     @Test
-    fun `l'objectif imposé s'ouvre seul, et sortir de sa plage le libère`() = onBench {
+    fun `l'objectif imposé s'ouvre seul, et sortir de sa plage le libère`() = onBench(cameras = combined) {
         open()
         assertEquals(LensRole.MAIN, state.zoom.lens?.role)
         assertTrue(model.zoom.canForce)
@@ -183,7 +187,7 @@ class FramingControlsTest {
     }
 
     @Test
-    fun `quand le principal remplace le téléobjectif, l'app le dit et propose de l'imposer`() = onBench {
+    fun `quand le principal remplace le téléobjectif, l'app le dit et propose de l'imposer`() = onBench(cameras = combined) {
         open().model.zoom.touch(0.5f)
         elapse(500)
         engine.state.value = engine.state.value.copy(lens = "2", brightness = 2f)
@@ -210,16 +214,16 @@ class FramingControlsTest {
     @Test
     fun `de près, la macro prend le relais puis s'en va`() = onBench {
         open()
-        camera(CameraState(live = true, lens = "2", distance = 10f, focus = Sharpness.SEARCHING, brightness = 8f))
+        camera(CameraState("2", live = true, lens = "2", distance = 10f, focus = Sharpness.SEARCHING, brightness = 8f))
         assertTrue(state.zoom.macro)
         assertEquals("le cadrage affiché ne change pas", 24f, state.zoom.mm, 0f)
-        camera(CameraState(live = true, lens = "4", distance = 3f, focus = Sharpness.SHARP, brightness = 8f))
+        camera(CameraState("4", live = true, lens = "4", distance = 3f, focus = Sharpness.SHARP, brightness = 8f))
         assertFalse(state.zoom.macro)
     }
 
     @Test
     fun `la macro coupée ne revient pas tant que le même sujet est là`() = onBench {
-        val close = CameraState(live = true, lens = "2", distance = 10f, brightness = 8f)
+        val close = CameraState("2", live = true, lens = "2", distance = 10f, brightness = 8f)
         open()
         camera(close)
         model.zoom.macroOff()
@@ -234,7 +238,7 @@ class FramingControlsTest {
     @Test
     fun `la macro automatique se coupe dans les réglages`() = onBench(WELCOMED.copy(macro = false)) {
         open()
-        camera(CameraState(live = true, lens = "2", distance = 10f, brightness = 8f))
+        camera(CameraState("2", live = true, lens = "2", distance = 10f, brightness = 8f))
         assertFalse(state.zoom.macro)
     }
 
@@ -248,7 +252,7 @@ class FramingControlsTest {
         assertEquals(24f, state.zoom.mm, 0f)
         model.flip()
         settle()
-        assertEquals(431.7f, state.zoom.mm, 0.1f)
+        assertEquals(420f, state.zoom.mm, 0.1f)
     }
 
     @Test

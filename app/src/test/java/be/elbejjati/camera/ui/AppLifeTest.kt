@@ -4,6 +4,7 @@ import android.net.Uri
 import android.view.KeyEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import be.elbejjati.camera.data.LastPhoto
+import be.elbejjati.camera.engine.CameraState
 import be.elbejjati.camera.engine.Cameras
 import be.elbejjati.camera.engine.Sight
 import be.elbejjati.camera.engine.Trouble
@@ -169,8 +170,11 @@ class AppLifeTest {
         assertEquals("la panne est sûre : le message le dit", NoteKind.CAMERA_FAILED, state.note?.kind)
         elapse(10_000)
         assertEquals(NoteKind.CAMERA_FAILED, state.note?.kind)
-        engine.state.value = engine.state.value.copy(live = true, trouble = null)
+        engine.mute = false
+        engine.state.value = CameraState()
+        engine.start()
         settle()
+        assertTrue(state.live)
         assertNull("l'image est là", state.note)
     }
 

@@ -314,10 +314,10 @@ class CameraAppTest {
         assertTrue("${fakeEngine.controls.zoom}", fakeEngine.controls.zoom > 3f)
         tag(TestTags.ZOOM).performTouchInput { click(Offset(width * 0.93f, height * 0.7f)) }
         after(400)
-        assertEquals(17.987f, fakeEngine.controls.zoom, 0.01f)
+        assertEquals("le téléobjectif, au bout de son zoom", "3" to 6f, fakeEngine.controls.run { camera to zoom })
         tag(TestTags.ZOOM).performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
         after(400)
-        assertEquals(300f / 24, fakeEngine.controls.zoom, 0.01f)
+        assertEquals(300f / 70, fakeEngine.controls.zoom, 0.01f)
     }
 
     @Test
@@ -393,7 +393,7 @@ class CameraAppTest {
         assertTrue("pas de lampe devant", compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(text(R.string.say_torch_low)))).fetchSemanticsNodes().isEmpty())
         press(TestTags.FLIP)
         after(50)
-        assertEquals("0", fakeEngine.aim?.camera?.id)
+        assertEquals("2", fakeEngine.aim?.camera?.id)
     }
 
     @Test

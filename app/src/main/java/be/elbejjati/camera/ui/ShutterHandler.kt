@@ -91,7 +91,7 @@ class ShutterHandler(
         repeat(count) { index ->
             if (index > 0) delay(BETWEEN_MS)
             // L'écran s'est fermé pendant la série : la suite n'aurait pas de caméra.
-            if (index == 0 || screen.now.live) {
+            if (index == 0 || screen.now.pictured) {
                 // La suivante part dès que celle-ci est prise : son développement n'a pas besoin de la caméra.
                 val shot = CompletableDeferred<Unit>()
                 launch { take { shot.complete(Unit) } }

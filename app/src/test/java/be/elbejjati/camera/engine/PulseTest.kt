@@ -84,22 +84,54 @@ class PulseTest {
         )
         assertEquals(1, proven)
         assertEquals("première image en 600 ms, première RAW en 100 ms", pulse.start)
-        assertTrue("$pulse", Regex("30 s, images : (\\d+), analyse : \\1, RAW : \\1, ratées : 0").matches(pulse.toString()))
+        assertTrue("$pulse", Regex("30 s, images : (\\d+), analyse : \\1, RAW : \\1, ratées : 0, plus long silence : 33 ms").matches(pulse.toString()))
     }
 
     @Test
     fun `étant donné une caméra qui se fige en route, quand le silence dure, alors la session est en panne`() = runTest {
         val pulse = pulse(raws = false)
-        val failure = guarded(pulse, 10_000) {
+        val failure = guarded(pulse, 4_200) {
             repeat(60) {
                 pulse.beat()
                 delay(33)
             }
             pulse.miss()
         }
-        assertTrue("$failure", failure.orEmpty().startsWith("aucune image du viseur en $PATIENCE ms"))
+        assertTrue("deux secondes suffisent, après deux secondes de marche : $failure", failure.orEmpty().startsWith("aucune image du viseur en 1500 ms"))
         assertTrue("les demandes ratées se lisent dans le journal : $failure", "ratées : 1" in failure.orEmpty())
         assertEquals(1, proven)
+    }
+
+    @Test
+    fun `étant donné une caméra lente, quand elle marque une pause, alors l'app est plus patiente avec elle`() = runTest {
+        val pulse = pulse(raws = false)
+        assertNull(
+            guarded(pulse, 9_000) {
+                while (true) {
+                    repeat(20) {
+                        pulse.beat()
+                        delay(80)
+                    }
+                    delay(2_500)
+                }
+            },
+        )
+        assertTrue("$pulse", "plus long silence : 2580 ms" in "$pulse")
+    }
+
+    @Test
+    fun `étant donné des images RAW qui s'arrêtent seules, alors leur silence se remarque aussi vite`() = runTest {
+        val pulse = pulse(raws = true)
+        val failure = guarded(pulse, 5_000) {
+            pulse.expectRaw(true)
+            repeat(60) {
+                pulse.beat()
+                pulse.raw()
+                delay(33)
+            }
+            images(pulse, raw = false)
+        }
+        assertTrue("$failure", failure.orEmpty().startsWith("aucune image RAW en 1500 ms"))
     }
 
     @Test

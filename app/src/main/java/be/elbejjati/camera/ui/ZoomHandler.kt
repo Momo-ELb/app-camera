@@ -13,6 +13,7 @@ import be.elbejjati.camera.model.ZoomScale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -30,6 +31,7 @@ class ZoomHandler(
     /** Focale sous le doigt, avant l'arrêt sur une focale gravée. */
     private var raw = 0f
     private var glide: Job? = null
+    private var settling: Job? = null
 
     /** La macro a été coupée à la main : elle ne revient pas tant que le même sujet est là. */
     private var macroCut = false
@@ -43,11 +45,13 @@ class ZoomHandler(
 
     fun use(camera: CameraInfo) {
         glide?.cancel()
+        settling?.cancel()
         screen.now.camera?.takeIf { it.id != camera.id }?.let { remembered[it.id] = screen.now.zoom.mm }
         scale = ZoomScale(camera.focals, camera.lenses)
         macro = MacroWatch(camera)
         macroCut = false
-        screen.edit { copy(camera = camera, zoom = ZoomState(mm = remembered[camera.id] ?: camera.focal.toFloat())) }
+        val mm = remembered[camera.id] ?: camera.focal.toFloat()
+        screen.edit { copy(camera = camera, zoom = ZoomState(mm = mm, part = camera.part(mm))) }
     }
 
     fun restart() {
@@ -58,6 +62,7 @@ class ZoomHandler(
     fun dragStart() {
         glide?.cancel()
         raw = screen.now.zoom.mm
+        settleLater()
     }
 
     /** @param distance glissement, en part de la longueur de la réglette. */
@@ -91,33 +96,49 @@ class ZoomHandler(
     private fun glideTo(target: Float) {
         val scale = scale ?: return
         glide?.cancel()
+        settling?.cancel()
         glide = scope.launch {
             val start = scale.position(screen.now.zoom.mm)
             val end = scale.position(target)
             for (step in 1 until GLIDE_STEPS) {
                 val part = step / GLIDE_STEPS.toFloat()
-                change(scale.focalAt(start + (end - start) * part * (2 - part)))
+                change(scale.focalAt(start + (end - start) * part * (2 - part)), target)
                 delay(GLIDE_STEP_MS)
             }
-            change(target)
+            change(target, target)
             screen.cue(Cue.NOTCH)
         }
     }
 
-    private fun change(mm: Float) = screen.edit {
-        val single = zoom.single?.takeIf { mm >= it.focals.start - EDGE_MM && mm <= it.focals.endInclusive + EDGE_MM }
-        copy(zoom = zoom.copy(mm = mm, single = single, macro = zoom.macro && abs(mm - (camera?.focal ?: 0)) < SAME_FRAMING_MM), panel = null)
+    /** @param goal focale où va le zoom, ou null quand il suit un doigt. */
+    private fun change(mm: Float, goal: Float? = null) {
+        screen.edit {
+            val macro = zoom.macro && abs(mm - (camera?.focal ?: 0)) < SAME_FRAMING_MM
+            zoomed(zoom.copy(mm = mm, single = zoom.single?.takeIf { it.shows(mm) }, macro = macro), goal ?: mm, moving = goal == null).copy(panel = null)
+        }
+        if (goal == null) settleLater()
+    }
+
+    /** Le doigt s'arrête : l'objectif qui convient le mieux prend la place. */
+    private fun settleLater() {
+        settling?.cancel()
+        settling = scope.launch {
+            delay(SETTLED_MS)
+            // Une rafale garde son objectif jusqu'au bout.
+            screen.state.first { it.burst == null }
+            screen.edit { zoomed(zoom) }
+        }
     }
 
     /** Impose l'objectif actif, ou rend le choix à l'app. */
     fun toggleLens() {
         val zoom = screen.now.zoom
-        if (zoom.single != null) screen.edit { copy(zoom = this.zoom.copy(single = null)) } else zoom.lens?.let(::force)
+        if (zoom.single != null) screen.edit { zoomed(this.zoom.copy(single = null)) } else zoom.lens?.let(::force)
     }
 
     fun force(lens: Lens) {
         val single = engine.alone(lens) ?: return
-        screen.edit { copy(zoom = zoom.copy(single = single, lens = lens, macro = false, mm = zoom.mm.coerceIn(single.focals)), note = null) }
+        screen.edit { zoomed(zoom.copy(single = single, macro = false, mm = zoom.mm.coerceIn(single.focals))).run { copy(zoom = zoom.copy(lens = lens), note = null) } }
         screen.cue(Cue.HOLD)
     }
 
@@ -125,13 +146,13 @@ class ZoomHandler(
 
     fun macroOff() {
         macroCut = true
-        screen.edit { copy(zoom = zoom.copy(macro = false)) }
+        screen.edit { zoomed(zoom.copy(macro = false)) }
     }
 
     fun macroOn() {
         val camera = screen.now.camera ?: return
         macroCut = false
-        screen.edit { copy(zoom = zoom.copy(mm = camera.focal.toFloat(), single = null, macro = true), note = null) }
+        screen.edit { zoomed(zoom.copy(mm = camera.focal.toFloat(), single = null, macro = true)).copy(note = null) }
     }
 
     /** Suit ce que dit la caméra : quel objectif sert, et si le sujet est trop près. */
@@ -139,7 +160,7 @@ class ZoomHandler(
         val camera = screen.now.aimed ?: return
         val lens = camera.lens(state.lens) ?: camera.expectedLens(screen.now.zoom.mm)
         if (lens != screen.now.zoom.lens) screen.edit { copy(zoom = zoom.copy(lens = lens)) }
-        if (!state.live || screen.now.burst != null) return
+        if (!screen.now.live || screen.now.burst != null) return
         watchMacro(state)
         watchReplaced(camera, state)
         watchBlur(state)
@@ -150,9 +171,11 @@ class ZoomHandler(
         val now = screen.now
         if (!now.settings.macro && !now.zoom.macro || now.zoom.single != null || now.mark != null) return
         if (macroCut && (state.distance ?: 0f) < macro.far) macroCut = false
-        when (macro.next(now.zoom.macro, state.distance, now.zoom.mm, clock.elapsed)) {
-            true -> if (!macroCut) screen.edit { copy(zoom = zoom.copy(macro = true)) }
-            false -> screen.edit { copy(zoom = zoom.copy(macro = false)) }
+        // Un objectif qui vient de s'ouvrir cherche encore sa mise au point : sa distance ne veut rien dire.
+        val distance = state.distance?.takeIf { !now.zoom.macro || state.focus == Sharpness.SHARP }
+        when (macro.next(now.zoom.macro, distance, now.zoom.mm, clock.elapsed)) {
+            true -> if (!macroCut) screen.edit { zoomed(zoom.copy(macro = true)) }
+            false -> screen.edit { zoomed(zoom.copy(macro = false)) }
             null -> Unit
         }
     }
@@ -197,7 +220,9 @@ class ZoomHandler(
         const val DETENT = 0.012f
         const val GLIDE_STEPS = 12
         const val GLIDE_STEP_MS = 16L
-        const val EDGE_MM = 0.5f
+
+        /** Le doigt n'a plus bougé : il a trouvé son cadrage, ou il hésite. */
+        const val SETTLED_MS = 300L
         const val SAME_FRAMING_MM = 1.5f
         const val REPLACED_MS = 900L
         const val BLURRED_MS = 900L

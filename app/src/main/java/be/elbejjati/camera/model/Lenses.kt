@@ -25,7 +25,9 @@ data class Lens(val id: String, val role: LensRole, val focal: Int, val nearest:
  * @param exposureStep valeur d'un pas, en EV.
  * @param photos taille des photos, pour chaque format que le capteur produit sans perdre de pixels.
  * @param preview taille de l'image du viseur.
- * @param single un seul objectif, imposé par l'utilisateur.
+ * @param single un seul objectif, ouvert par sa propre caméra.
+ * @param parts les mêmes objectifs, chacun avec sa caméra, quand l'app les ouvre elle-même l'un après l'autre. Vide : la caméra
+ * combinée s'en charge.
  */
 data class CameraInfo(
     val id: String,
@@ -41,6 +43,7 @@ data class CameraInfo(
     val photos: Map<Format, Pixels> = mapOf(Format.FOUR_THIRDS to Pixels(4000, 3000)),
     val preview: Pixels = Pixels(1440, 1080),
     val single: Boolean = false,
+    val parts: List<CameraInfo> = emptyList(),
 ) {
     val formats: Set<Format> get() = photos.keys
 
@@ -51,10 +54,22 @@ data class CameraInfo(
 
     fun focalFor(zoom: Float): Float = zoom * focal
 
+    /** Cette caméra peut-elle montrer cette focale ? */
+    fun shows(mm: Float): Boolean = mm >= focals.start - EDGE_MM && mm <= focals.endInclusive + EDGE_MM
+
     fun lens(id: String?): Lens? = lenses.firstOrNull { it.id == id }
 
     /** L'objectif que la caméra devrait prendre à cette focale : le plus long qui ne la dépasse pas. */
     fun expectedLens(mm: Float): Lens? = lenses.filter { it.focal <= mm + TOLERANCE_MM }.maxByOrNull { it.focal } ?: lenses.minByOrNull { it.focal }
+
+    /** La même caméra, dont l'app ouvre les objectifs l'un après l'autre : chacun donne tout son champ, et le zoom va du premier au dernier. */
+    fun inParts(parts: List<CameraInfo>): CameraInfo =
+        copy(parts = parts, zoom = parts.minOf { it.focals.start } / focal..parts.maxOf { it.focals.endInclusive } / focal)
+
+    /** La caméra à ouvrir pour cette focale, ou null si la caméra combinée choisit elle-même. */
+    fun part(mm: Float): CameraInfo? = expectedLens(mm)?.let { lens -> parts.firstOrNull { it.lens(lens.id) != null } }
+
+    fun part(role: LensRole): CameraInfo? = parts.firstOrNull { part -> part.lenses.any { it.role == role } }
 
     /** Portion de la réglette que chaque objectif couvre. */
     fun spans(): List<LensSpan> {
@@ -74,6 +89,7 @@ data class CameraInfo(
 
     private companion object {
         const val TOLERANCE_MM = 0.05f
+        const val EDGE_MM = 0.5f
         const val THIRDS = 3f
         const val ROUNDING = 0.01f
     }

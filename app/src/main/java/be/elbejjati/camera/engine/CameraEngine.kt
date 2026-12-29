@@ -25,12 +25,14 @@ data class Subject(val face: SensorBox, val eyes: SensorBox)
 /**
  * Réglages communs au viseur et à la photo. Ils changent sans rouvrir la caméra.
  *
+ * @param camera celle à qui ils s'adressent : pendant qu'une autre s'ouvre, celle qui se ferme garde les siens. Null : celle qui est ouverte.
  * @param torch niveau de la lampe, ou null si elle est éteinte.
  * @param shutterNs durée de pose imposée, ou null pour laisser faire le téléphone.
  * @param ready garder les dernières images RAW en mémoire, pour photographier sans attendre. Cela consomme : l'app s'en passe
  * quand rien ne peut être photographié.
  */
 data class Controls(
+    val camera: String? = null,
     val zoom: Float = 1f,
     val exposureSteps: Int = 0,
     val flash: FlashUse = FlashUse.OFF,
@@ -65,12 +67,14 @@ enum class Sharpness { SEARCHING, SHARP, BLURRED, FIXED }
 /**
  * Ce que la caméra dit d'elle-même.
  *
+ * @param camera celle qui parle.
  * @param live des images arrivent.
  * @param lens objectif actif.
  * @param distance mise au point, en dioptries.
  * @param brightness lumière de la scène, en EV à 100 ISO : 15 en plein soleil, 5 dans un salon, 0 de nuit.
  */
 data class CameraState(
+    val camera: String? = null,
     val live: Boolean = false,
     val trouble: Trouble? = null,
     val lens: String? = null,

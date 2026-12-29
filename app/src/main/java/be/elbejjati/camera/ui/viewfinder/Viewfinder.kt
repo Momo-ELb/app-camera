@@ -45,16 +45,18 @@ fun Viewfinder(state: ScreenState, rotation: Int, model: CameraViewModel, modifi
     Box(modifier.clipToBounds().background(Tones.Recess)) {
         if (camera == null) return@Box
         val view = remember(camera, rotation) { SensorView(camera.sensorOrientation, camera.facing, rotation) }
-        key(camera.preview) { Preview(camera.preview, model::surface, Modifier.fillMaxSize()) }
+        val picture = remember { Picture() }
+        key(camera.preview) { Preview(camera.preview, picture, model::surface, Modifier.fillMaxSize()) }
+        Still(picture, state.zoom.left, state.zoom.mm, Modifier.fillMaxSize())
         FrameAndGrid(state.format, state.settings.grid, view.portrait, Modifier.fillMaxSize())
-        if (state.settings.level && state.live && state.sheet == null) LiveLevel(model, rotation)
+        if (state.settings.level && state.pictured && state.sheet == null) LiveLevel(model, rotation)
         Found(state.face.takeIf { state.mark == null }, state.code, view, Modifier.fillMaxSize())
         TouchLayer(state, view, model)
         state.mark?.takeIf { it.shown }?.let { mark ->
             val most = state.aimed?.exposureThirds?.coerceAtLeast(1) ?: 1
             FocusFrame(mark, view.toView(mark.at), state.exposure / most.toFloat(), Modifier.fillMaxSize())
         }
-        Cover(state.live, Modifier.fillMaxSize())
+        Cover(state.pictured, Modifier.fillMaxSize())
         Blink(state.shots, Modifier.fillMaxSize())
         Countdown(state.countdown, Modifier.fillMaxSize())
         Foot(state, model)

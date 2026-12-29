@@ -128,10 +128,48 @@ class TrialsTest {
         works(RAW)
         trials.begin(SHORT)
         trials.fail(anyway = false)
-        works(FULL)
+        assertFalse("la session reprend tout de suite, sans elles", trials.avoids(RAW))
+        assertTrue(trials.avoids(SHORT))
+        works(RAW)
+        assertEquals("elle marche sans elles : elles étaient en cause", Outcome.FAILS, notebook.written.getValue(SHORT).outcome)
         relaunch()
         assertTrue(trials.avoids(SHORT))
         assertFalse(trials.avoids(RAW))
+    }
+
+    @Test
+    fun `étant donné une session qui marche puis se fige, quand cela recommence, alors l'app s'en passe jusqu'au redémarrage`() {
+        works(RAW)
+        trials.fail(anyway = false)
+        relaunch()
+        assertFalse("une fois peut être un hasard", trials.avoids(RAW))
+        trials.begin(RAW)
+        trials.fail(anyway = false)
+        relaunch()
+        assertTrue(trials.avoids(RAW))
+        restartPhone()
+        assertFalse(trials.avoids(RAW))
+        works(RAW)
+        trials.fail(anyway = false)
+        restartPhone()
+        trials.begin(RAW)
+        trials.fail(anyway = false)
+        relaunch()
+        assertFalse("deux hasards éloignés ne comptent pas ensemble", trials.avoids(RAW))
+    }
+
+    @Test
+    fun `le journal raconte chaque essai une seule fois`() {
+        val lines = mutableListOf<String>()
+        trials = Trials(notebook, boot, lines::add)
+        works(RAW)
+        works(RAW)
+        falls(SHORT)
+        works(FULL)
+        assertEquals(
+            listOf("$RAW, premier essai", "$RAW, marche", "$SHORT, premier essai", "$FULL, premier essai", "$FULL, marche", "$SHORT, n'est plus essayé").map { "Essai : $it" },
+            lines,
+        )
     }
 
     @Test

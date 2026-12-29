@@ -239,7 +239,7 @@ class WitnessTasksTest {
         camera.state.update { it.copy(distance = 9.9f) }
         after(300)
         task(WitnessTask.MACRO) { tap(TestTags.SHUTTER) }
-        photographed { controls.zoom < 1f }
+        photographed { aim?.camera?.id == "4" && controls.zoom == 1.5f }
     }
 
     @Test
@@ -284,7 +284,7 @@ class WitnessTasksTest {
             focal(70f)
             tap(TestTags.SHUTTER)
         }
-        photographed { controls.zoom in 2.91f..2.92f }
+        photographed { aim?.camera?.id == "3" && controls.zoom == 1f }
     }
 
     @Test

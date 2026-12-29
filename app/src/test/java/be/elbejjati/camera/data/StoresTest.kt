@@ -116,9 +116,10 @@ class StoresTest {
         Trials(TrialPages(context, "4"), boot = 7).run {
             begin("session A")
             works("session A")
+            fail(anyway = false)
             begin("session B")
         }
-        assertEquals(mapOf("session A" to Verdict(Outcome.WORKS, 7), "session B" to Verdict(Outcome.DOUBTFUL, 7)), TrialPages(context, "4").load())
+        assertEquals(mapOf("session A" to Verdict(Outcome.WORKS, 7, falls = 1), "session B" to Verdict(Outcome.DOUBTFUL, 7)), TrialPages(context, "4").load())
         val next = Trials(TrialPages(context, "4"), boot = 7)
         assertFalse(next.avoids("session A"))
         assertTrue("jamais finie : elle a bloqué l'app", next.avoids("session B"))

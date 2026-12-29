@@ -163,8 +163,8 @@ fun Blink(shots: Int, modifier: Modifier = Modifier) {
 
 /** Couvre l'image tant que la caméra n'en envoie pas : une image figée ferait croire qu'elle marche. */
 @Composable
-fun Cover(live: Boolean, modifier: Modifier = Modifier) {
-    AnimatedVisibility(!live, modifier, enter = fadeIn(tween(QUICK_MS)), exit = fadeOut(tween(QUICK_MS))) {
+fun Cover(pictured: Boolean, modifier: Modifier = Modifier) {
+    AnimatedVisibility(!pictured, modifier, enter = fadeIn(tween(QUICK_MS)), exit = fadeOut(tween(QUICK_MS))) {
         Box(Modifier.fillMaxSize().background(Tones.Recess))
     }
 }
