@@ -58,8 +58,9 @@ class CameraLab @Inject constructor(@ApplicationContext context: Context) {
 
     fun characteristics(id: String): CameraCharacteristics = manager.getCameraCharacteristics(id)
 
-    suspend fun <T> withCamera(id: String, block: suspend (LabCamera) -> T): T {
-        val camera = openPatiently(id)
+    /** @param tries nombre d'essais si la caméra est encore prise. */
+    suspend fun <T> withCamera(id: String, tries: Int = OPEN_TRIES, block: suspend (LabCamera) -> T): T {
+        val camera = openPatiently(id, tries)
         try {
             return coroutineScope {
                 val guard = launch { throw camera.failure.await() }
@@ -71,8 +72,8 @@ class CameraLab @Inject constructor(@ApplicationContext context: Context) {
     }
 
     /** La caméra précédente met parfois un instant à se libérer : on insiste un peu avant de la dire bloquée. */
-    private suspend fun openPatiently(id: String): LabCamera {
-        repeat(OPEN_TRIES - 1) {
+    private suspend fun openPatiently(id: String, tries: Int): LabCamera {
+        repeat(tries - 1) {
             try {
                 return open(id)
             } catch (_: CameraBlocked) {

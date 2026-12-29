@@ -32,6 +32,7 @@ class DiagnosticPlan(context: Context, private val lab: CameraLab, files: Measur
     private val night = NightProbe(lab, files)
     private val vendor = VendorProbes(lab, files)
     private val zoom = ZoomProbes(lab)
+    private val duo = DuoProbe(lab)
     private val sound = SoundProbe(context)
 
     override fun lenses(): List<Lens> = sheets.lenses()
@@ -71,18 +72,32 @@ class DiagnosticPlan(context: Context, private val lab: CameraLab, files: Measur
      * combinée, et pour finir ce qui l'a sans doute déjà figée (0.2.0-essai2 de l'app).
      */
     private fun zoomTests(singles: List<Lens>, logical: Lens?): List<Probe> = buildList {
-        fun test(id: String, lens: Lens, seconds: Int, measure: suspend () -> JsonObject) =
-            add(Probe(id, ProbeTitle.ZOOM_RAW, lens.id, seconds, risky = true) { measure() })
+        fun test(id: String, lens: Lens, seconds: Int, measure: suspend (ProbeProgress) -> JsonObject) =
+            add(Probe(id, ProbeTitle.ZOOM_RAW, lens.id, seconds, risky = true, measure = measure))
         singles.firstOrNull()?.let { first -> test("zoomcameras", first, seconds = 4 * singles.size + 4) { zoom.cameras(singles) } }
         singles.forEach { lens -> test("zoomalone.${lens.id}", lens, seconds = 6) { zoom.ordinary(lens) } }
         singles.forEach { lens -> test("zoomshutter.${lens.id}", lens, seconds = 4) { zoom.shutter(lens) } }
+        pairs(singles).forEach { (first, second) ->
+            test("zoomduo.${first.id}.${second.id}", first, seconds = 8) { duo.measure(first, second, busy = false, it) }
+        }
+        pairs(singles).firstOrNull()?.let { (first, second) -> test("zoomduofull.${first.id}", first, seconds = 7) { duo.measure(first, second, busy = true, it) } }
         if (logical == null || singles.size < 2) return@buildList
         singles.forEach { lens -> test("zoompart.${lens.id}", logical, seconds = 6) { zoom.parts(logical, listOf(lens)) } }
         test("zoomsessions.${logical.id}", logical, seconds = 5) { zoom.sessions(logical, singles) }
         test("zoompair.${logical.id}", logical, seconds = 6) { zoom.parts(logical, singles.filter { it.role != LensRole.ULTRA_WIDE }) }
         test("zoomall.${logical.id}", logical, seconds = 6) { zoom.parts(logical, singles) }
         test("zoomshutter.${logical.id}", logical, seconds = 4) { zoom.shutter(logical) }
+        test("zoomstart.${logical.id}", logical, seconds = 7) { zoom.restarts(logical, it) }
+        test("zoomrest.${logical.id}", logical, seconds = 10) { zoom.rest(logical) }
         test("zoomraw.${logical.id}", logical, seconds = 8) { zoom.ordinary(logical) }
+        // La caméra combinée montrerait l'image pendant qu'un objectif donne son RAW : sans doute refusé, puisqu'ils partagent un capteur.
+        singles.firstOrNull { it.role == LensRole.MAIN }?.let { main -> test("zoomduo.${logical.id}.${main.id}", logical, seconds = 8) { duo.measure(logical, main, busy = false, it) } }
+    }
+
+    /** Chaque paire d'objectifs une fois. Le principal d'abord : c'est de lui qu'on part le plus souvent. */
+    private fun pairs(lenses: List<Lens>): List<Pair<Lens, Lens>> {
+        val sorted = lenses.sortedBy { it.role != LensRole.MAIN }
+        return sorted.flatMapIndexed { index, first -> sorted.drop(index + 1).map { first to it } }
     }
 
     /**
