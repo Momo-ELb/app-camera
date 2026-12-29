@@ -9,7 +9,6 @@ import android.os.SystemClock
 import androidx.core.graphics.createBitmap
 import be.elbejjati.camera.model.ExifWriter
 import be.elbejjati.camera.model.Journal
-import be.elbejjati.camera.model.Palette
 import be.elbejjati.camera.model.Recipe
 import be.elbejjati.camera.model.Roll
 import be.elbejjati.camera.model.RollSheet
@@ -187,10 +186,10 @@ class Darkroom(private val fusion: Fusion, private val exif: ExifWriter, private
         }
     }
 
+    /** Une image développée garde les couleurs du téléphone : ce sont celles du viseur. */
     private fun colors(reading: Reading, burst: RawBurst): FloatArray {
-        val announced = reading.colors ?: return NEUTRAL
-        val better = burst.sensor.palette?.improve(announced) ?: announced
-        return if (burst.developed) Palette.instead(announced, better) else better
+        val announced = reading.colors?.takeIf { !burst.developed } ?: return NEUTRAL
+        return burst.sensor.palette?.improve(announced) ?: announced
     }
 
     private fun Fusion.Negative.print(sheet: RollSheet, recipe: Recipe): ByteArray {

@@ -134,7 +134,7 @@ Tout cela se décide dans `ScreenState.zoomed`.
 - **Elle a aussi sa clarté.** Le milieu de l'image est aussi clair que dans le viseur : la photo ressemble à ce qu'on a vu, et suit
   la correction d'exposition. En HDR Auto, une scène sombre remonte de la moitié de ce qui lui manque.
 - **Les couleurs d'un RAW viennent du capteur.** La matrice que le Xperia joint à chaque image est trop douce. `Palette` la mélange à
-  moitié avec celles qu'il annonce pour deux lumières de référence.
+  moitié avec celles qu'il annonce pour deux lumières de référence. Une image entière garde celles du téléphone, qui sont aussi celles du viseur.
 - **Une lampe garde sa couleur.** Une couleur saturée est déduite des deux autres. Seul ce qui sature en entier devient blanc.
 
 ## Comparer

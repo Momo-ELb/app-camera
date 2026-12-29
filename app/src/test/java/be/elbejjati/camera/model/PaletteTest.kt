@@ -20,8 +20,6 @@ class PaletteTest {
 
     private fun assertClose(expected: Matrix, actual: Matrix, within: Float) = assertArrayEquals(expected.toArray(), actual.toArray(), within)
 
-    private fun assertClose(why: String, expected: Matrix, actual: Matrix) = assertArrayEquals(why, expected.toArray(), actual.toArray(), 0f)
-
     private fun gray(light: FloatArray) = (sees * light).let { seen -> FloatArray(3) { seen[it] / seen[1] } }
 
     @Test
@@ -57,18 +55,6 @@ class PaletteTest {
         val broken = Palette(KnownLight(6504f, flat, flat), KnownLight(2856f, flat, Matrix(FloatArray(9))))
         val announced = floatArrayOf(2f, 1f, 1.6f) + vivid.toArray()
         assertArrayEquals(announced, broken.improve(announced), 0f)
-    }
-
-    @Test
-    fun `une image que le téléphone a développée passe de ses couleurs aux plus justes`() {
-        val gains = floatArrayOf(2f, 1f, 1.6f)
-        val soft = same.towards(vivid, 0.4f)
-        val change = Palette.instead(gains + soft.toArray(), gains + vivid.toArray())
-        assertArrayEquals("les gains y sont déjà", floatArrayOf(1f, 1f, 1f), change.copyOf(3), 0f)
-        assertClose(vivid, Matrix(change.copyOfRange(3, 12)) * soft, 0.0001f)
-        assertClose(same, Matrix(Palette.instead(gains + soft.toArray(), gains + soft.toArray()).copyOfRange(3, 12)), 0.0001f)
-        val flat = gains + FloatArray(9) { 1f }
-        assertClose("impossible à défaire : rien ne change", same, Matrix(Palette.instead(flat, gains + vivid.toArray()).copyOfRange(3, 12)))
     }
 
     @Test

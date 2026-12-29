@@ -362,8 +362,8 @@ class Shooter(
     /** L'objectif qui a pris cette image : sur la caméra combinée, il change avec le zoom. */
     private fun part(reading: Reading): CameraSpec = reading.lens?.let(lensSpec) ?: spec
 
-    /** Une image développée se lit comme celle d'un capteur, avec les vraies couleurs de l'objectif qui l'a prise. */
-    private fun sensor(reading: Reading) = part(reading).raw.let { raw -> if (developed) spec.developed(streams.format)?.copy(palette = raw?.palette) else raw }
+    /** Une image développée se lit comme celle d'un capteur dont les couleurs sont déjà posées. */
+    private fun sensor(reading: Reading) = if (developed) spec.developed(streams.format) else part(reading).raw
 
     private fun aim(reading: Reading) = part(reading).let { LensAim(it.id, reading.zoom * spec.exactFocal / it.exactFocal) }
 
