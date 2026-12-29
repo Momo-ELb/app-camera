@@ -4,8 +4,8 @@ namespace fusion {
 namespace {
 
 /** Part du détail fin toujours gardée : une image sans aucun grain paraît peinte. Très bruitée, elle en garde bien moins. */
-constexpr float LEFT = .3f;
-constexpr float GRAINY = 4e-4f;
+constexpr float LEFT = .4f;
+constexpr float GRAINY = 2e-3f;
 
 /** Lumière en dessous de laquelle la racine carrée n'égalise plus le bruit. */
 constexpr float DARK = .002f;

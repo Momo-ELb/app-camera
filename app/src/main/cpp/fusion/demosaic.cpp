@@ -32,7 +32,8 @@ struct Decoder {
 
 /**
  * Une couleur qui sature ne dit plus sa vraie lumière : elle vaut au moins la moyenne des deux autres. Sans cela, un nuage trop
- * clair deviendrait rose, et le tour du soleil, vert.
+ * clair deviendrait rose, et le tour du soleil, vert. La correction commence un peu avant la limite : au bord d'un reflet, le vert
+ * est déjà trop bas, et le liseré serait violet.
  */
 void mend(Picture& picture, const std::array<float, 3>& gains, const Crew& crew) {
     std::array<float, 3> top{};
@@ -43,7 +44,7 @@ void mend(Picture& picture, const std::array<float, 3>& gains, const Crew& crew)
             float *r = planes[0]->row(y), *g = planes[1]->row(y), *b = planes[2]->row(y);
             for (int x = 0; x < picture.width(); ++x) {
                 const float red = r[x], green = g[x], blue = b[x];
-                const auto mended = [](float value, float share, float others) { return value + std::max(others - value, 0.f) * std::clamp((share - .96f) * 30, 0.f, 1.f); };
+                const auto mended = [](float value, float share, float others) { return value + std::max(others - value, 0.f) * std::clamp((share - .85f) * 7.5f, 0.f, 1.f); };
                 r[x] = mended(red, red * top[0], .5f * (green + blue));
                 g[x] = mended(green, green * top[1], .5f * (red + blue));
                 b[x] = mended(blue, blue * top[2], .5f * (red + green));
