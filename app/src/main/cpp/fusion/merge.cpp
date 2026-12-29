@@ -12,8 +12,11 @@ constexpr float DOUBT = 4;
 constexpr float OTHER = 2.2f;
 constexpr float DIFFERENT = 4.2f;
 
-/** Le même écart pour un carré seul, bien plus incertain : au-delà, c'est un point brillant que sa fenêtre ne voit pas. */
-constexpr float SPARK = 3;
+/**
+ * Le même écart pour un carré seul, bien plus incertain : au-delà, c'est un point brillant que sa fenêtre ne voit pas. Le bruit ne
+ * va jusque-là qu'une fois sur deux mille.
+ */
+constexpr float SPARK = 5;
 
 /** Part du blanc où un pixel commence à saturer, puis ne dit plus rien. */
 constexpr float FULL_FROM = .86f;
