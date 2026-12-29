@@ -7,9 +7,21 @@ import android.os.HandlerThread
 import android.os.Process
 import android.os.SystemClock
 import be.elbejjati.camera.model.CodeHit
+import be.elbejjati.camera.model.ContrastWatch
 import be.elbejjati.camera.model.Face
+import be.elbejjati.camera.model.Glance
+import be.elbejjati.camera.model.MotionMeter
+import be.elbejjati.camera.model.ShutterRule
+import be.elbejjati.camera.model.YuvPlanes
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * Lumière que la caméra mesure, pour savoir quelle vitesse la scène permet.
+ *
+ * @param brightness en EV à 100 ISO. @param lowestIso sensibilité la plus basse de l'objectif.
+ */
+data class Metering(val brightness: Float? = null, val aperture: Float = 0f, val lowestIso: Int = 0)
 
 /** Regarde les images du viseur sur son propre fil, à un rythme qui ménage la batterie, et dit ce qu'il y voit. */
 class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
@@ -19,14 +31,26 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
 
     @Volatile
     var lookout = Lookout()
+
+    @Volatile
+    var metering = Metering()
     private var nextFaces = 0L
     private var nextCodes = 0L
+    private var nextScene = 0L
     private var seenFace = 0L
     private var seenCode = 0L
+    private val glances = ArrayDeque<Glance>()
+    private var contrast = ContrastWatch()
+    private var shutter = ShutterRule()
 
     fun watch(reader: ImageReader) = reader.setOnImageAvailableListener(::look, handler)
 
-    fun forget() = handler.post { _sight.value = Sight() }
+    fun forget() = handler.post {
+        glances.clear()
+        contrast = ContrastWatch()
+        shutter = ShutterRule()
+        _sight.value = Sight()
+    }
 
     private fun look(reader: ImageReader) {
         val image = try {
@@ -44,14 +68,16 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
         val before = _sight.value
         val wantFaces = wanted.faces && now >= nextFaces
         val wantCodes = wanted.codes && now >= nextCodes
-        if (!wantFaces && !wantCodes) {
-            _sight.value = Sight(before.faces.takeIf { wanted.faces }.orEmpty(), before.code.takeIf { wanted.codes })
-            return
-        }
-        val planes = image.yuv()
-        val found = if (wantFaces) faces(faces.find(planes, wanted.rotation), before.faces, now) else before.faces
-        val code = if (wantCodes) code(codes.find(planes), before.code, now) else before.code
-        _sight.value = Sight(found.takeIf { wanted.faces }.orEmpty(), code.takeIf { wanted.codes })
+        val wantScene = wanted.scene && now >= nextScene
+        val planes = if (wantFaces || wantCodes || wantScene) image.yuv() else null
+        val found = if (planes != null && wantFaces) faces(faces.find(planes, wanted.rotation), before.faces, now) else before.faces
+        val code = if (planes != null && wantCodes) code(codes.find(planes), before.code, now) else before.code
+        val scene = if (planes != null && wantScene) scene(planes, image.timestamp, now) else before.scene
+        _sight.value = Sight(
+            faces = found.takeIf { wanted.faces }.orEmpty(),
+            code = code.takeIf { wanted.codes },
+            scene = scene.takeIf { wanted.scene } ?: Scene(),
+        )
     }
 
     /** Un visage qui cligne ou se tourne disparaît un instant : on garde sa place un court moment. */
@@ -67,12 +93,27 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
         return found ?: before.takeIf { now - seenCode < KEEP_CODE_MS }
     }
 
+    /** Un mouvement se mesure entre deux images séparées d'un dixième de seconde : plus proches, il serait trop petit. */
+    private fun scene(planes: YuvPlanes, time: Long, now: Long): Scene {
+        nextScene = now + SCENE_MS
+        val glance = planes.glance(time)
+        while (glances.size > 1 && time - glances[1].timeNs >= APART_NS) glances.removeFirst()
+        val old = glances.firstOrNull()?.takeIf { time - it.timeNs in APART_NS..TOO_OLD_NS }
+        glances += glance
+        val light = metering
+        val subject = old?.let { MotionMeter.between(it, glance) }?.subject ?: 0f
+        return Scene(contrast.next(glance), shutter.next(subject, light.brightness, light.aperture, light.lowestIso))
+    }
+
     private companion object {
         const val FACES_MS = 80L
         const val IDLE_FACES_MS = 250L
         const val ATTENTIVE_MS = 2_000L
         const val KEEP_FACE_MS = 350L
         const val CODES_MS = 160L
+        const val SCENE_MS = 90L
+        const val APART_NS = 90_000_000L
+        const val TOO_OLD_NS = 400_000_000L
 
         /** Un essai sur deux est en négatif : il faut patienter plus qu'un tour avant de dire que le code est parti. */
         const val KEEP_CODE_MS = 900L

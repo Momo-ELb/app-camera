@@ -8,6 +8,7 @@ import be.elbejjati.camera.model.Face
 import be.elbejjati.camera.model.Format
 import be.elbejjati.camera.model.GeoPoint
 import be.elbejjati.camera.model.Lens
+import be.elbejjati.camera.model.Recipe
 import be.elbejjati.camera.model.SensorBox
 import be.elbejjati.camera.model.SensorPoint
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +26,9 @@ data class Subject(val face: SensorBox, val eyes: SensorBox)
  * Réglages communs au viseur et à la photo. Ils changent sans rouvrir la caméra.
  *
  * @param torch niveau de la lampe, ou null si elle est éteinte.
+ * @param shutterNs durée de pose imposée, ou null pour laisser faire le téléphone.
+ * @param ready garder les dernières images RAW en mémoire, pour photographier sans attendre. Cela consomme : l'app s'en passe
+ * quand rien ne peut être photographié.
  */
 data class Controls(
     val zoom: Float = 1f,
@@ -33,12 +37,26 @@ data class Controls(
     val torch: Int? = null,
     val lockExposure: Boolean = false,
     val subject: Subject? = null,
+    val shutterNs: Long? = null,
+    val ready: Boolean = false,
 )
 
-/** Ce que l'app cherche dans l'image, et le sens du téléphone, sans lequel un visage couché passe inaperçu. */
-data class Lookout(val faces: Boolean = false, val codes: Boolean = false, val rotation: Int = 0)
+/**
+ * Ce que l'app cherche dans l'image, et le sens du téléphone, sans lequel un visage couché passe inaperçu.
+ *
+ * @param scene lire la lumière et le mouvement, pour le mode Auto.
+ */
+data class Lookout(val faces: Boolean = false, val codes: Boolean = false, val rotation: Int = 0, val scene: Boolean = false)
 
-data class Sight(val faces: List<Face> = emptyList(), val code: CodeHit? = null)
+/**
+ * Ce que la scène demande à la photo.
+ *
+ * @param contrast une seule pose ne montre pas à la fois le clair et le sombre.
+ * @param shutterNs un sujet bouge : durée de pose qui le fige, ou null quand le téléphone choisit bien tout seul.
+ */
+data class Scene(val contrast: Boolean = false, val shutterNs: Long? = null)
+
+data class Sight(val faces: List<Face> = emptyList(), val code: CodeHit? = null, val scene: Scene = Scene())
 
 enum class Trouble { IN_USE, DISABLED, FAILED }
 
@@ -64,8 +82,9 @@ data class CameraState(
 /**
  * @param rotation sens de la photo, en degrés dans le sens des aiguilles d'une montre.
  * @param fresh la lumière vient de changer : une image déjà en mémoire ne convient pas.
+ * @param recipe rendu du mode Auto, ou null pour la photo simple et rapide que le téléphone compresse lui-même.
  */
-data class PhotoRequest(val rotation: Int, val place: GeoPoint? = null, val fresh: Boolean = false)
+data class PhotoRequest(val rotation: Int, val place: GeoPoint? = null, val fresh: Boolean = false, val recipe: Recipe? = null)
 
 /** Une photo prête à être enregistrée, avec ses informations déjà écrites dedans. */
 class Taken(val jpeg: ByteArray, val millis: Long)

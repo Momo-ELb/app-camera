@@ -102,7 +102,7 @@ class CameraViewModel @Inject constructor(
         }
         viewModelScope.launch {
             engine.sight.collect { sight ->
-                screen.edit { copy(face = Face.follow(sight.faces, face), code = sight.code) }
+                screen.edit { copy(face = Face.follow(sight.faces, face), code = sight.code, scene = sight.scene) }
                 notes.code(sight.code)
             }
         }

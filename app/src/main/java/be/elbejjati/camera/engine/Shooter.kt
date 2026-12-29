@@ -12,12 +12,17 @@ import android.media.Image
 import android.media.ImageReader
 import android.os.Handler
 import android.view.Surface
+import be.elbejjati.camera.model.AutoPlan
+import be.elbejjati.camera.model.Format
 import be.elbejjati.camera.model.GeoPoint
+import be.elbejjati.camera.model.Pose
+import be.elbejjati.camera.model.RawCrop
 import be.elbejjati.camera.model.SensorPoint
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Semaphore
@@ -34,6 +39,7 @@ class Shooter(
     private val session: CameraCaptureSession,
     private val streams: Streams,
     private val spec: CameraSpec,
+    private val lensSpec: (String) -> CameraSpec,
     private val executor: Executor,
     private val frames: Handler,
     private val onReading: (Reading) -> Unit,
@@ -62,20 +68,28 @@ class Shooter(
     init {
         streams.photo?.setOnImageAvailableListener({ reader -> reader.bytes()?.let(::deliver) }, frames)
         streams.burst?.setOnImageAvailableListener({ reader -> reader.next()?.let { image -> onBurst?.invoke(image) ?: image.close() } }, frames)
+        streams.ring?.let { ring ->
+            streams.raw?.setOnImageAvailableListener({ reader ->
+                val room = ring.makeRoom()
+                reader.next()?.let { image -> if (room) ring.add(image) else image.close() }
+            }, frames)
+        }
     }
 
     /** Les photos arrivent dans l'ordre où elles ont été demandées. */
     private fun deliver(jpeg: ByteArray) = executor.execute { waiting.removeFirstOrNull()?.complete(jpeg) }
 
     fun control(wanted: Controls) {
+        // Des images gardées avant une pause montreraient une scène passée.
+        if (controls.ready && !wanted.ready) streams.ring?.clear()
         controls = wanted
         refresh()
     }
 
     private fun refresh() {
         // Pendant une rafale, l'app ne cherche rien dans l'image : le téléphone garde ses forces pour les photos.
-        val more = if (onBurst != null) streams.burst else streams.sight
-        val targets = listOfNotNull(streams.preview, more?.surface)
+        val more = if (onBurst != null) listOf(streams.burst) else listOf(streams.sight, streams.raw.takeIf { controls.ready })
+        val targets = listOf(streams.preview) + more.mapNotNull { it?.surface }
         ask("viseur") { session.setSingleRepeatingRequest(requests.preview(device, controls, spot, targets), executor, Watcher()) }
     }
 
@@ -108,9 +122,8 @@ class Shooter(
 
     private suspend fun take(request: PhotoRequest, onShutter: () -> Unit): ByteArray {
         awaitSharp()
-        val flash = controls.torch == null && controls.flash != FlashUse.OFF && spec.hasFlash
-        if (flash) measureFlash()
-        val instant = spec.instantPhoto && !flash && !request.fresh
+        if (flashes) measureFlash()
+        val instant = spec.instantPhoto && !flashes && !request.fresh
         val jpeg = CompletableDeferred<ByteArray>()
         val target = checkNotNull(streams.photo).surface
         // Une image déjà en mémoire ne peut pas aussi servir au viseur.
@@ -128,6 +141,85 @@ class Shooter(
         } finally {
             waiting -= jpeg
         }
+    }
+
+    /**
+     * Prend de quoi faire une photo du mode Auto : les images RAW déjà en mémoire, puis des poses courtes si la scène est
+     * contrastée. Le viseur continue.
+     *
+     * @param onShutter appelé dès que l'image est choisie : elle date de l'appui.
+     * @return null si la caméra n'a pas de quoi le faire maintenant.
+     */
+    suspend fun auto(request: PhotoRequest, contrast: Boolean, format: Format, onShutter: () -> Unit): RawBurst? {
+        val ring = streams.ring?.takeIf { controls.ready && !flashes } ?: return null
+        asked.update { it + 1 }
+        try {
+            val known = moment(ring, request.fresh) ?: return null
+            val newest = known.last()
+            val part = newest.lens?.let(lensSpec) ?: spec
+            val sensor = part.raw ?: return null
+            val plan = AutoPlan.of(newest.pose ?: return null, contrast, part.poses)
+            val before = ring.borrow(known.takeLast(plan.frames))
+            var burst: RawBurst? = null
+            try {
+                if (before.isEmpty()) return null
+                onShutter()
+                val after = if (plan.briefs.isEmpty()) emptyList() else briefs(ring, plan.briefs)
+                val zoom = newest.zoom * spec.exactFocal / part.exactFocal
+                burst = RawBurst(before + after, sensor, RawCrop.of(sensor.size, format, zoom), streams.retain())
+            } finally {
+                // Interrompue avant la fin, la photo rend ses images.
+                if (burst == null) before.forEach { it.image.release() }
+            }
+            return burst
+        } finally {
+            asked.update { it - 1 }
+        }
+    }
+
+    /** Le flash demande sa propre photo. */
+    private val flashes: Boolean get() = controls.torch == null && controls.flash != FlashUse.OFF && spec.hasFlash
+
+    /** Les images qui montrent la scène à l'instant de l'appui, nettes si possible, de la plus ancienne à la plus récente. */
+    private suspend fun moment(ring: Ring<Image>, fresh: Boolean): List<Reading>? {
+        val pressed = ring.times().lastOrNull() ?: 0
+        fun known() = ring.times().mapNotNull(recent::get).filter { !it.brief && it.pose != null && it.timestamp != null }
+        fun sharp() = known().filter { it.sharpness != Sharpness.SEARCHING && (!fresh || it.timestamp!! > pressed) }
+        // Le focus automatique est peut-être en route : une demi-seconde d'attente vaut mieux qu'une photo floue.
+        val patience = if (fresh) FRESH_MS else SHARP_MS
+        if (sharp().size < if (fresh) FRESH_IMAGES else 1) withTimeoutOrNull(patience) { ring.await { sharp().size >= if (fresh) FRESH_IMAGES else 1 } }
+        return sharp().ifEmpty { known() }.ifEmpty { null }
+    }
+
+    /** Une photo ne mêle que des images du même objectif. Le zoom ne les change pas : le capteur donne toujours tout son champ. */
+    private fun Ring<Image>.borrow(readings: List<Reading>): List<RawFrame> {
+        val same = readings.filter { it.lens == readings.last().lens }.associateBy { it.timestamp }
+        return take(same.keys.filterNotNull()).map { image ->
+            val reading = same.getValue(image.value.timestamp)
+            RawFrame(image, reading, reading.pose!!.amount.toFloat())
+        }
+    }
+
+    /** Sans réponse, la photo se fait avec les images de l'appui : elle existe déjà. */
+    private suspend fun briefs(ring: Ring<Image>, poses: List<Pose>): List<RawFrame> {
+        val target = checkNotNull(streams.raw).surface
+        val started = MutableStateFlow(emptyList<Long>())
+        val lost = MutableStateFlow(0)
+        val watcher = object : Watcher() {
+            override fun onCaptureStarted(session: CameraCaptureSession, request: CaptureRequest, timestamp: Long, frameNumber: Long) = started.update { it + timestamp }
+            override fun onCaptureFailed(session: CameraCaptureSession, request: CaptureRequest, failure: CaptureFailure) = lost.update { it + 1 }
+        }
+        val series = poses.map { requests.brief(device, controls, spot, it, target) }
+        ask("poses courtes") { session.captureBurstRequests(series, executor, watcher) }
+        withTimeoutOrNull(BRIEF_MS) {
+            combine(started, lost) { times, gone -> times.size + gone >= poses.size }.first { it }
+            ring.await { started.value.all { it in ring.times() && it in recent } }
+        }
+        return ring.take(started.value).mapNotNull { image ->
+            val reading = recent[image.value.timestamp]
+            val pose = reading?.pose
+            if (pose == null) null.also { image.release() } else RawFrame(image, reading, pose.amount.toFloat())
+        }.sortedByDescending { it.amount }
     }
 
     /** L'image passe à [onImage], qui doit la fermer. */
@@ -231,6 +323,11 @@ class Shooter(
         const val FOCUS_MS = 2_500L
         const val EXPOSURE_MS = 800L
         const val SHARP_MS = 500L
+        const val FRESH_MS = 900L
+
+        /** Images à attendre quand la lumière vient de changer : de quoi réduire le bruit sans faire patienter. */
+        const val FRESH_IMAGES = 4
+        const val BRIEF_MS = 700L
         const val FLASH_START_MS = 400L
         const val FLASH_MS = 2_000L
         const val TRIGGER_MS = 1_000L

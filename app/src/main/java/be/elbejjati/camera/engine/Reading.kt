@@ -2,6 +2,7 @@ package be.elbejjati.camera.engine
 
 import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureResult
+import be.elbejjati.camera.model.Pose
 import kotlin.math.ln
 import kotlin.math.roundToInt
 
@@ -17,6 +18,36 @@ class Reading(val frame: Long, private val result: CaptureResult, private val fo
     val focalMm: Float? get() = result[CaptureResult.LENS_FOCAL_LENGTH]
     val lens: String? get() = result[CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID]
     val distance: Float? get() = result[CaptureResult.LENS_FOCUS_DISTANCE]
+    val zoom: Float get() = result[CaptureResult.CONTROL_ZOOM_RATIO] ?: 1f
+
+    val pose: Pose?
+        get() {
+            val nanos = exposureNs?.takeIf { it > 0 } ?: return null
+            return Pose(nanos, iso?.takeIf { it > 0 } ?: return null)
+        }
+
+    /** Pose courte, prise pour les hautes lumières : elle ne montre pas ce que montre le viseur. */
+    val brief: Boolean get() = result.request.tag == Requests.BRIEF
+
+    /**
+     * Couleurs de la scène selon le téléphone : trois gains, celui du vert valant 1, puis la matrice du capteur vers le sRGB, ligne
+     * par ligne.
+     */
+    val colors: FloatArray?
+        get() {
+            val gains = result[CaptureResult.COLOR_CORRECTION_GAINS] ?: return null
+            val matrix = result[CaptureResult.COLOR_CORRECTION_TRANSFORM] ?: return null
+            val green = (gains.greenEven + gains.greenOdd) / 2
+            if (green <= 0 || gains.red <= 0 || gains.blue <= 0) return null
+            return FloatArray(COLORS) { index ->
+                when (index) {
+                    0 -> gains.red / green
+                    1 -> 1f
+                    2 -> gains.blue / green
+                    else -> matrix.getElement((index - CHANNELS) % CHANNELS, (index - CHANNELS) / CHANNELS).toFloat()
+                }
+            }
+        }
 
     val sharpness: Sharpness
         get() = when {
@@ -54,5 +85,7 @@ class Reading(val frame: Long, private val result: CaptureResult, private val fo
         const val NANOS = 1e9
         const val BASE_ISO = 100.0
         const val HALVES = 2
+        const val CHANNELS = 3
+        const val COLORS = CHANNELS + CHANNELS * CHANNELS
     }
 }

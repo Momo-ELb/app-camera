@@ -15,6 +15,8 @@ import be.elbejjati.camera.model.Format
 import be.elbejjati.camera.model.Lens
 import be.elbejjati.camera.model.LensRole
 import be.elbejjati.camera.model.Pixels
+import be.elbejjati.camera.model.PoseLimits
+import be.elbejjati.camera.model.RawSensor
 import be.elbejjati.camera.model.Sizes
 
 /** Ce qu'une caméra annonce, réduit à ce que l'app utilise. */
@@ -59,6 +61,15 @@ class CameraSpec(val id: String, private val info: CameraCharacteristics) {
     /** La lampe a plusieurs puissances. */
     val torchStrength: Boolean = torchLevels > 1 && CaptureRequest.FLASH_STRENGTH_LEVEL in requestKeys
 
+    /** On peut imposer la vitesse et laisser le téléphone régler l'ISO. */
+    val shutterPriority: Boolean = CameraMetadata.CONTROL_AE_PRIORITY_MODE_SENSOR_EXPOSURE_TIME_PRIORITY in
+        info[CameraCharacteristics.CONTROL_AE_AVAILABLE_PRIORITY_MODES]?.toSet().orEmpty()
+
+    val poses: PoseLimits = PoseLimits(
+        nanos = info[CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE]?.let { it.lower..it.upper } ?: DEFAULT_NANOS,
+        iso = info[CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE]?.let { it.lower..it.upper } ?: DEFAULT_ISO,
+    )
+
     /** Une image déjà en mémoire peut servir de photo : elle date de l'appui, pas d'après. */
     val instantPhoto: Boolean = CaptureRequest.CONTROL_ENABLE_ZSL in requestKeys
 
@@ -70,10 +81,25 @@ class CameraSpec(val id: String, private val info: CameraCharacteristics) {
         ?.filter { it.upper == PREVIEW_RATE }?.minByOrNull { if (it.lower < SLOWEST_RATE) PREVIEW_RATE else it.lower }
     val rateInSession: Boolean = CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE in sessionKeys
 
+    /** Champ entier de l'objectif, en focale équivalente non arrondie : deux objectifs se comparent au pixel près. */
+    val exactFocal: Float
+
     init {
         val length = info[CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS]?.firstOrNull() ?: 0f
         val sensor = info[CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE]
         focal = Focal.equivalent(length, sensor?.width ?: 0f, sensor?.height ?: 0f).takeIf { it > 0 } ?: DEFAULT_FOCAL
+        exactFocal = Focal.exact(length, sensor?.width ?: 0f, sensor?.height ?: 0f).takeIf { it > 0 } ?: focal.toFloat()
+    }
+
+    /** Ce que montrent les images RAW, ou null si la caméra n'en donne pas que l'app sache lire. */
+    val raw: RawSensor? = if (has(CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_RAW)) sensor() else null
+
+    private fun sensor(): RawSensor? {
+        val size = map?.getOutputSizes(ImageFormat.RAW_SENSOR).pixels().maxByOrNull { it.area } ?: return null
+        val mosaic = MOSAICS[info[CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT]] ?: return null
+        val white = info[CameraCharacteristics.SENSOR_INFO_WHITE_LEVEL] ?: return null
+        val black = info[CameraCharacteristics.SENSOR_BLACK_LEVEL_PATTERN]?.let { pattern -> (0 until 4).map { pattern.getOffsetForIndex(it % 2, it / 2) }.average() } ?: 0.0
+        return RawSensor(size, mosaic, black.toFloat(), white.toFloat())
     }
 
     private val photos = map?.getOutputSizes(ImageFormat.JPEG).pixels()
@@ -123,5 +149,16 @@ class CameraSpec(val id: String, private val info: CameraCharacteristics) {
 
         /** Assez fin pour lire un QR code à bout de bras. */
         const val SIGHT_WIDTH = 960
+
+        val DEFAULT_NANOS = 100_000L..100_000_000L
+        val DEFAULT_ISO = 100..1600
+
+        /** Rouge 0, vert 1, bleu 2. */
+        val MOSAICS = mapOf(
+            CameraMetadata.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_RGGB to listOf(0, 1, 1, 2),
+            CameraMetadata.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GRBG to listOf(1, 0, 2, 1),
+            CameraMetadata.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_GBRG to listOf(1, 2, 0, 1),
+            CameraMetadata.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT_BGGR to listOf(2, 1, 1, 0),
+        )
     }
 }

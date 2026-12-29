@@ -25,6 +25,8 @@ import be.elbejjati.camera.data.SystemTime
 import be.elbejjati.camera.engine.BlazeFaceFinder
 import be.elbejjati.camera.engine.Camera2Engine
 import be.elbejjati.camera.engine.CameraEngine
+import be.elbejjati.camera.engine.Darkroom
+import be.elbejjati.camera.engine.Fusion
 import be.elbejjati.camera.engine.Watchman
 import be.elbejjati.camera.engine.ZxingCodeFinder
 import be.elbejjati.camera.model.ExifWriter
@@ -50,11 +52,15 @@ annotation class Lasting
 object CameraModule {
     @Provides
     @Singleton
-    fun engine(@ApplicationContext context: Context): CameraEngine = Camera2Engine(
-        manager = context.getSystemService(CameraManager::class.java),
-        watchman = Watchman(BlazeFaceFinder(context), ZxingCodeFinder()),
-        exif = ExifWriter(Build.MANUFACTURER, Build.MODEL, "${context.applicationInfo.loadLabel(context.packageManager)} ${BuildConfig.VERSION_NAME}"),
-    )
+    fun engine(@ApplicationContext context: Context): CameraEngine {
+        val exif = ExifWriter(Build.MANUFACTURER, Build.MODEL, "${context.applicationInfo.loadLabel(context.packageManager)} ${BuildConfig.VERSION_NAME}")
+        return Camera2Engine(
+            manager = context.getSystemService(CameraManager::class.java),
+            watchman = Watchman(BlazeFaceFinder(context), ZxingCodeFinder()),
+            darkroom = Darkroom(Fusion(), exif),
+            exif = exif,
+        )
+    }
 
     @Provides
     @Singleton

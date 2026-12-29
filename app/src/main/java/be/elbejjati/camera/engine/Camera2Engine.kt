@@ -12,7 +12,9 @@ import be.elbejjati.camera.model.CameraInfo
 import be.elbejjati.camera.model.ExifWriter
 import be.elbejjati.camera.model.Format
 import be.elbejjati.camera.model.Lens
+import be.elbejjati.camera.model.Recipe
 import be.elbejjati.camera.model.SensorPoint
+import be.elbejjati.camera.model.ShotInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
@@ -44,7 +46,7 @@ import kotlin.math.roundToInt
  * La caméra du téléphone. L'écran dit ce qu'il veut ; une seule boucle, sur un seul fil, ouvre, ferme et rouvre pour y
  * arriver. Deux demandes ne se croisent donc jamais.
  */
-class Camera2Engine(manager: CameraManager, private val watchman: Watchman, private val exif: ExifWriter) : CameraEngine {
+class Camera2Engine(manager: CameraManager, private val watchman: Watchman, private val darkroom: Darkroom, private val exif: ExifWriter) : CameraEngine {
     private val handler = handler("camera", Process.THREAD_PRIORITY_URGENT_DISPLAY)
     private val frames = handler("frames", Process.THREAD_PRIORITY_DISPLAY)
     private val executor = Executor { handler.post(it) }
@@ -67,8 +69,14 @@ class Camera2Engine(manager: CameraManager, private val watchman: Watchman, priv
     /** Flux en service. Ceux de la session précédente y restent jusqu'à ce que la suivante soit ouverte. */
     private val used = ArrayList<Streams>()
 
-    /** Ce que chaque caméra a répondu, pour ne pas lui redemander si elle sait tout remplir à la fois. */
-    private val complete = HashMap<Pair<String, Format>, Boolean>()
+    /** Une session, pour une caméra et un format. */
+    private data class Attempt(val id: String, val format: Format, val layout: Layout)
+
+    /** Celles que la caméra a refusées, pour ne pas les lui redemander. */
+    private val refused = HashSet<Attempt>()
+
+    /** Celles pendant lesquelles elle est tombée : à éviter jusqu'à la prochaine ouverture de l'app. */
+    private val suspects = HashSet<Attempt>()
     private var failures = 0
 
     private val _state = MutableStateFlow(CameraState())
@@ -93,6 +101,7 @@ class Camera2Engine(manager: CameraManager, private val watchman: Watchman, priv
 
     override fun open() {
         active.value = true
+        scope.launch { suspects.clear() }
     }
 
     override fun close() {
@@ -135,12 +144,36 @@ class Camera2Engine(manager: CameraManager, private val watchman: Watchman, priv
     }
 
     override suspend fun photo(request: PhotoRequest, onShutter: () -> Unit): Taken = withContext(dispatcher) {
+        val shooter = shooter { it.photo }
+        request.recipe?.let { auto(shooter, request, it, onShutter) } ?: simple(shooter, request, onShutter)
+    }
+
+    /** La photo que le téléphone traite et compresse lui-même. */
+    private suspend fun simple(shooter: Shooter, request: PhotoRequest, onShutter: () -> Unit): Taken {
         var millis = System.currentTimeMillis()
-        val jpeg = shooter { it.photo }.photo(request) {
+        val jpeg = shooter.photo(request) {
             millis = System.currentTimeMillis()
             onShutter()
         }
-        Taken(jpeg, millis)
+        return Taken(jpeg, millis)
+    }
+
+    /** @return null si l'app ne peut pas faire sa propre photo maintenant : celle du téléphone la remplace. */
+    private suspend fun auto(shooter: Shooter, request: PhotoRequest, recipe: Recipe, onShutter: () -> Unit): Taken? {
+        val aim = aim.value ?: return null
+        val size = aim.camera.photos[aim.format] ?: return null
+        val focal = focal()
+        var millis = 0L
+        val burst = shooter.auto(request, sight.value.scene.contrast, aim.format) {
+            millis = System.currentTimeMillis()
+            onShutter()
+        } ?: return null
+        return try {
+            Taken(darkroom.photo(burst, recipe, size, ShotInfo(millis, request.rotation, focal = focal, place = request.place)), millis)
+        } catch (failed: CameraFailure) {
+            Log.w(TAG, "Photo Auto impossible", failed)
+            null
+        }
     }
 
     override fun burst(request: PhotoRequest, speed: StateFlow<BurstSpeed?>, onFrame: () -> Unit): Flow<Taken> = channelFlow {
@@ -186,7 +219,7 @@ class Camera2Engine(manager: CameraManager, private val watchman: Watchman, priv
     /** Une panne passe souvent toute seule : on réessaie avant d'en parler, puis on attend un geste ou que la caméra se libère. */
     private suspend fun recover(id: String, trouble: Trouble) {
         // Un pilote qui tombe a peut-être trop de flux à remplir : on lui en demandera moins la prochaine fois.
-        if (trouble == Trouble.FAILED) complete.keys.filter { it.first == id }.forEach { complete[it] = false }
+        if (trouble == Trouble.FAILED) used.lastOrNull()?.let { suspects += Attempt(id, it.format, it.layout) }
         if (trouble != Trouble.DISABLED && failures++ < QUIET_TRIES) {
             delay(AGAIN_MS)
             return
@@ -198,7 +231,7 @@ class Camera2Engine(manager: CameraManager, private val watchman: Watchman, priv
     private suspend fun sessions(device: CameraDevice, spec: CameraSpec) {
         combine(surface, aim, bursting) { surface, aim, bursting ->
             val format = aim?.takeIf { it.camera.id == spec.id }?.format
-            if (surface == null || format == null) null else Triple(surface, format, bursting && complete[spec.id to format] != true)
+            if (surface == null || format == null) null else Triple(surface, format, bursting && !whole(spec, format).first().burst)
         }.distinctUntilChanged().collectLatest { wanted ->
             wanted?.let { (surface, format, burst) -> serve(device, spec, surface, format, burst) }
         }
@@ -233,39 +266,44 @@ class Camera2Engine(manager: CameraManager, private val watchman: Watchman, priv
 
     private suspend fun start(device: CameraDevice, spec: CameraSpec, surface: Surface, format: Format, burst: Boolean): Shooter {
         val parameters = ask("paramètres de session") { Requests(spec).session(device) }
-        for (layout in layouts(spec, format, burst)) {
+        for (layout in if (burst) listOf(Layout.BURST) else whole(spec, format)) {
             val streams = Streams(layout, surface, spec, format)
-            if (layout == Layout.ALL && !device.accepts(streams, executor, parameters)) {
-                complete[spec.id to format] = false
+            // Les plus simples marchent partout : inutile de poser la question.
+            if (layout < Layout.PHOTO && !device.accepts(streams, executor, parameters)) {
+                refused += Attempt(spec.id, format, layout)
                 streams.close()
                 continue
             }
             try {
                 val session = device.session(streams.outputs(), executor, parameters)
-                if (layout == Layout.ALL) complete[spec.id to format] = true
                 closeUsed()
                 used += streams
                 filled.value = surface
                 streams.sight?.let(watchman::watch)
-                return Shooter(device, session, streams, spec, executor, frames, ::read)
-            } catch (refused: SessionRefused) {
-                Log.w(TAG, "Session $layout refusée", refused)
-                complete[spec.id to format] = false
+                return Shooter(device, session, streams, spec, catalog::spec, executor, frames, ::read)
+            } catch (no: SessionRefused) {
+                Log.w(TAG, "Session $layout refusée", no)
+                refused += Attempt(spec.id, format, layout)
                 streams.close()
             }
         }
         throw CameraFailure(Trouble.FAILED, "aucune session possible")
     }
 
-    /** Tout à la fois si la caméra le peut. Sinon, la rafale a sa propre session, et le viseur s'arrête un instant pour y passer. */
-    private fun layouts(spec: CameraSpec, format: Format, burst: Boolean): List<Layout> = when {
-        spec.burstSize(format) == null -> listOf(Layout.PHOTO)
-        complete[spec.id to format] == false -> listOf(if (burst) Layout.BURST else Layout.PHOTO)
-        else -> listOf(Layout.ALL, if (burst) Layout.BURST else Layout.PHOTO)
+    /**
+     * Les sessions qui montrent le viseur et photographient, de la plus complète à la plus simple. Si la meilleure ne prépare pas la
+     * rafale, celle-ci a sa propre session, et le viseur s'arrête un instant pour y passer.
+     */
+    private fun whole(spec: CameraSpec, format: Format): List<Layout> = Layout.entries.filter { layout ->
+        val attempt = Attempt(spec.id, format, layout)
+        layout.photo && layout.fits(spec, format) && (layout == Layout.PHOTO || attempt !in refused && attempt !in suspects)
     }
 
     private fun read(reading: Reading) {
         failures = 0
+        // Une pose courte n'est pas ce que montre le viseur.
+        if (reading.brief) return
+        aim.value?.camera?.id?.let { watchman.metering = Metering(reading.brightness, reading.aperture ?: 0f, catalog.spec(reading.lens ?: it).poses.iso.first) }
         _state.update {
             it.copy(
                 live = true,

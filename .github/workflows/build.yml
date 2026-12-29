@@ -122,6 +122,32 @@ jobs:
           name: apk
           path: out/
 
+  engine:
+    # Le moteur d'assemblage, sans Android : ses tests avec les détecteurs d'erreurs de mémoire et de concurrence, puis clang-tidy.
+    # SonarQube Community ne lit pas le C++.
+    name: moteur C++
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Tests
+        run: |
+          # Le détecteur de concurrence de g++ ne supporte pas l'espace d'adresses très dispersé des noyaux récents.
+          sudo sysctl vm.mmap_rnd_bits=28
+          for check in address,undefined thread; do
+            cmake -S app/src/main/cpp -B "build-$check" -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+              -DCMAKE_CXX_FLAGS="-fsanitize=$check -fno-omit-frame-pointer"
+            cmake --build "build-$check" -j"$(nproc)"
+            ctest --test-dir "build-$check" --output-on-failure
+          done
+
+      - name: clang-tidy
+        run: |
+          cmake -S app/src/main/cpp -B build-tidy -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+          clang-tidy --version
+          clang-tidy --quiet -p build-tidy app/src/main/cpp/fusion/*.cpp app/src/main/cpp/tools/*.cpp app/src/test/cpp/*.cpp
+
   e2e:
     # Les vraies apps, sur les caméras de l'émulateur : de vraies photos pour l'une, le diagnostic complet pour l'autre.
     name: e2e ${{ matrix.module }}
@@ -184,7 +210,7 @@ jobs:
 
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [build, e2e]
+    needs: [build, engine, e2e]
     runs-on: ubuntu-latest
     permissions:
       contents: write

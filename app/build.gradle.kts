@@ -71,6 +71,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // Le moteur d'assemblage du mode Auto est en C++ : sur douze millions de pixels et dix images, Kotlin serait trop lent.
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true

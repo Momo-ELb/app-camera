@@ -1,0 +1,77 @@
+package be.elbejjati.camera.engine
+
+import android.graphics.Bitmap
+import be.elbejjati.camera.model.HdrLevel
+import be.elbejjati.camera.model.RawCrop
+import be.elbejjati.camera.model.RawSensor
+import be.elbejjati.camera.model.Rendering
+import java.nio.ByteBuffer
+
+/**
+ * Une image RAW à assembler.
+ *
+ * @param stride octets d'une ligne à la suivante.
+ * @param exposure lumière enregistrée, dans une unité commune à la rafale.
+ * @param preference chance de servir de référence : 0 pour jamais, 1 pour l'instant de l'appui.
+ */
+class RawShot(val pixels: ByteBuffer, val stride: Int, val exposure: Float, val preference: Float)
+
+/** Bruit attendu d'une image : variance = shot × lumière + read, en part du blanc. */
+class RawNoise(val shot: Float, val read: Float)
+
+/** Le moteur d'assemblage, écrit en C++ dans `src/main/cpp`. */
+class Fusion {
+    /**
+     * Aligne et assemble une rafale. Les images peuvent être rendues à la caméra dès que la fonction rend la main.
+     *
+     * @param colors gains du rouge, du vert et du bleu, puis la matrice vers le sRGB, ligne par ligne.
+     */
+    fun assemble(shots: List<RawShot>, sensor: RawSensor, noise: RawNoise, colors: FloatArray): Negative {
+        val address = assemble(
+            images = Array(shots.size) { shots[it].pixels },
+            strides = IntArray(shots.size) { shots[it].stride },
+            exposures = FloatArray(shots.size) { shots[it].exposure },
+            preferences = FloatArray(shots.size) { shots[it].preference },
+            sensor = intArrayOf(sensor.size.width, sensor.size.height, *sensor.mosaic.toIntArray()),
+            levels = floatArrayOf(sensor.black, sensor.white, noise.shot, noise.read),
+            colors = colors,
+        )
+        return Negative(address)
+    }
+
+    /** Une rafale assemblée. Elle occupe de la mémoire que Kotlin ne voit pas : il faut la fermer. */
+    inner class Negative internal constructor(private var address: Long) : AutoCloseable {
+        private val facts = describe(address)
+
+        /** Rang de l'image de référence dans la rafale. */
+        val reference: Int get() = facts[0].toInt()
+
+        /** Lumière la plus forte que la rafale sait mesurer, le blanc de la référence valant 1. */
+        val limit: Float get() = facts[1]
+
+        /** Tire une photo de la taille de [into]. */
+        fun develop(colors: FloatArray, hdr: HdrLevel, rendering: Rendering, crop: RawCrop, into: Bitmap) {
+            check(address != 0L) { "Négatif déjà fermé" }
+            develop(address, colors, hdr.ordinal, rendering.ordinal, 0f, intArrayOf(crop.left, crop.top, crop.width, crop.height), into)
+        }
+
+        override fun close() {
+            if (address != 0L) close(address)
+            address = 0
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private external fun assemble(images: Array<ByteBuffer>, strides: IntArray, exposures: FloatArray, preferences: FloatArray, sensor: IntArray, levels: FloatArray, colors: FloatArray): Long
+    private external fun describe(negative: Long): FloatArray
+
+    @Suppress("LongParameterList")
+    private external fun develop(negative: Long, colors: FloatArray, hdr: Int, look: Int, exposure: Float, crop: IntArray, bitmap: Bitmap)
+    private external fun close(negative: Long)
+
+    private companion object {
+        init {
+            System.loadLibrary("camera_fusion")
+        }
+    }
+}

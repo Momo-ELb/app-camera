@@ -6,6 +6,7 @@ import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.params.MeteringRectangle
 import android.view.Surface
+import be.elbejjati.camera.model.Pose
 import be.elbejjati.camera.model.SensorBox
 import be.elbejjati.camera.model.SensorPoint
 import kotlin.math.roundToInt
@@ -33,6 +34,21 @@ class Requests(private val spec: CameraSpec) {
             more()
         }.build()
 
+    /**
+     * Une pose courte, faite juste après l'appui. Elle part du modèle du viseur : celui des photos rend d'abord une image déjà en
+     * mémoire, et toute la série est décalée d'un cran (docs/XPERIA-1-VIII.md).
+     */
+    fun brief(device: CameraDevice, controls: Controls, spot: SensorPoint?, pose: Pose, target: Surface) =
+        device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+            addTarget(target)
+            common(controls.copy(shutterNs = null, lockExposure = false), spot)
+            set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_OFF)
+            set(CaptureRequest.SENSOR_EXPOSURE_TIME, pose.nanos)
+            set(CaptureRequest.SENSOR_SENSITIVITY, pose.iso)
+            set(CaptureRequest.SENSOR_FRAME_DURATION, maxOf(pose.nanos, FRAME_NS))
+            setTag(BRIEF)
+        }.build()
+
     /** Réglages fixés à l'ouverture de la session. */
     fun session(device: CameraDevice): CaptureRequest? =
         if (spec.rateInSession && spec.rate != null) device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply { rate() }.build() else null
@@ -49,6 +65,7 @@ class Requests(private val spec: CameraSpec) {
         if (spec.steadyLens) set(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON)
         rate()
         light(controls)
+        shutter(controls.shutterNs)
         focus(spot)
         areas(controls.subject, spot)
     }
@@ -68,6 +85,15 @@ class Requests(private val spec: CameraSpec) {
         set(CaptureRequest.CONTROL_AE_MODE, mode)
         set(CaptureRequest.FLASH_MODE, if (torch != null) CameraMetadata.FLASH_MODE_TORCH else CameraMetadata.FLASH_MODE_OFF)
         if (torch != null && spec.torchStrength) set(CaptureRequest.FLASH_STRENGTH_LEVEL, torch)
+    }
+
+    /** La vitesse est imposée, et le téléphone règle l'ISO. */
+    private fun CaptureRequest.Builder.shutter(nanos: Long?) {
+        if (!spec.shutterPriority) return
+        val imposed = nanos?.coerceIn(spec.poses.nanos)
+        val mode = if (imposed == null) CameraMetadata.CONTROL_AE_PRIORITY_MODE_OFF else CameraMetadata.CONTROL_AE_PRIORITY_MODE_SENSOR_EXPOSURE_TIME_PRIORITY
+        set(CaptureRequest.CONTROL_AE_PRIORITY_MODE, mode)
+        imposed?.let { set(CaptureRequest.SENSOR_EXPOSURE_TIME, it) }
     }
 
     private fun CaptureRequest.Builder.focus(spot: SensorPoint?) {
@@ -111,9 +137,13 @@ class Requests(private val spec: CameraSpec) {
         return SensorBox(x - size / 2, y - size / 2, x + size / 2, y + size / 2)
     }
 
-    private companion object {
+    companion object {
+        /** Étiquette des poses courtes, pour les reconnaître à l'arrivée. */
+        const val BRIEF = "brief"
+
         /** Taille de la zone de focus autour du doigt, en part de l'image : celle du cadre affiché. */
-        const val FOCUS_SIZE = 0.14f
-        const val EXPOSURE_SIZE = 0.2f
+        private const val FOCUS_SIZE = 0.14f
+        private const val EXPOSURE_SIZE = 0.2f
+        private const val FRAME_NS = 33_333_333L
     }
 }

@@ -6,6 +6,7 @@ import be.elbejjati.camera.engine.Aim
 import be.elbejjati.camera.engine.Controls
 import be.elbejjati.camera.engine.FlashUse
 import be.elbejjati.camera.engine.Lookout
+import be.elbejjati.camera.engine.Scene
 import be.elbejjati.camera.engine.Subject
 import be.elbejjati.camera.model.BurstSpeed
 import be.elbejjati.camera.model.CameraInfo
@@ -113,6 +114,8 @@ data class ScreenState(
     val mark: FocusMark? = null,
     val face: Face? = null,
     val code: CodeHit? = null,
+    /** Ce que la scène demande au mode Auto. */
+    val scene: Scene = Scene(),
     val countdown: Int? = null,
     val burst: BurstState? = null,
     /** Photos prises depuis l'ouverture : l'écran cligne à chaque changement. */
@@ -174,12 +177,20 @@ data class ScreenState(
             torch = flash.torch?.level(camera.torchLevels),
             lockExposure = mark?.settled == true && mark.locks?.exposure == true,
             subject = face?.takeIf { mark == null }?.let { Subject(it.box, it.gaze) },
+            // Une exposition verrouillée ne bouge plus, même si le sujet s'agite.
+            shutterNs = scene.shutterNs.takeIf { mark?.locks?.exposure != true },
+            ready = live && stage == Stage.CAMERA && sheet == null && burst == null,
         )
     }
 
     fun lookout(): Lookout {
         val watching = stage == Stage.CAMERA && burst == null
-        return Lookout(faces = settings.faces && watching, codes = settings.codes && watching && camera?.facing == Facing.BACK, rotation = photoRotation)
+        return Lookout(
+            faces = settings.faces && watching,
+            codes = settings.codes && watching && camera?.facing == Facing.BACK,
+            rotation = photoRotation,
+            scene = watching,
+        )
     }
 
     /** Un second toucher change de caméra, sauf quand le premier a déjà pris une photo. */

@@ -13,6 +13,7 @@ import be.elbejjati.camera.model.BurstSpeed
 import be.elbejjati.camera.model.Facing
 import be.elbejjati.camera.model.Flash
 import be.elbejjati.camera.model.GeoPoint
+import be.elbejjati.camera.model.Recipe
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -99,7 +100,7 @@ class ShutterHandler(
             delay(LIGHT_MS)
         }
         try {
-            val taken = engine.photo(PhotoRequest(now.photoRotation, place, fresh = lit), screen::shot)
+            val taken = engine.photo(PhotoRequest(now.photoRotation, place, fresh = lit, recipe = Recipe()), screen::shot)
             screen.edit { copy(light = null) }
             keeping.launch { keep(taken) }
         } catch (failed: CameraFailure) {

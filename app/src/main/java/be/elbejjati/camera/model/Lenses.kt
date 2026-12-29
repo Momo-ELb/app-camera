@@ -88,11 +88,13 @@ object Focal {
     private const val CLOSE_ENOUGH = 0.03f
     private val CLASSICS = listOf(13, 14, 15, 16, 18, 20, 21, 24, 26, 28, 35, 40, 50, 60, 70, 75, 77, 85, 100, 105, 120, 135, 200)
 
+    /** Focale équivalente telle quelle, ou 0 si le capteur ne donne pas sa taille. */
+    fun exact(focal: Float, width: Float, height: Float): Float = hypot(width, height).let { if (it <= 0f) 0f else focal * FULL_FRAME / it }
+
     /** Une focale à moins de 3 % d'une valeur connue prend cette valeur : 23,5 mm s'affiche 24 mm, comme sur la boîte. */
     fun equivalent(focal: Float, width: Float, height: Float): Int {
-        val diagonal = hypot(width, height)
-        if (diagonal <= 0f) return 0
-        val exact = focal * FULL_FRAME / diagonal
+        val exact = exact(focal, width, height)
+        if (exact <= 0f) return 0
         val classic = CLASSICS.minBy { abs(it - exact) }
         return if (abs(classic - exact) <= exact * CLOSE_ENOUGH) classic else exact.roundToInt()
     }
