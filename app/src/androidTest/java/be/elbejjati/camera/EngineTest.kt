@@ -1,25 +1,37 @@
 package be.elbejjati.camera
 
 import android.Manifest
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.graphics.ImageFormat
 import android.hardware.HardwareBuffer
 import android.hardware.camera2.CameraManager
+import android.media.ExifInterface
 import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
+import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import be.elbejjati.camera.engine.Aim
 import be.elbejjati.camera.engine.Camera2Engine
+import be.elbejjati.camera.engine.Controls
+import be.elbejjati.camera.engine.Darkroom
+import be.elbejjati.camera.engine.Fusion
 import be.elbejjati.camera.engine.Lookout
 import be.elbejjati.camera.engine.PhotoRequest
 import be.elbejjati.camera.engine.Watchman
 import be.elbejjati.camera.model.BurstSpeed
 import be.elbejjati.camera.model.ExifWriter
 import be.elbejjati.camera.model.Format
+import be.elbejjati.camera.model.HdrLevel
+import be.elbejjati.camera.model.Recipe
+import be.elbejjati.camera.model.Rendering
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -33,7 +45,9 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.ByteArrayInputStream
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.sqrt
 
 /**
  * Le moteur seul, sur la caméra de l'émulateur : l'analyse reçoit bien des images. La scène de l'émulateur n'a ni visage ni
@@ -44,6 +58,9 @@ class EngineTest {
     @get:Rule
     val permissions: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.CAMERA)
 
+    /** Durée d'une recherche : un modèle lent laisse à la session le temps de se fermer pendant qu'il lit l'image. */
+    @Volatile
+    private var slowness = 0L
     private val searches = AtomicInteger()
     private val scans = AtomicInteger()
     private val size = MutableStateFlow(0 to 0)
@@ -53,6 +70,8 @@ class EngineTest {
         watchman = Watchman(
             faces = { planes, _ ->
                 size.value = planes.width to planes.height
+                SystemClock.sleep(slowness)
+                planes.light(ByteArray(planes.lightSize))
                 searches.incrementAndGet()
                 emptyList()
             },
@@ -61,6 +80,7 @@ class EngineTest {
                 null
             },
         ),
+        darkroom = Darkroom(Fusion(), ExifWriter("Test", "Test", "Test")),
         exif = ExifWriter("Test", "Test", "Test"),
     )
     private val handler = Handler(HandlerThread("viseur").apply { start() }.looper)
@@ -117,9 +137,79 @@ class EngineTest {
         seesAgain("après la rafale")
     }
 
+    /** Lumière d'une photo réduite à une petite grille, d'une moyenne nulle : deux photos de la même scène se ressemblent. */
+    private fun shape(jpeg: ByteArray): FloatArray {
+        val small = Bitmap.createScaledBitmap(BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size), GRID, GRID, true)
+        val light = FloatArray(GRID * GRID) { small.getPixel(it % GRID, it / GRID).let { color -> 0.3f * Color.red(color) + 0.6f * Color.green(color) + 0.1f * Color.blue(color) } }
+        val mean = light.average().toFloat()
+        return FloatArray(light.size) { light[it] - mean }
+    }
+
+    private fun likeness(a: FloatArray, b: FloatArray): Double {
+        fun product(x: FloatArray, y: FloatArray) = x.indices.sumOf { x[it].toDouble() * y[it] }
+        return product(a, b) / sqrt(product(a, a) * product(b, b))
+    }
+
+    @Test
+    fun laPhotoAutoEstFaiteDesImagesDejaEnMemoire() = runBlocking {
+        engine.look(Lookout(scene = true, rotation = 90))
+        engine.control(Controls(ready = true))
+        // Le temps que la mémoire se remplisse.
+        SystemClock.sleep(1_000)
+        val pressed = SystemClock.elapsedRealtime()
+        var shutter = 0L
+        val auto = engine.photo(PhotoRequest(90, recipe = Recipe())) { shutter = SystemClock.elapsedRealtime() - pressed }.jpeg
+        val done = SystemClock.elapsedRealtime() - pressed
+        Log.i("EngineTest", "Photo Auto : image choisie en $shutter ms, photo finie en $done ms, ${auto.size / 1000} ko")
+        assertTrue("l'image est choisie sans attendre : $shutter ms", shutter < 250)
+        val size = engine.cameras.value!!.run { back ?: front }!!.photos.getValue(Format.FOUR_THIRDS)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeByteArray(auto, 0, auto.size, it) }
+        assertEquals("tous les pixels", size.width to size.height, bounds.outWidth to bounds.outHeight)
+        val exif = ExifInterface(ByteArrayInputStream(auto))
+        assertEquals(ExifInterface.ORIENTATION_ROTATE_90, exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, 0))
+        assertTrue("la pose est inscrite", exif.getAttributeDouble(ExifInterface.TAG_EXPOSURE_TIME, 0.0) > 0)
+        val phone = engine.photo(PhotoRequest(90)).jpeg
+        val alike = likeness(shape(auto), shape(phone))
+        Log.i("EngineTest", "Ressemblance avec la photo du téléphone : $alike")
+        assertTrue("la même scène que la photo du téléphone : $alike", alike > 0.8)
+        seesAgain("après une photo Auto")
+    }
+
+    @Test
+    fun desPhotosAutoSeSuiventSansSePerdre() = runBlocking {
+        engine.look(Lookout(scene = true))
+        engine.control(Controls(ready = true, zoom = 1.6f))
+        SystemClock.sleep(1_000)
+        val recipes = listOf(Recipe(HdrLevel.OFF), Recipe(HdrLevel.STRONG, Rendering.CONTRASTED), Recipe(), Recipe())
+        val photos = recipes.map { recipe ->
+            async { engine.photo(PhotoRequest(0, recipe = recipe)) }.also { SystemClock.sleep(120) }
+        }
+        val sizes = withTimeout(BURST_MS) { photos.map { it.await().jpeg.size } }
+        assertTrue("$sizes", sizes.all { it > 10_000 })
+        // Quitter pendant qu'une photo se développe ne la perd pas.
+        val last = async { engine.photo(PhotoRequest(0, recipe = Recipe())) }
+        delay(60)
+        engine.close()
+        assertTrue(withTimeout(BURST_MS) { last.await() }.jpeg.size > 10_000)
+    }
+
+    @Test
+    fun fermerPendantUneRechercheNeFaitRienTomber() = runBlocking {
+        slowness = 70
+        repeat(8) {
+            seesAgain("tour $it")
+            engine.close()
+            withTimeout(OPEN_MS) { engine.state.first { state -> !state.live } }
+            engine.open()
+            withTimeout(OPEN_MS) { engine.state.first { state -> state.live } }
+        }
+        seesAgain("à la fin")
+    }
+
     private companion object {
         const val OPEN_MS = 30_000L
         const val SIGHT_MS = 15_000L
         const val BURST_MS = 40_000L
+        const val GRID = 24
     }
 }

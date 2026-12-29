@@ -36,7 +36,10 @@ project(":app") {
             // que JaCoCo ne mesure pas ici. Tout le reste est couvert par les tests JVM.
             property(
                 "sonar.coverage.exclusions",
-                listOf("Camera2Engine", "CameraOpener", "CameraCatalog", "CameraSpec", "Shooter", "Streams", "Requests", "Reading", "BurstRun", "Watchman", "Lookouts")
+                listOf(
+                    "Camera2Engine", "CameraOpener", "CameraCatalog", "CameraSpec", "Shooter", "Streams", "Requests", "Reading", "BurstRun", "Watchman", "Lookouts",
+                    "Darkroom", "Fusion", "RawBurst",
+                )
                     .joinToString(",") { "src/main/java/**/engine/$it.kt" } +
                     listOf("PhotoStore", "MotionSource", "PlaceSource", "Feedback").joinToString("") { ",src/main/java/**/data/$it.kt" } +
                     ",src/androidTest/**",

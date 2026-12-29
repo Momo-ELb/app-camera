@@ -43,7 +43,7 @@ class Requests(private val spec: CameraSpec) {
             addTarget(target)
             common(controls.copy(shutterNs = null, lockExposure = false), spot)
             set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_OFF)
-            set(CaptureRequest.SENSOR_EXPOSURE_TIME, pose.nanos)
+            exposure(pose.nanos)
             set(CaptureRequest.SENSOR_SENSITIVITY, pose.iso)
             set(CaptureRequest.SENSOR_FRAME_DURATION, maxOf(pose.nanos, FRAME_NS))
             setTag(BRIEF)
@@ -90,11 +90,13 @@ class Requests(private val spec: CameraSpec) {
     /** La vitesse est imposée, et le téléphone règle l'ISO. */
     private fun CaptureRequest.Builder.shutter(nanos: Long?) {
         if (!spec.shutterPriority) return
-        val imposed = nanos?.coerceIn(spec.poses.nanos)
-        val mode = if (imposed == null) CameraMetadata.CONTROL_AE_PRIORITY_MODE_OFF else CameraMetadata.CONTROL_AE_PRIORITY_MODE_SENSOR_EXPOSURE_TIME_PRIORITY
+        val mode = if (nanos == null) CameraMetadata.CONTROL_AE_PRIORITY_MODE_OFF else CameraMetadata.CONTROL_AE_PRIORITY_MODE_SENSOR_EXPOSURE_TIME_PRIORITY
         set(CaptureRequest.CONTROL_AE_PRIORITY_MODE, mode)
-        imposed?.let { set(CaptureRequest.SENSOR_EXPOSURE_TIME, it) }
+        nanos?.let(::exposure)
     }
+
+    /** Jamais hors de la plage annoncée : une pose trop longue arrête le pilote du Xperia. */
+    private fun CaptureRequest.Builder.exposure(nanos: Long) = set(CaptureRequest.SENSOR_EXPOSURE_TIME, nanos.coerceIn(spec.poses.nanos))
 
     private fun CaptureRequest.Builder.focus(spot: SensorPoint?) {
         val mode = when {

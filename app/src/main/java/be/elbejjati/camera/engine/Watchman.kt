@@ -43,7 +43,11 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
     private var contrast = ContrastWatch()
     private var shutter = ShutterRule()
 
-    fun watch(reader: ImageReader) = reader.setOnImageAvailableListener(::look, handler)
+    /** Regarde le flux d'analyse, tant que la session le garde ouvert. */
+    fun watch(streams: Streams) {
+        // Fermer le lecteur pendant qu'on lit son image libérerait la mémoire sous nos pieds : on retient les flux le temps de la lire.
+        streams.sight?.setOnImageAvailableListener({ reader -> streams.hold()?.use { look(reader) } }, handler)
+    }
 
     fun forget() = handler.post {
         glances.clear()

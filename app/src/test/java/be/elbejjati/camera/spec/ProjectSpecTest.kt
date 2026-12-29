@@ -40,7 +40,13 @@ class ProjectSpecTest {
         assertEquals("la cadence ne s'écrit qu'à un endroit", listOf("Requests.kt"), writers)
         val requests = code.entries.first { it.key.name == "Requests.kt" }.value
         assertEquals(1, Regex("CONTROL_AE_TARGET_FPS_RANGE").findAll(requests).count())
-        assertFalse("aucune pose manuelle avant M4", code.values.any { "SENSOR_EXPOSURE_TIME," in it })
+    }
+
+    @Test
+    fun `étant donné un pilote qui s'arrête sur une pose trop longue, quand l'app en impose une, alors elle reste dans la plage annoncée`() {
+        val writers = code.flatMap { (file, text) -> text.lines().filter { "SENSOR_EXPOSURE_TIME," in it }.map { file.name to it } }
+        assertEquals("la pose ne s'écrit qu'à un endroit", listOf("Requests.kt"), writers.map { it.first })
+        assertTrue("coerceIn(spec.poses.nanos)" in writers.single().second)
     }
 
     @Test
