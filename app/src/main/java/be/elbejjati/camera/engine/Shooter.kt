@@ -73,7 +73,9 @@ class Shooter(
     }
 
     private fun refresh() {
-        val targets = listOfNotNull(streams.preview, streams.burst?.surface?.takeIf { onBurst != null })
+        // Pendant une rafale, l'app ne cherche rien dans l'image : le téléphone garde ses forces pour les photos.
+        val more = if (onBurst != null) streams.burst else streams.sight
+        val targets = listOfNotNull(streams.preview, more?.surface)
         ask("viseur") { session.setSingleRepeatingRequest(requests.preview(device, controls, spot, targets), executor, Watcher()) }
     }
 

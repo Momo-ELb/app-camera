@@ -3,7 +3,9 @@
 ## Essais sur le téléphone
 
 L'émulateur prend de vraies photos, mais il n'a ni les objectifs, ni la touche photo, ni les vitesses du Xperia. Mohamed a
-essayé la 0.1.0 fin décembre 2026 : tout marche, sauf Google Lens, corrigé dans la 0.1.1.
+essayé la 0.1.0 fin décembre 2026 : tout marche, sauf Google Lens, corrigé dans la 0.1.1. Les visages et les QR codes n'ont
+jamais marché avant la 0.1.2 : le viseur n'envoyait aucune image à l'analyse. L'émulateur ne montre ni visage ni QR code, donc
+aucun test ne le voyait ; `EngineTest` compte maintenant les images analysées.
 
 | Essai | Ce qui doit se passer |
 | --- | --- |
@@ -13,7 +15,8 @@ essayé la 0.1.0 fin décembre 2026 : tout marche, sauf Google Lens, corrigé da
 | Approcher un petit objet du principal | Sous 10 cm environ, « Macro » s'affiche et l'image redevient nette sans changer de cadrage |
 | Glisser la réglette d'un bout à l'autre | L'image suit le doigt sans s'arrêter, changements d'objectif compris |
 | Zoomer à 70 mm dans une pièce sombre | L'app dit que le principal remplace le téléobjectif, et propose de l'imposer |
-| Viser un visage, puis plusieurs | Un cadre suit le visage le plus proche du centre, et le focus vise les yeux |
+| Viser un visage, puis plusieurs (0.1.2) | Un cadre suit le visage le plus proche du centre, et le focus vise les yeux |
+| Viser un QR code (0.1.2) | Son contenu s'affiche en bas de l'image, avec de quoi l'ouvrir ou le copier |
 | Selfie dans le noir | L'écran éclaire le visage, puis la photo part |
 | Chaque format, debout et couché | La photo a le bon format et s'affiche dans le bon sens |
 | Téléphone verrouillé, tuile des réglages rapides | L'app s'ouvre par-dessus l'écran verrouillé, sans montrer les photos d'avant |
