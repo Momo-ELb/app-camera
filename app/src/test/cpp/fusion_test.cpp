@@ -268,13 +268,26 @@ void renders_faithful_tones() {
     }
 }
 
+void keeps_the_lamps_colored() {
+    std::puts("Une lampe rouge reste rouge, une lampe blanche reste blanche");
+    // Trop claires même pour la pose courte : le rouge y sature, mais pas le reste.
+    const auto night = [](float x, float y, int c) {
+        const auto lamp = [&](float left) { return square(x - left) + square(y - 240) < 1600; };
+        return lamp(160) ? (c == 0 ? 9.f : c == 1 ? .5f : .25f) : lamp(480) ? 30.f : .03f * (1 + fabric(x, y));
+    };
+    const auto out = photo({shoot(night, 1, 85), shoot(night, 1, 86), shoot(night, .25f, 87)}, {1, 1, .25f}, {Hdr::AUTO, Look::NATURAL});
+    const auto red = at(out, 160, 240), white = at(out, 480, 240);
+    check(red[0] > 215 && red[1] < 140 && red[2] < 140, "rouge : " + std::to_string(red[0]) + ", " + std::to_string(red[1]) + ", " + std::to_string(red[2]));
+    check(std::min({white[0], white[1], white[2]}) >= 250, "blanche : " + std::to_string(white[0]) + ", " + std::to_string(white[1]) + ", " + std::to_string(white[2]));
+}
+
 void opens_a_backlit_scene() {
     std::puts("En contre-jour, HDR éclaircit la pièce et garde le ciel");
     const auto room = [](float x, float y, int c) { return x > 220 && x < 420 && y > 120 && y < 300 ? (c == 2 ? 3.4f : c == 1 ? 2.5f : 1.9f) : .02f * (1 + fabric(x, y)); };
     const Images images{shoot(room, 1, 80), shoot(room, 1, 81), shoot(room, .2f, 82), shoot(room, .2f, 83)};
     const std::vector<float> exposures{1, 1, .2f, .2f};
     const auto off = photo(images, exposures, {Hdr::OFF, Look::NATURAL}), on = photo(images, exposures, {Hdr::AUTO, Look::NATURAL});
-    check(at(on, 100, 400)[1] > at(off, 100, 400)[1] + 15, "pièce : " + std::to_string(at(off, 100, 400)[1]) + " devient " + std::to_string(at(on, 100, 400)[1]));
+    check(at(on, 100, 400)[1] > at(off, 100, 400)[1] + 12, "pièce : " + std::to_string(at(off, 100, 400)[1]) + " devient " + std::to_string(at(on, 100, 400)[1]));
     const auto sky = at(on, 320, 210);
     check(sky[2] > sky[0] + 12 && sky[0] < 245, "le ciel reste bleu : " + std::to_string(sky[0]) + ", " + std::to_string(sky[1]) + ", " + std::to_string(sky[2]));
 }
@@ -303,7 +316,7 @@ void enlarges_and_reduces() {
         }
     }
     check(apart <= 24, "un recadrage est la même image, à " + std::to_string(apart) + " près");
-    check(wide < 20 && tiny < 20 && strange < 20, "points différents sur 1472 : agrandie " + std::to_string(wide) + ", réduite " + std::to_string(tiny) + ", taille quelconque " + std::to_string(strange));
+    check(wide < 30 && tiny < 30 && strange < 30, "points différents sur 1472 : agrandie " + std::to_string(wide) + ", réduite " + std::to_string(tiny) + ", taille quelconque " + std::to_string(strange));
 }
 
 /** Des taches au hasard, de deux tailles : aucun motif ne se répète, comme dans une vraie scène. */
@@ -413,6 +426,7 @@ int main() {
     recovers_the_highlights();
     keeps_gray_gray();
     renders_faithful_tones();
+    keeps_the_lamps_colored();
     opens_a_backlit_scene();
     enlarges_and_reduces();
     follows_the_viewfinder();

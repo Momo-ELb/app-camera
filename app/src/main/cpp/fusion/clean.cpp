@@ -3,8 +3,9 @@
 namespace fusion {
 namespace {
 
-/** Part du détail fin toujours gardée : une image sans aucun grain paraît peinte. */
+/** Part du détail fin toujours gardée : une image sans aucun grain paraît peinte. Très bruitée, elle en garde bien moins. */
 constexpr float LEFT = .3f;
+constexpr float GRAINY = 4e-4f;
 
 /** Lumière en dessous de laquelle la racine carrée n'égalise plus le bruit. */
 constexpr float DARK = .002f;
@@ -75,28 +76,54 @@ void clean(Picture& picture, const Plane<float>& rest, const Noise& noise, const
         }
     });
 
-    // Un détail plus faible que le bruit s'efface, un détail net reste entier.
-    const auto shrink = [&](Plane<float>& image, const Plane<float>& light, float share, float strength, float left) {
+    std::vector<float> places;
+    for (int y = 0; y < rest.height(); y += 16) for (int x = 0; x < rest.width(); x += 16) places.push_back(rest.row(y)[x]);
+    const float usual = rank(places, .6), grainy = .6f * noise.shot * std::min(usual, 10.f);
+
+    // Un détail plus faible que le bruit s'efface, un détail net reste entier. [zoom] dit de combien l'image est réduite, et
+    // [share] la part du bruit du capteur qui s'y trouve, mesurée sur un gris uni.
+    const auto shrink = [&](Plane<float>& image, const Plane<float>& light, int zoom, float share, float left) {
         const Detail detail = split(image, crew);
-        each(crew, height, [&](int y) {
-            const float *s = detail.soft.row(y), *p = detail.power.row(y), *w = rest.near(y / 2), *l = light.row(y);
+        each(crew, image.height(), [&](int y) {
+            const float *s = detail.soft.row(y), *p = detail.power.row(y), *w = rest.near(y * zoom / 2), *l = light.row(y);
             float* i = image.row(y);
-            for (int x = 0; x < width; ++x) {
-                const float expected = share * (noise.shot + noise.read / (square(l[x]) + DARK)) * w[std::min(x / 2, rest.width() - 1)];
-                i[x] = s[x] + (i[x] - s[x]) * std::max(1 - strength * expected / (p[x] + 1e-10f), left);
+            for (int x = 0; x < image.width(); ++x) {
+                const float expected = share * (noise.shot + noise.read / (square(l[x]) + DARK)) * w[std::min(x * zoom / 2, rest.width() - 1)];
+                i[x] = s[x] + (i[x] - s[x]) * std::max(1 - expected / (p[x] + 1e-10f), left);
             }
         });
     };
-    shrink(luma, luma, .13f, 1.1f, LEFT);
+    const float left = LEFT / (1 + grainy / GRAINY);
+    shrink(luma, luma, 1, .15f, left);
+
+    // Le grain plus gros se retire sur des images réduites. Seul ce qui change revient dans la grande : elle reste nette. Un tiers
+    // de ce bruit suffit : au-delà, ce sont les matières qui s'en vont.
+    const auto coarser = [&](auto self, Plane<float>& image, int zoom, float share) -> void {
+        const Plane<float> before = half(image, crew);
+        Plane<float> after = half(image, crew);
+        if (zoom < 4) self(self, after, 2 * zoom, share * .25f);
+        shrink(after, before, zoom, share, left);
+        each(crew, after.height(), [&](int y) {
+            const float* b = before.row(y);
+            float* a = after.row(y);
+            for (int x = 0; x < after.width(); ++x) a[x] -= b[x];
+        });
+        crew.rows(image.height(), [&](int from, int to) {
+            std::vector<float> change(image.width());
+            for (int y = from; y < to; ++y) {
+                enlarge(after, 2, y, change.data(), image.width());
+                float* i = image.row(y);
+                for (int x = 0; x < image.width(); ++x) i[x] += change[x];
+            }
+        });
+    };
+    coarser(coarser, luma, 2, .025f);
 
     // Couleur : lissée à demi-taille, en suivant les contours de la clarté.
     const Plane<float> small = half(luma, crew);
-    std::vector<float> places;
-    for (int y = 0; y < rest.height(); y += 16) for (int x = 0; x < rest.width(); x += 16) places.push_back(rest.row(y)[x]);
-    const float grainy = .6f * noise.shot * std::min(rank(places, .6), 10.f);
     const Guide guide(small, 4, grainy + 5e-6f, crew);
     for (Plane<float>* color : {&picture.red, &picture.blue}) {
-        shrink(*color, luma, .5f, 2.2f, 0);
+        shrink(*color, luma, 1, 1.1f, 0);
         const Guided fit = guide.fit(half(*color, crew));
         crew.rows(height, [&](int from, int to) {
             std::vector<float> slope(width), offset(width);
@@ -115,7 +142,7 @@ void clean(Picture& picture, const Plane<float>& rest, const Noise& noise, const
     }
 
     // Dans le noir complet, la couleur n'est que du bruit, et les tons l'amplifieraient : elle s'efface.
-    const float black = 9 * (noise.read * rank(places, .6) + square(.5f * STEP));
+    const float black = 9 * (noise.read * usual + square(.5f * STEP));
     each(crew, height, [&](int y) {
         float *r = picture.red.row(y), *g = picture.green.row(y), *b = picture.blue.row(y);
         const float* l = luma.row(y);
