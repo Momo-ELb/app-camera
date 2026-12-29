@@ -170,6 +170,7 @@ class Camera2Engine(
         val aim = aim.value ?: return null
         val size = aim.camera.photos[aim.format] ?: return null
         val focal = focal()
+        val seen = watchman.middle
         var millis = 0L
         val burst = shooter.auto(request, sight.value.scene.contrast) {
             millis = System.currentTimeMillis()
@@ -178,7 +179,7 @@ class Camera2Engine(
         val frame = surveyor.frame(burst.aim.lens, burst.aim.zoom)
         val info = ShotInfo(millis, request.rotation, focal = focal, place = request.place)
         return try {
-            Taken(darkroom.photo(burst, recipe, frame, ViewPart.of(aim.format), size, info), millis)
+            Taken(darkroom.photo(burst, recipe, frame, ViewPart.of(aim.format), seen, size, info), millis)
         } catch (failed: CameraFailure) {
             Log.w(TAG, "Photo Auto impossible", failed)
             null

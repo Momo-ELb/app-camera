@@ -101,19 +101,15 @@ def develop(tool, burst, folder, out):
         lines.append(f"1 {folder / f'{rank}.raw'}")
     listing_file = folder / "rafale.txt"
     listing_file.write_text(f"{size[1]} {size[0]} {pattern} 0 65535 2e-4 1e-6\n" + " ".join(map(str, gains)) + "\n" + " ".join(map(str, matrix)) + "\n" + "\n".join(lines) + "\n")
-    # Google sous-expose pour garder le ciel : on cherche l'exposition qui donne la même clarté moyenne, pour ne comparer que le reste.
-    gain = 1.0
-    for _ in range(6):
-        done = subprocess.run([tool, listing_file, folder / "sortie.ppm", "auto", "naturel", f"gain={gain:.3f}"], capture_output=True, text=True, check=True)
-        ours = cv2.imread(str(folder / "sortie.ppm"))
-        gap = light(google) / light(ours)
-        if abs(gap - 1) < 0.04:
-            break
-        gain = float(np.clip(gain * gap**1.6, 0.05, 24))
+    # Google sous-expose pour garder le ciel : tout ce que ses images mesurent compte. L'app part d'une clarté moyenne, celle du viseur ;
+    # ici, c'est celle du résultat de Google, pour ne comparer que le reste.
+    seen = light(google) ** (1 / 2.2)
+    done = subprocess.run([tool, listing_file, folder / "sortie.ppm", "auto", "naturel", "gain=4", f"clarte={seen:.3f}"], capture_output=True, text=True, check=True)
+    ours = cv2.imread(str(folder / "sortie.ppm"))
     turn = {3: cv2.ROTATE_180, 5: cv2.ROTATE_90_COUNTERCLOCKWISE, 6: cv2.ROTATE_90_CLOCKWISE}.get(flip)
     if turn is not None:
         ours = cv2.rotate(ours, turn)
-    print(f"{burst} : {len(order)} images, exposition ×{gain:.2f} ; {done.stdout.strip()}", flush=True)
+    print(f"{burst} : {len(order)} images ; {done.stdout.strip()}", flush=True)
     for name, image in (("Google", google), ("app", ours)):
         levels = " ".join(f"{255 * light(image, share) ** (1 / 2.2):.0f}" for share in (1, 5, 25, 50, 75, 95, 99))
         vivid = cv2.cvtColor(cv2.resize(image, None, fx=0.125, fy=0.125, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2LAB).astype(np.float32)[..., 1:] - 128

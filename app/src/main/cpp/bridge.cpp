@@ -136,8 +136,8 @@ JNIEXPORT jfloatArray JNICALL Java_be_elbejjati_camera_engine_Fusion_describe(JN
     return out;
 }
 
-/** @param view les cinq nombres du cadre, puis la partie du viseur à garder. @param bitmap en ARGB_8888 : sa taille est celle de la photo. */
-JNIEXPORT void JNICALL Java_be_elbejjati_camera_engine_Fusion_develop(JNIEnv* env, jobject, jlong handle, jfloatArray colors, jint hdr, jint look, jfloat exposure, jfloatArray view, jobject bitmap) {
+/** @param seen clarté du viseur, de 0 à 1, ou -1. @param view les cinq nombres du cadre, puis la partie du viseur à garder. @param bitmap en ARGB_8888 : sa taille est celle de la photo. */
+JNIEXPORT void JNICALL Java_be_elbejjati_camera_engine_Fusion_develop(JNIEnv* env, jobject, jlong handle, jfloatArray colors, jint hdr, jint look, jfloat seen, jfloatArray view, jobject bitmap) {
     guarded(env, [&] {
         const Negative& n = negative(handle);
         const auto box = floats(env, view);
@@ -152,7 +152,7 @@ JNIEXPORT void JNICALL Java_be_elbejjati_camera_engine_Fusion_develop(JNIEnv* en
             jobject bitmap;
             ~Lock() { AndroidBitmap_unlockPixels(env, bitmap); }
         } lock{env, bitmap};
-        const Style style{static_cast<Hdr>(hdr), static_cast<Look>(look), exposure};
+        const Style style{static_cast<Hdr>(hdr), static_cast<Look>(look), seen};
         develop(n, scene, style, View{frame(box), box[5], box[6]}, static_cast<uint8_t*>(pixels), static_cast<int>(info.width), static_cast<int>(info.height), static_cast<int>(info.stride), developers());
     });
 }

@@ -28,8 +28,11 @@ enum class Look { NATURAL, CONTRASTED };
 struct Style {
     Hdr hdr = Hdr::AUTO;
     Look look = Look::NATURAL;
-    /** Correction demandée, en EV. */
-    float exposure = 0;
+    /**
+     * Clarté du milieu de l'image dans le viseur, de 0 à 1 : la photo ressemble ainsi à ce qu'on a vu, et suit l'exposition que
+     * l'utilisateur a corrigée. Négative si on ne la connaît pas.
+     */
+    float seen = -1;
 };
 
 /** Partie de l'image à garder, en pixels du capteur. Le zoom n'en garde que le milieu. */
@@ -76,7 +79,7 @@ void clean(Picture& picture, const Plane<float>& rest, const Noise& noise, const
 /**
  * Donne à l'image ses couleurs et ses tons, et l'écrit en RGBA. Elle sert de brouillon : son contenu est perdu.
  *
- * @param scale agrandissement déjà fait : un détail y est plus large, et la netteté le suit.
+ * @param scale taille de l'image, comparée à celle du capteur. Agrandie, un détail y est plus large, et la netteté le suit.
  */
 void render(Picture& picture, const Light& light, const Style& style, float scale, uint8_t* out, int stride, const Crew& crew);
 

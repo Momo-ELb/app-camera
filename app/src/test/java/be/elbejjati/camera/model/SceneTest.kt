@@ -12,6 +12,14 @@ import kotlin.random.Random
 
 /** Ce que l'app lit dans une petite image du viseur : la lumière et le mouvement. */
 class SceneTest {
+    @Test
+    fun `la clarté du viseur est celle du milieu de ses pixels`() {
+        fun middle(vararg light: Int) = Glance(0, light.size, 1, ByteArray(light.size) { light[it].toByte() }).middle()
+        assertEquals(51 / 255f, middle(0, 51, 255), 0.001f)
+        assertEquals(1f, middle(255, 255, 255, 3), 0.001f)
+        assertEquals(0f, middle(0, 0, 0, 255), 0.001f)
+    }
+
     private val tenth = 100_000_000L
 
     private fun glance(time: Long = 0, light: (Int, Int) -> Int) = Glance(time, WIDTH, HEIGHT, ByteArray(WIDTH * HEIGHT) { light(it % WIDTH, it / WIDTH).coerceIn(0, 255).toByte() })

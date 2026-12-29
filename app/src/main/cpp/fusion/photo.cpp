@@ -136,7 +136,7 @@ void develop(const Negative& negative, const Light& light, const Style& style, c
     if (picture.width() != width || picture.height() != height) {
         for (Plane<float>* plane : picture.planes()) *plane = resize(*plane, width, height, across, down, crew);
     }
-    render(picture, light, style, 1 / across, out, stride, crew);
+    render(picture, light, style, static_cast<float>(width) / static_cast<float>(crop.width), out, stride, crew);
 }
 
 void develop(const Negative& negative, const Light& light, const Style& style, const View& view, uint8_t* out, int width, int height, int stride, const Crew& crew) {
@@ -166,7 +166,7 @@ void develop(const Negative& negative, const Light& light, const Style& style, c
         const auto [a, b] = edge(static_cast<float>(x) + .5f, static_cast<float>(y) + .5f);
         return {(a - static_cast<float>(crop.left)) / side - .5f, (b - static_cast<float>(crop.top)) / side - .5f};
     }, crew);
-    render(picture, light, style, static_cast<float>(width) * side / static_cast<float>(crop.width), out, stride, crew);
+    render(picture, light, style, static_cast<float>(width) / static_cast<float>(crop.width), out, stride, crew);
 }
 
 }  // namespace fusion

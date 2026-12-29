@@ -1,8 +1,8 @@
 // Développe une rafale depuis un ordinateur, pour juger le mode Auto sans téléphone.
 //
-// Usage : develop_burst rafale.txt sortie.ppm [non|auto|fort] [naturel|contraste] [seule] [gain=4]
+// Usage : develop_burst rafale.txt sortie.ppm [non|auto|fort] [naturel|contraste] [seule] [gain=4] [clarte=0.4]
 // « seule » ne garde que la référence. « gain » est l'exposition qui manque à une rafale volontairement sombre, comme celles de
-// Google : ses hautes lumières comptent alors comme mesurées par des poses courtes.
+// Google : ses hautes lumières comptent alors comme mesurées par des poses courtes. « clarte » est celle du viseur, de 0 à 1.
 // rafale.txt : « largeur hauteur motif noir blanc shot read », puis les trois gains, les neuf valeurs de la matrice, et une
 // ligne « pose fichier » par image RAW en 16 bits. La première est la référence.
 #include <chrono>
@@ -31,7 +31,7 @@ std::vector<uint16_t> read(const std::string& path, size_t count) {
 }  // namespace
 
 int main(int count, char** words) {
-    if (count < 3) return std::cerr << "Usage : develop_burst rafale.txt sortie.ppm [non|auto|fort] [naturel|contraste] [seule] [gain=4]\n", 1;
+    if (count < 3) return std::cerr << "Usage : develop_burst rafale.txt sortie.ppm [non|auto|fort] [naturel|contraste] [seule] [gain=4] [clarte=0.4]\n", 1;
     std::ifstream list(words[1]);
     Sensor sensor{};
     Light light{};
@@ -58,6 +58,7 @@ int main(int count, char** words) {
         if (word == "contraste") style.look = Look::CONTRASTED;
         if (word == "seule") images.resize(1), exposures.resize(1);
         if (word.rfind("gain=", 0) == 0) gain = std::strtof(word.c_str() + 5, nullptr);
+        if (word.rfind("clarte=", 0) == 0) style.seen = std::strtof(word.c_str() + 7, nullptr);
     }
 
     const Crew crew;

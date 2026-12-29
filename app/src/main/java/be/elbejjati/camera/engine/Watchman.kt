@@ -35,6 +35,11 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
     @Volatile
     var metering = Metering()
 
+    /** Clarté du milieu de l'image dans le viseur, de 0 à 1 : la photo Auto la reprend. */
+    @Volatile
+    var middle: Float? = null
+        private set
+
     /** Garder aussi une image plus fine, pour la comparer à une image RAW. */
     @Volatile
     var viewing = false
@@ -60,6 +65,7 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
     fun forget() = handler.post {
         glances.clear()
         view = null
+        middle = null
         contrast = ContrastWatch()
         shutter = ShutterRule()
         _sight.value = Sight()
@@ -114,6 +120,7 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
         while (glances.size > 1 && time - glances[1].timeNs >= APART_NS) glances.removeFirst()
         val old = glances.firstOrNull()?.takeIf { time - it.timeNs in APART_NS..TOO_OLD_NS }
         glances += glance
+        middle = glance.middle()
         val light = metering
         val subject = old?.let { MotionMeter.between(it, glance) }?.subject ?: 0f
         return Scene(contrast.next(glance), shutter.next(subject, light.brightness, light.aperture, light.lowestIso))

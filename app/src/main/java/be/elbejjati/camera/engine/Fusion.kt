@@ -3,9 +3,8 @@ package be.elbejjati.camera.engine
 import android.graphics.Bitmap
 import android.media.Image
 import be.elbejjati.camera.model.Glance
-import be.elbejjati.camera.model.HdrLevel
 import be.elbejjati.camera.model.RawSensor
-import be.elbejjati.camera.model.Rendering
+import be.elbejjati.camera.model.Recipe
 import be.elbejjati.camera.model.ViewFrame
 import be.elbejjati.camera.model.ViewPart
 import java.nio.ByteBuffer
@@ -69,10 +68,11 @@ class Fusion {
         val noise: RawNoise get() = RawNoise(facts[2], facts[3])
         val corners: Float get() = facts[4]
 
-        /** Tire une photo de la taille de [into]. */
-        fun develop(colors: FloatArray, hdr: HdrLevel, rendering: Rendering, frame: ViewFrame, part: ViewPart, into: Bitmap) {
+        /** Tire une photo de la taille de [into]. @param seen clarté du milieu de l'image dans le viseur, de 0 à 1, si on la connaît. */
+        @Suppress("LongParameterList")
+        fun develop(colors: FloatArray, recipe: Recipe, seen: Float?, frame: ViewFrame, part: ViewPart, into: Bitmap) {
             check(address != 0L) { "Négatif déjà fermé" }
-            develop(address, colors, hdr.ordinal, rendering.ordinal, 0f, frame.toArray() + floatArrayOf(part.width, part.height), into)
+            develop(address, colors, recipe.hdr.ordinal, recipe.rendering.ordinal, seen ?: UNKNOWN, frame.toArray() + floatArrayOf(part.width, part.height), into)
         }
 
         override fun close() {
@@ -86,13 +86,15 @@ class Fusion {
     private external fun describe(negative: Long): FloatArray
 
     @Suppress("LongParameterList")
-    private external fun develop(negative: Long, colors: FloatArray, hdr: Int, look: Int, exposure: Float, view: FloatArray, bitmap: Bitmap)
+    private external fun develop(negative: Long, colors: FloatArray, hdr: Int, look: Int, seen: Float, view: FloatArray, bitmap: Bitmap)
 
     @Suppress("LongParameterList")
     private external fun survey(image: ByteBuffer, stride: Int, sensor: IntArray, levels: FloatArray, view: ByteArray, width: Int, height: Int, guess: FloatArray): FloatArray
     private external fun close(negative: Long)
 
     private companion object {
+        const val UNKNOWN = -1f
+
         init {
             System.loadLibrary("camera_fusion")
         }

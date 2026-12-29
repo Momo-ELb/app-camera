@@ -251,14 +251,21 @@ void renders_faithful_tones() {
     std::puts("Le rendu garde un gris gris, un blanc blanc et un noir noir");
     const auto card = [](float x, float, int) { return x < 160 ? 0.f : x < 320 ? .13f : x < 480 ? .5f : 2.f; };
     for (const Hdr hdr : {Hdr::OFF, Hdr::AUTO, Hdr::STRONG}) {
-        const auto out = photo({shoot(card, 1, 70)}, {1}, {hdr, Look::NATURAL, 0});
+        const auto out = photo({shoot(card, 1, 70)}, {1}, {hdr, Look::NATURAL});
         const auto black = at(out, 80, 240), gray = at(out, 240, 240), light = at(out, 400, 240), white = at(out, 560, 240);
         const std::string name = "HDR " + std::to_string(static_cast<int>(hdr)) + " : ";
         check(black[1] < 20 && gray[1] > 90 && gray[1] < 165 && light[1] > gray[1] + 30 && white[1] >= 250, name + std::to_string(black[1]) + ", " + std::to_string(gray[1]) + ", " + std::to_string(light[1]) + ", " + std::to_string(white[1]));
         check(std::abs(gray[0] - gray[1]) <= 3 && std::abs(gray[2] - gray[1]) <= 3, name + "gris neutre");
     }
-    const auto darker = photo({shoot(card, 1, 71)}, {1}, {Hdr::OFF, Look::NATURAL, -1}), brighter = photo({shoot(card, 1, 71)}, {1}, {Hdr::OFF, Look::NATURAL, 1});
-    check(at(darker, 240, 240)[1] + 30 < at(brighter, 240, 240)[1], "la correction d'exposition éclaircit");
+    // Le milieu de cette image est le carton gris : il prend la clarté que montrait le viseur.
+    const auto plain = [](float x, float y, int) { return .13f * (.7f + .6f * fabric(x, y)); };
+    for (const float seen : {.25f, .45f, .7f}) {
+        auto out = photo({shoot(plain, 1, 71)}, {1}, {Hdr::OFF, Look::NATURAL, seen});
+        std::vector<int> greens;
+        for (size_t i = 1; i < out.size(); i += 4) greens.push_back(out[i]);
+        const int middle = rank(greens, .5);
+        check(std::abs(middle - seen * 255) < 10, "clarté du viseur " + std::to_string(std::lround(seen * 255)) + ", de la photo " + std::to_string(middle));
+    }
 }
 
 void opens_a_backlit_scene() {
@@ -266,7 +273,7 @@ void opens_a_backlit_scene() {
     const auto room = [](float x, float y, int c) { return x > 220 && x < 420 && y > 120 && y < 300 ? (c == 2 ? 3.4f : c == 1 ? 2.5f : 1.9f) : .02f * (1 + fabric(x, y)); };
     const Images images{shoot(room, 1, 80), shoot(room, 1, 81), shoot(room, .2f, 82), shoot(room, .2f, 83)};
     const std::vector<float> exposures{1, 1, .2f, .2f};
-    const auto off = photo(images, exposures, {Hdr::OFF, Look::NATURAL, 0}), on = photo(images, exposures, {Hdr::AUTO, Look::NATURAL, 0});
+    const auto off = photo(images, exposures, {Hdr::OFF, Look::NATURAL}), on = photo(images, exposures, {Hdr::AUTO, Look::NATURAL});
     check(at(on, 100, 400)[1] > at(off, 100, 400)[1] + 15, "pièce : " + std::to_string(at(off, 100, 400)[1]) + " devient " + std::to_string(at(on, 100, 400)[1]));
     const auto sky = at(on, 320, 210);
     check(sky[2] > sky[0] + 12 && sky[0] < 245, "le ciel reste bleu : " + std::to_string(sky[0]) + ", " + std::to_string(sky[1]) + ", " + std::to_string(sky[2]));
@@ -276,7 +283,7 @@ void enlarges_and_reduces() {
     std::puts("Au zoom comme en aperçu, la photo montre la même chose");
     const auto scene = [](float x, float y, int c) { return (.1f + .5f * ramp(std::sin(x * .05f) + std::sin(y * .04f), -.5f, .5f)) * (1 - .2f * c); };
     const Negative negative = merge({shoot(scene, 1, 130), shoot(scene, 1, 131)}, {1, 1});
-    const Style style{Hdr::OFF, Look::NATURAL, 0};
+    const Style style{Hdr::OFF, Look::NATURAL};
     const auto whole = print(negative, style, {0, 0, WIDTH, HEIGHT}, WIDTH, HEIGHT);
     // Un recadrage commence n'importe où, même au milieu d'un carré du motif.
     const auto part = print(negative, style, {161, 121, 320, 240}, 320, 240), zoomed = print(negative, style, {160, 120, 320, 240}, WIDTH, HEIGHT);
@@ -362,9 +369,9 @@ void follows_the_viewfinder() {
         // Et la photo montre la même chose que le viseur, lignes redressées.
         const Negative negative = merge({raw}, {1});
         std::vector<uint8_t> out(static_cast<size_t>(WIDTH) * HEIGHT * 4), straight(out.size());
-        develop(negative, PLAIN, {Hdr::OFF, Look::NATURAL, 0}, View{found.frame, .8f, .6f}, out.data(), WIDTH, HEIGHT, WIDTH * 4, crew);
+        develop(negative, PLAIN, {Hdr::OFF, Look::NATURAL}, View{found.frame, .8f, .6f}, out.data(), WIDTH, HEIGHT, WIDTH * 4, crew);
         const auto wanted = shoot([&](float x, float y, int) { return scene((x + .5f - WIDTH * .5f) / half, (y + .5f - HEIGHT * .5f) / half); }, 1, 151);
-        develop(merge({wanted}, {1}), PLAIN, {Hdr::OFF, Look::NATURAL, 0}, Crop{0, 0, WIDTH, HEIGHT}, straight.data(), WIDTH, HEIGHT, WIDTH * 4, crew);
+        develop(merge({wanted}, {1}), PLAIN, {Hdr::OFF, Look::NATURAL}, Crop{0, 0, WIDTH, HEIGHT}, straight.data(), WIDTH, HEIGHT, WIDTH * 4, crew);
         double gap = 0;
         int count = 0;
         for (int y = 12; y < HEIGHT - 12; y += 3) for (int x = 12; x < WIDTH - 12; x += 3, ++count) gap += std::abs(at(out, x, y)[1] - at(straight, x, y)[1]);
@@ -384,9 +391,9 @@ void survives_anything() {
         std::mt19937 random(9);
         for (auto& pixel : wild) pixel = static_cast<uint16_t>(random() & 1023);
         for (const auto& images : {std::vector{dark, dark}, std::vector{full, full}, std::vector{wild, dark}, std::vector{dark, wild}, std::vector{full, wild}}) {
-            photo(images, {1, .25f}, {Hdr::STRONG, Look::CONTRASTED, 0}, width, height);
+            photo(images, {1, .25f}, {Hdr::STRONG, Look::CONTRASTED}, width, height);
         }
-        const auto black = photo({dark, dark}, {1, 1}, {Hdr::AUTO, Look::NATURAL, 0}, width, height), white = photo({full, full}, {1, 1}, {Hdr::AUTO, Look::NATURAL, 0}, width, height);
+        const auto black = photo({dark, dark}, {1, 1}, {Hdr::AUTO, Look::NATURAL}, width, height), white = photo({full, full}, {1, 1}, {Hdr::AUTO, Look::NATURAL}, width, height);
         check(at(black, width / 2, height / 2, width)[1] < 12 && at(white, width / 2, height / 2, width)[1] > 248, std::to_string(width) + " × " + std::to_string(height) + " : noir, blanc et bruit pur");
     }
 }

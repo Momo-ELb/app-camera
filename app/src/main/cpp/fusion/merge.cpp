@@ -12,6 +12,9 @@ constexpr float DOUBT = 4;
 constexpr float OTHER = 2.2f;
 constexpr float DIFFERENT = 4.2f;
 
+/** Le même écart pour un carré seul, bien plus incertain : au-delà, c'est un point brillant que sa fenêtre ne voit pas. */
+constexpr float SPARK = 3;
+
 /** Part du blanc où un pixel commence à saturer, puis ne dit plus rien. */
 constexpr float FULL_FROM = .86f;
 constexpr float FULL_TO = .97f;
@@ -47,6 +50,9 @@ public:
     /** Un pixel du motif, pour toute la ligne : dans la référence, puis dans l'autre image. */
     const float* here(int k) { return here_[slot(last_)].of(k); }
     const float* there(int k) { return there_[slot(last_)].of(k); }
+
+    /** Écart de chaque carré seul, puis de la fenêtre qui l'entoure. */
+    const float* alone() const { return gaps_.data() + static_cast<size_t>(slot(last_)) * cells_; }
 
     void apart(float* out) {
         float* column = column_.data() + HALF;
@@ -128,12 +134,13 @@ void Merger::add(const Shot& shot, const Motion& motion) {
         for (int y = from; y < to; ++y) {
             pair.moveTo(y);
             pair.apart(apart.data());
+            const float* alone = pair.alone();
             grain_.line(width, weight_.height(), y, rise.data());
             const float *ra = pair.here(0), *rb = pair.here(1), *rc = pair.here(2), *rd = pair.here(3);
             const float *oa = pair.there(0), *ob = pair.there(1), *oc = pair.there(2), *od = pair.there(3);
             float *top = sum_.row(2 * y), *bottom = sum_.row(2 * y + 1), *weight = weight_.row(y);
             for (int x = 0; x < width; ++x) {
-                const float gap = apart[x] / rise[x], same = (1 - ramp(gap, OTHER, DIFFERENT)) / (1 + DOUBT * std::max(gap - SAME, 0.f)), full = ramp(highest(ra[x], rb[x], rc[x], rd[x]), FULL_FROM, FULL_TO);
+                const float gap = apart[x] / rise[x], spark = std::max(alone[x] / rise[x] - SPARK, 0.f), same = (1 - ramp(gap, OTHER, DIFFERENT)) / ((1 + DOUBT * std::max(gap - SAME, 0.f)) * (1 + spark)), full = ramp(highest(ra[x], rb[x], rc[x], rd[x]), FULL_FROM, FULL_TO);
                 share[x] = same * (1 - full) * (1 - ramp(highest(oa[x], ob[x], oc[x], od[x]) * exposure, FULL_FROM, FULL_TO)) * exposure;
             }
             if (shot.brief()) {

@@ -16,8 +16,23 @@ class Glance(val timeNs: Long, val width: Int, val height: Int, val light: ByteA
     /** De 0, noir, à 255, blanc. */
     fun at(x: Int, y: Int): Int = light[y * width + x].toInt() and 0xFF
 
+    /** Clarté du milieu de l'image, de 0 à 1 : la moitié des pixels est plus sombre. */
+    fun middle(): Float {
+        val counts = IntArray(LEVELS)
+        for (i in 0 until width * height) counts[light[i].toInt() and 0xFF]++
+        var left = width * height / 2
+        return counts.indices.first { level ->
+            left -= counts[level]
+            left < 0
+        } / (LEVELS - 1f)
+    }
+
     /** Part de l'image dont la lumière est dans cette plage. */
     fun share(range: IntRange): Float = (0 until width * height).count { (light[it].toInt() and 0xFF) in range }.toFloat() / (width * height)
+
+    private companion object {
+        const val LEVELS = 256
+    }
 }
 
 /** Dit si la scène dépasse ce qu'une seule pose peut montrer, sans changer d'avis à chaque image. */

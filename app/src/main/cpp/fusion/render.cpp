@@ -16,11 +16,15 @@ constexpr float WHITE = 2.2f;
 /** Une couleur trop vive pour l'écran doit perdre de sa clarté ou de sa vivacité : part de la seconde. */
 constexpr float PALER = .35f;
 
+/** Netteté des détails moyens, comparée à celle des plus fins. */
+constexpr float LEAVES = .4f;
+
 /** Clarté vers laquelle le milieu de l'image est ramené, en EV autour du gris moyen. */
 constexpr float MIDDLE = -.7f;
 
-/** Une exposition automatique normale demande cet éclaircissement au développement. */
+/** Une exposition automatique normale demande cet éclaircissement au développement ; le viseur peut en demander un autre, à tant d'EV. */
 constexpr float USUAL = 1.35f;
+constexpr float FARTHEST = 4;
 
 /**
  * Jusqu'où le ciel et l'ombre peuvent s'écarter du gris moyen, en EV ; part de l'éclaircissement que l'app ose ; et de combien une
@@ -48,7 +52,7 @@ struct Finish {
 };
 
 Finish finish(const Style& style) {
-    Finish f = style.look == Look::CONTRASTED ? Finish{1.66f, 1.34f, .003f, 1.16f, .75f} : Finish{1.48f, 1.22f, 0, 1.08f, .65f};
+    Finish f = style.look == Look::CONTRASTED ? Finish{1.66f, 1.36f, .003f, 1.25f, .75f} : Finish{1.48f, 1.25f, 0, 1.15f, .65f};
     // Une seule courbe pour toute l'image : avec le même contraste, les ombres se boucheraient.
     if (style.hdr == Hdr::OFF) f.contrast -= .1f, f.black *= .15f;
     return f;
@@ -63,6 +67,12 @@ public:
     /** @param level logarithme en base 2 de la lumière. */
     float operator()(float level) const { return std::max((shape(level) * top_ - black_) * share_, 0.f); }
 
+    /** Le chemin inverse : la lumière qui donne [tone]. */
+    float level(float tone) const {
+        const float v = std::min((tone / share_ + black_) / top_, .98f);
+        return std::log2(bend_ * v / (1 - v)) / contrast_;
+    }
+
 private:
     float shape(float level) const {
         const float v = quickExp2(contrast_ * level);
@@ -70,6 +80,9 @@ private:
     }
     float contrast_, black_, bend_, top_, share_;
 };
+
+/** Du code de l'écran, de 0 à 1, à la lumière. */
+float decode(float x) { return x <= .04045f ? x / 12.92f : std::pow((x + .055f) / 1.055f, 2.4f); }
 
 /** De la lumière au code de l'écran (courbe sRGB). */
 float encode(float x) {
@@ -136,6 +149,38 @@ Base measure(const Plane<float>& level, const Crew& crew) {
     return base;
 }
 
+/** Ce qui change la lumière de toute l'image, une fois choisi. */
+struct Tones {
+    /** Éclaircissement, en EV. */
+    float gain;
+    /** Lumière qui donne le blanc de l'écran. */
+    float white = WHITE;
+    float most = 1;
+    Squeeze sky{}, shade{};
+
+    Tones(float gain, const Base& base, Hdr hdr, float limit) : gain(gain) {
+        if (hdr != Hdr::OFF) {
+            const Range r = range(hdr);
+            sky = {base.bright + gain, r.high}, shade = {-base.dark - gain, -r.low}, most = r.most;
+        }
+        // Sans pose courte, ce que le capteur n'a pas su mesurer est blanc : une photo simple n'a pas de ciel gris.
+        if (hdr == Hdr::OFF || limit <= 1.05f) white = std::clamp(GRAY * std::exp2(sky(std::log2(limit) + gain)) * .98f, .7f, WHITE);
+    }
+};
+
+Tones choose(const Finish& finish, const Base& base, const Style& style, float limit) {
+    const float usual = std::log2(USUAL / GRAY);
+    float gain = usual;
+    if (style.seen >= 0) {
+        // Le blanc dépend de l'éclaircissement, et l'inverse : trois tours suffisent.
+        const float seen = decode(std::clamp(style.seen, .04f, .96f));
+        for (int i = 0; i < 3; ++i) gain = std::clamp(Curve(finish, Tones(gain, base, style.hdr, limit).white).level(seen) - std::log2(GRAY) - base.middle, usual - FARTHEST, usual + FARTHEST);
+    }
+    // Un contre-jour laisse le sujet trop sombre : on remonte l'ensemble, mais jamais jusqu'à effacer l'ambiance.
+    if (style.hdr != Hdr::OFF) gain += std::clamp(-range(style.hdr).lift * (base.middle + gain - MIDDLE), style.seen >= 0 ? 0.f : -.25f, 1.6f);
+    return {gain, base, style.hdr, limit};
+}
+
 /** Bruit fixe et très faible : sans lui, un ciel uni montrerait des bandes. */
 float dither(int x, int y) {
     uint32_t h = static_cast<uint32_t>(x) * 374761393u + static_cast<uint32_t>(y) * 668265263u;
@@ -173,21 +218,8 @@ void render(Picture& picture, const Light& light, const Style& style, float scal
     const Finish f = finish(style);
     const Veil veil = unveil(small, crew);
     const Base base = measure(small, crew);
-    const float usual = std::log2(USUAL / GRAY) + style.exposure;
-    float gain = usual, most = 1;
-    Squeeze sky, shade;
-    if (style.hdr != Hdr::OFF) {
-        const Range r = range(style.hdr);
-        // Un contre-jour laisse le sujet trop sombre : on remonte l'ensemble, mais jamais jusqu'à effacer l'ambiance.
-        gain += std::clamp(-r.lift * (base.middle + usual - style.exposure - MIDDLE), -.25f, 1.6f);
-        sky = {base.bright + gain, r.high};
-        shade = {-base.dark - gain, -r.low};
-        most = r.most;
-    }
-
-    // Sans pose courte, ce que le capteur n'a pas su mesurer est blanc : une photo simple n'a pas de ciel gris.
-    const float white = picture.limit > 1.05f && style.hdr != Hdr::OFF ? WHITE : std::clamp(GRAY * std::exp2(sky(std::log2(picture.limit) + gain)) * .98f, .7f, WHITE);
-    const Curve curve(f, white);
+    const Tones tones = choose(f, base, style, picture.limit);
+    const Curve curve(f, tones.white);
     const float gray = std::log2(GRAY), fullFrom = .84f * picture.limit, fullTo = .99f * picture.limit;
     Plane<float> luma(width, height), soft(width, height);
     crew.rows(height, [&](int from, int to) {
@@ -198,10 +230,10 @@ void render(Picture& picture, const Light& light, const Style& style, float scal
             float *r = picture.red.row(y), *g = picture.green.row(y), *b = picture.blue.row(y), *l = luma.row(y);
             for (int x = 0; x < width; ++x) {
                 seen[x] = std::max(luminance(r[x], g[x], b[x]), 0.f);
-                const float level = quickLog2(veil(seen[x]) + FLOOR), around = slope[x] * level + offset[x], ev = around + gain;
+                const float level = quickLog2(veil(seen[x]) + FLOOR), around = slope[x] * level + offset[x], ev = around + tones.gain;
                 // Le ciel redescend, l'ombre remonte.
-                const float held = ev > 0 ? sky(ev) : shade(ev), rise = std::max(held - ev, 0.f);
-                tone[x] = curve(gray + std::min(held, ev) + rise / std::sqrt(1 + square(rise / most)) + (level - around) * f.detail);
+                const float held = ev > 0 ? tones.sky(ev) : tones.shade(ev), rise = std::max(held - ev, 0.f);
+                tone[x] = curve(gray + std::min(held, ev) + rise / std::sqrt(1 + square(rise / tones.most)) + (level - around) * f.detail);
             }
             for (int x = 0; x < width; ++x) {
                 const float toned = tone[x], k = toned / (seen[x] + 1e-7f);
@@ -225,16 +257,21 @@ void render(Picture& picture, const Light& light, const Style& style, float scal
         }
     });
 
-    blur(luma, soft, std::max(1, static_cast<int>(std::lround(scale))), crew);
+    // Deux finesses : les cheveux, puis les feuilles.
+    const int fine = std::max(1, static_cast<int>(std::lround(scale)));
+    Plane<float> wide(width, height);
+    blur(luma, soft, fine, crew);
+    blur(soft, wide, 3 * fine, crew);
     crew.rows(height, [&](int from, int to) {
         // Des octets pourraient recouvrir n'importe quoi, même ces deux nombres : une copie rassure le compilateur.
         const int end = width;
-        const float strength = f.sharpness * 2;
+        // Un aperçu est trop petit pour montrer ces détails : renforcer les siens le rendrait plus dur que la photo.
+        const float strength = f.sharpness * 2, leaves = f.sharpness * LEAVES * std::min(scale, 1.f);
         for (int y = from; y < to; ++y) {
-            const float *r = picture.red.row(y), *g = picture.green.row(y), *b = picture.blue.row(y), *l = luma.row(y), *s = soft.row(y);
+            const float *r = picture.red.row(y), *g = picture.green.row(y), *b = picture.blue.row(y), *l = luma.row(y), *s = soft.row(y), *w = wide.row(y);
             uint8_t* q = out + static_cast<size_t>(y) * stride;
             for (int x = 0; x < end; ++x) {
-                const float edge = l[x] - s[x], add = std::clamp((edge - std::clamp(edge, -.004f, .004f)) * strength, -.09f, .09f), grain = dither(x, y) + .5f;
+                const float edge = l[x] - s[x], add = std::clamp((edge - std::clamp(edge, -.004f, .004f)) * strength + (s[x] - w[x]) * leaves, -.09f, .09f), grain = dither(x, y) + .5f;
                 const auto byte = [&](float v) { return static_cast<uint8_t>(static_cast<int>(std::clamp((v + add) * 255 + grain, 0.f, 255.f))); };
                 q[4 * x] = byte(r[x]), q[4 * x + 1] = byte(g[x]), q[4 * x + 2] = byte(b[x]), q[4 * x + 3] = 255;
             }

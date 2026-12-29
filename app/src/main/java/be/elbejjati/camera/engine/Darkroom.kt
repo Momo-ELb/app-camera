@@ -31,21 +31,23 @@ class Darkroom(private val fusion: Fusion, private val exif: ExifWriter) {
     /**
      * @param frame où lire dans les images ce que montrait le viseur, et @param part ce qu'en garde le format de la photo.
      * @param size taille de la photo : celle que promet la caméra, même au zoom.
+     * @param seen clarté du milieu de l'image dans le viseur, de 0 à 1.
      * @param info ce qu'on sait de la photo, à part sa pose et sa taille.
      */
-    suspend fun photo(burst: RawBurst, recipe: Recipe, frame: ViewFrame, part: ViewPart, size: Pixels, info: ShotInfo): ByteArray {
+    @Suppress("LongParameterList")
+    suspend fun photo(burst: RawBurst, recipe: Recipe, frame: ViewFrame, part: ViewPart, seen: Float?, size: Pixels, info: ShotInfo): ByteArray {
         val readings = burst.frames.map { it.reading }
         val watch = Stopwatch()
         val negative = burst.use { withContext(assembling) { watch.lap { guarded { assemble(it) } } } }
         return negative.use {
             withContext(developing) {
                 val reading = readings[negative.reference]
-                val jpeg = watch.lap { guarded { print(size) { negative.develop(reading.colors ?: NEUTRAL, recipe.hdr, recipe.rendering, frame, part, it) } } }
+                val jpeg = watch.lap { guarded { print(size) { negative.develop(reading.colors ?: NEUTRAL, recipe, seen, frame, part, it) } } }
                 exif.insert(
                     jpeg,
                     info.copy(
                         width = size.width, height = size.height, exposureNs = reading.exposureNs, iso = reading.iso, aperture = reading.aperture,
-                        focalMm = reading.focalMm, making = story(burst, negative, frame, recipe, watch),
+                        focalMm = reading.focalMm, making = story(burst, negative, frame, seen, recipe, watch),
                     ),
                 )
             }
@@ -73,12 +75,12 @@ class Darkroom(private val fusion: Fusion, private val exif: ExifWriter) {
      * Comment la photo a été faite, pour comprendre un défaut sans avoir le téléphone en main : les images, le bruit mesuré, le cadre,
      * et les durées en millisecondes (réunir, attendre, assembler, attendre, développer).
      */
-    private fun story(burst: RawBurst, negative: Fusion.Negative, frame: ViewFrame, recipe: Recipe, watch: Stopwatch): String {
+    private fun story(burst: RawBurst, negative: Fusion.Negative, frame: ViewFrame, seen: Float?, recipe: Recipe, watch: Stopwatch): String {
         val brief = burst.frames.count { it.reading.brief }
         val times = (listOf(burst.gatheredMs) + watch.laps).joinToString(" ")
-        return "Auto %d+%d images, reference %d, limit %.1f, noise %.1e %.1e x%.1f, lens %s x%.2f, frame %.3f %.3f %.3f %.3f %.3f, %s %s, ms %s".format(
+        return "Auto %d+%d images, reference %d, limit %.1f, noise %.1e %.1e x%.1f, lens %s x%.2f, frame %.3f %.3f %.3f %.3f %.3f, seen %.2f, %s %s, ms %s".format(
             Locale.ROOT, burst.frames.size - brief, brief, negative.reference, negative.limit, negative.noise.shot, negative.noise.read, negative.corners,
-            burst.aim.lens, burst.aim.zoom, frame.scale, frame.x, frame.y, frame.bend, frame.curl, recipe.hdr, recipe.rendering, times,
+            burst.aim.lens, burst.aim.zoom, frame.scale, frame.x, frame.y, frame.bend, frame.curl, seen ?: -1f, recipe.hdr, recipe.rendering, times,
         )
     }
 
