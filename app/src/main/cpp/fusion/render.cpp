@@ -28,6 +28,9 @@ constexpr float LEAVES = .4f;
 /** Clarté vers laquelle le milieu de l'image est ramené, en EV autour du gris moyen. */
 constexpr float MIDDLE = -.7f;
 
+/** Un milieu plus clair que ça, en EV, laisse quand même redescendre le ciel. */
+constexpr float SNOW = 2;
+
 /** Une exposition automatique normale demande cet éclaircissement au développement ; le viseur peut en demander un autre, à tant d'EV. */
 constexpr float USUAL = 1.35f;
 constexpr float FARTHEST = 4;
@@ -161,16 +164,25 @@ struct Tones {
     float gain;
     /** Lumière qui donne le blanc de l'écran. */
     float white = WHITE;
+    /** Clarté du milieu de l'image quand il est clair : la neige ou une feuille blanche ne doivent pas virer au gris. */
+    float pivot = 0;
     float most = 1;
     Squeeze sky, shade;
 
     Tones(float gain, const Base& base, Hdr hdr, float limit) : gain(gain) {
         if (hdr != Hdr::OFF) {
             const Range r = range(hdr);
-            sky = {base.bright + gain, r.high, .5f}, shade = {-base.dark - gain, -r.low, 0}, most = r.most;
+            pivot = std::clamp(base.middle + gain, 0.f, SNOW);
+            sky = {base.bright + gain - pivot, std::max(r.high - pivot, .4f), .5f}, shade = {-base.dark - gain, -r.low, 0}, most = r.most;
         }
         // Sans pose courte, ce que le capteur n'a pas su mesurer est blanc : une photo simple n'a pas de ciel gris.
-        if (hdr == Hdr::OFF || limit <= 1.05f) white = std::clamp(GRAY * std::exp2(sky(std::log2(limit) + gain)) * .98f, .7f, WHITE);
+        if (hdr == Hdr::OFF || limit <= 1.05f) white = std::clamp(GRAY * std::exp2(hold(std::log2(limit) + gain)) * .98f, .7f, WHITE);
+    }
+
+    /** Le ciel redescend, l'ombre remonte. */
+    float hold(float ev) const {
+        const float held = ev > pivot ? pivot + sky(ev - pivot) : ev > 0 ? ev : shade(ev), rise = std::max(held - ev, 0.f);
+        return std::min(held, ev) + rise / std::sqrt(1 + square(rise / most));
     }
 };
 
@@ -240,17 +252,19 @@ void render(Picture& picture, const Light& light, const Style& style, float scal
     Plane<float> luma(width, height), soft(width, height);
     crew.rows(height, [&](int from, int to) {
         std::vector<float> slope(width), offset(width), seen(width), tone(width);
+        // Des copies : le compilateur voit qu'écrire l'image ne les change pas, et calcule huit pixels à la fois.
+        const std::array<Veil, 3> veils{reds, greens, blues};
+        const Tones held = tones;
+        const Curve shape = curve;
         for (int y = from; y < to; ++y) {
             enlarge(base.fit.slope, SMALL, y, slope.data(), width);
             enlarge(base.fit.offset, SMALL, y, offset.data(), width);
             float *r = picture.red.row(y), *g = picture.green.row(y), *b = picture.blue.row(y), *l = luma.row(y);
             for (int x = 0; x < width; ++x) {
-                r[x] = reds(r[x]), g[x] = greens(g[x]), b[x] = blues(b[x]);
+                r[x] = veils[0](r[x]), g[x] = veils[1](g[x]), b[x] = veils[2](b[x]);
                 seen[x] = std::max(luminance(r[x], g[x], b[x]), 0.f);
-                const float level = quickLog2(seen[x] + FLOOR), around = slope[x] * level + offset[x], ev = around + tones.gain;
-                // Le ciel redescend, l'ombre remonte.
-                const float held = ev > 0 ? tones.sky(ev) : tones.shade(ev), rise = std::max(held - ev, 0.f);
-                tone[x] = curve(gray + std::min(held, ev) + rise / std::sqrt(1 + square(rise / tones.most)) + (level - around) * f.detail);
+                const float level = quickLog2(seen[x] + FLOOR), around = slope[x] * level + offset[x];
+                tone[x] = shape(gray + held.hold(around + held.gain) + (level - around) * f.detail);
             }
             for (int x = 0; x < width; ++x) {
                 // Plus c'est clair, plus la couleur s'efface : un blanc reste blanc. Tout près du noir, elle ne veut plus rien dire. La

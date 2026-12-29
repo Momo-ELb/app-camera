@@ -268,6 +268,18 @@ void renders_faithful_tones() {
     }
 }
 
+void keeps_the_snow_white() {
+    std::puts("Une feuille blanche reste blanche, même en HDR");
+    const auto sheet = [](float x, float y, int) { return x > 300 && x < 340 ? .05f : .5f * (.9f + .2f * fabric(x, y)); };
+    for (const Hdr hdr : {Hdr::AUTO, Hdr::STRONG}) {
+        const auto out = photo({shoot(sheet, 1, 72), shoot(sheet, 1, 73)}, {1, 1}, {hdr, Look::NATURAL, .85f});
+        std::vector<int> greens;
+        for (size_t i = 1; i < out.size(); i += 4) greens.push_back(out[i]);
+        const int middle = rank(greens, .5);
+        check(std::abs(middle - 217) < 16, "clarté du viseur 217, de la photo " + std::to_string(middle));
+    }
+}
+
 void keeps_the_lamps_colored() {
     std::puts("Une lampe rouge reste rouge, une lampe blanche reste blanche");
     // Trop claires même pour la pose courte : le rouge y sature, mais pas le reste.
@@ -426,6 +438,7 @@ int main() {
     recovers_the_highlights();
     keeps_gray_gray();
     renders_faithful_tones();
+    keeps_the_snow_white();
     keeps_the_lamps_colored();
     opens_a_backlit_scene();
     enlarges_and_reduces();
