@@ -29,6 +29,7 @@ import be.elbejjati.camera.engine.Lookout
 import be.elbejjati.camera.engine.Outcome
 import be.elbejjati.camera.engine.PhotoRequest
 import be.elbejjati.camera.engine.Surveyor
+import be.elbejjati.camera.engine.Taken
 import be.elbejjati.camera.engine.Trials
 import be.elbejjati.camera.engine.Verdict
 import be.elbejjati.camera.engine.Watchman
@@ -305,19 +306,22 @@ class EngineTest {
         val (back, front) = engine.cameras.value!!
         assumeTrue("le téléphone a deux caméras", back != null && front != null)
         engine.look(Lookout(scene = true))
+        /** L'objectif de cette photo. Sur la caméra avant de l'émulateur, qui en combine deux, il n'a pas le numéro de la caméra. */
+        fun Taken.lens() = Regex("lens (\\S+) x1\\.50").find(story(jpeg))?.groupValues?.get(1)
         for (camera in listOf(front!!, back!!, front)) {
             engine.aim(Aim(camera, Format.FOUR_THIRDS))
             engine.control(Controls(camera = camera.id, ready = true, zoom = 1.5f))
             val asked = SystemClock.elapsedRealtime()
-            val photo = withTimeout(BURST_MS) { engine.photo(PhotoRequest(90, recipe = Recipe())) }.jpeg
+            val photo = withTimeout(BURST_MS) { engine.photo(PhotoRequest(90, recipe = Recipe())) }
             Log.i("EngineTest", "Caméra ${camera.id} : photo faite ${SystemClock.elapsedRealtime() - asked} ms après le changement")
-            assertTrue("${story(photo)}\n${lines.joinToString("\n")}", "lens ${camera.id} x1.50" in story(photo))
-            assertEquals(camera.id, engine.state.value.camera)
+            val now = engine.state.value
+            assertEquals(camera.id, now.camera)
+            assertEquals("${story(photo.jpeg)}\n${lines.joinToString("\n")}", now.lens, photo.lens())
         }
         engine.control(Controls(camera = back.id, zoom = 3f))
         SystemClock.sleep(500)
-        val photo = engine.photo(PhotoRequest(90, recipe = Recipe())).jpeg
-        assertTrue("un réglage destiné à une autre caméra ne change rien : ${story(photo)}", "lens ${front.id} x1.50" in story(photo))
+        val photo = engine.photo(PhotoRequest(90, recipe = Recipe()))
+        assertEquals("un réglage destiné à une autre caméra ne change rien : ${story(photo.jpeg)}", engine.state.value.lens, photo.lens())
         assertTrue("changer de caméra n'est pas une panne : ${pages.written}", pages.written.values.all { it.outcome == Outcome.WORKS })
     }
 

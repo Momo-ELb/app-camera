@@ -64,13 +64,13 @@ class StillTest {
             }
         }
         compose.waitUntil("surface prête", WAIT_MS) { surface != null }
-        val usual = drawn()
         // Un carré rouge au milieu d'un fond bleu.
         send {
             drawColor(Color.BLUE)
             drawRect(WIDTH / 4f, HEIGHT / 4f, WIDTH * 3 / 4f, HEIGHT * 3 / 4f, Paint().apply { color = Color.RED })
         }
         SystemClock.sleep(SHOWN_MS)
+        val usual = drawn()
 
         left = 24f
         awaits("la dernière image reste", Color.RED, Color.BLUE)
