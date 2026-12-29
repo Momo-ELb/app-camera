@@ -3,9 +3,15 @@
 namespace fusion {
 namespace {
 
-/** Part du détail fin toujours gardée : une image sans aucun grain paraît peinte. Très bruitée, elle en garde bien moins. */
-constexpr float LEFT = .4f;
-constexpr float GRAINY = 2e-3f;
+/**
+ * Grain laissé dans la photo, en part du blanc de l'écran : assez fin pour ne pas se voir, assez présent pour que la peau et les
+ * tissus ne paraissent pas peints. Une image qui en a moins n'est pas touchée.
+ */
+constexpr float GRAIN = .006f;
+constexpr float LEAST = .1f;
+
+/** Part du bruit du capteur dans le détail le plus fin de la clarté, mesurée sur un gris uni. */
+constexpr float FINE = .15f;
 
 /** Lumière en dessous de laquelle la racine carrée n'égalise plus le bruit. */
 constexpr float DARK = .002f;
@@ -79,22 +85,25 @@ void clean(Picture& picture, const Plane<float>& rest, const Noise& noise, const
     std::vector<float> places;
     for (int y = 0; y < rest.height(); y += 16) for (int x = 0; x < rest.width(); x += 16) places.push_back(rest.row(y)[x]);
     const float usual = rank(places, .6), grainy = .6f * noise.shot * std::min(usual, 10.f);
+    places.clear();
+    for (int y = 0; y < height; y += 16) for (int x = 0; x < width; x += 16) places.push_back(luma.row(y)[x]);
+    // Le développement amène le milieu de l'image vers 0,4 : c'est ce qui dit de combien il grossira le bruit.
+    const float shown = .4f / std::max(rank(places, .5), .02f) * std::sqrt(FINE * noise.shot * usual), left = std::clamp(GRAIN / shown, LEAST, 1.f);
 
-    // Un détail plus faible que le bruit s'efface, un détail net reste entier. [zoom] dit de combien l'image est réduite, et
-    // [share] la part du bruit du capteur qui s'y trouve, mesurée sur un gris uni.
-    const auto shrink = [&](Plane<float>& image, const Plane<float>& light, int zoom, float share, float left) {
+    // Un détail plus faible que le bruit s'efface, sauf la part [least] ; un détail net reste entier. [zoom] dit de combien l'image
+    // est réduite, et [share] la part du bruit du capteur qui s'y trouve.
+    const auto shrink = [&](Plane<float>& image, const Plane<float>& light, int zoom, float share, float least) {
         const Detail detail = split(image, crew);
         each(crew, image.height(), [&](int y) {
             const float *s = detail.soft.row(y), *p = detail.power.row(y), *w = rest.near(y * zoom / 2), *l = light.row(y);
             float* i = image.row(y);
             for (int x = 0; x < image.width(); ++x) {
                 const float expected = share * (noise.shot + noise.read / (square(l[x]) + DARK)) * w[std::min(x * zoom / 2, rest.width() - 1)];
-                i[x] = s[x] + (i[x] - s[x]) * std::max(1 - expected / (p[x] + 1e-10f), left);
+                i[x] = s[x] + (i[x] - s[x]) * std::max(1 - expected / (p[x] + 1e-10f), least);
             }
         });
     };
-    const float left = LEFT / (1 + grainy / GRAINY);
-    shrink(luma, luma, 1, .15f, left);
+    shrink(luma, luma, 1, FINE, left);
 
     // Le grain plus gros se retire sur des images réduites. Seul ce qui change revient dans la grande : elle reste nette. Un tiers
     // de ce bruit suffit : au-delà, ce sont les matières qui s'en vont.
