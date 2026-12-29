@@ -42,8 +42,11 @@ class Trials(
 
     private val known: MutableMap<String, Verdict> by lazy { HashMap(pages.load()) }
 
-    /** @param before ce qu'on en savait avant. @param until instant après lequel une panne ne vient plus de lui, ou null s'il dure. */
-    private class Attempt(val before: Verdict?, val until: Long?)
+    /**
+     * @param before ce qu'on en savait avant. @param until instant après lequel une panne ne vient plus de lui, ou null s'il dure.
+     * @param noted il est déjà écrit.
+     */
+    private class Attempt(val before: Verdict?, val until: Long?, val noted: Boolean)
 
     private val running = HashMap<String, Attempt>()
 
@@ -62,12 +65,15 @@ class Trials(
      * Noté comme raté avant de commencer : si le téléphone se bloque, il en reste une trace.
      *
      * @param once une seule demande, et non un réglage qui dure : une panne bien plus tard ne vient plus d'elle.
+     * @param trace false pour un essai dont la réponse peut se faire attendre longtemps : il n'est écrit que si la caméra tombe. Une app fermée
+     * de force entre-temps ne le croit pas raté.
      */
-    fun begin(what: String, once: Boolean = false) {
+    fun begin(what: String, once: Boolean = false, trace: Boolean = true) {
         val already = running[what]
         val before = if (already != null) already.before else known[what]
-        running[what] = Attempt(before, if (once) clock() + SUSPECT_MS else null)
-        if (already == null) announce(what, before)
+        running[what] = Attempt(before, if (once) clock() + SUSPECT_MS else null, noted = trace)
+        if (already != null) return
+        if (trace) announce(what, before) else if (before == null) tell(what, Outcome.DOUBTFUL)
     }
 
     private fun announce(what: String, before: Verdict?) {
@@ -104,6 +110,7 @@ class Trials(
      */
     fun fail(anyway: Boolean) {
         running.filterValues { it.until != null && it.until < clock() }.keys.forEach(::end)
+        running.filterValues { !it.noted }.forEach { (what, attempt) -> announce(what, attempt.before) }
         val (proven, unproven) = running.keys.partition { known[it]?.outcome == Outcome.WORKS }
         running.clear()
         resting += unproven.ifEmpty { proven }
@@ -122,10 +129,13 @@ class Trials(
     fun reopen() = resting.clear()
 
     private fun note(what: String, outcome: Outcome, falls: Int = 0) {
-        if (outcome != known[what]?.outcome) journal.note("Essai : $what, ${outcome.told}")
+        val told = outcome == Outcome.DOUBTFUL && running[what]?.noted == false
+        if (outcome != known[what]?.outcome && !told) tell(what, outcome)
         known[what] = Verdict(outcome, boot, falls)
         pages.save(known)
     }
+
+    private fun tell(what: String, outcome: Outcome) = journal.note("Essai : $what, ${outcome.told}")
 
     private companion object {
         const val MOST_FALLS = 2

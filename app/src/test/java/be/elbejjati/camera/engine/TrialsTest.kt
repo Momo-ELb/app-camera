@@ -99,6 +99,20 @@ class TrialsTest {
     }
 
     @Test
+    fun `étant donné une demande dont la réponse peut attendre longtemps, quand l'app est fermée de force, alors rien n'est retenu contre elle`() {
+        trials.begin(FULL, trace = false)
+        assertTrue("${notebook.written}", notebook.written.isEmpty())
+        relaunch()
+        assertFalse(trials.avoids(FULL))
+        trials.begin(FULL, trace = false)
+        trials.fail(anyway = false)
+        assertTrue("si la caméra tombe, en revanche, elle est suspecte", trials.avoids(FULL))
+        works(SIMPLE)
+        restartPhone()
+        assertTrue("et si une autre marche ensuite, elle n'est plus essayée", trials.avoids(FULL))
+    }
+
+    @Test
     fun `étant donné une session qui a déjà marché, quand elle tombe, alors elle se repose jusqu'à la prochaine ouverture`() {
         works(RAW)
         trials.fail(anyway = false)

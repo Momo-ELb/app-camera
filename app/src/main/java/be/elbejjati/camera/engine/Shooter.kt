@@ -130,7 +130,7 @@ class Shooter(
         val before = supply.flowing
         val whole = supply.plan(controls, shooting)
         pulse.expectKept(whole && !shooting)
-        if (whole && sparing) trials.begin(entire)
+        if (whole && sparing) trials.begin(entire, trace = false)
         // Des images gardées avant une pause montreraient une scène passée.
         if (whole != before) streams.ring?.clear()
         // Pendant une rafale, l'app ne cherche rien dans l'image : le téléphone garde ses forces pour les photos.
