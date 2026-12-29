@@ -13,6 +13,9 @@ constexpr float FLOOR = 2e-4f;
 /** Lumière, comparée à celle d'un gris moyen de 0,18, au-delà de laquelle l'écran montre du blanc. */
 constexpr float WHITE = 2.2f;
 
+/** Part de leur vivacité que perdent les couleurs chaudes. */
+constexpr float WARM = .1f;
+
 /** Une couleur trop vive pour l'écran doit perdre de sa clarté ou de sa vivacité : part de la seconde. */
 constexpr float PALER = .35f;
 
@@ -250,8 +253,10 @@ void render(Picture& picture, const Light& light, const Style& style, float scal
                 tone[x] = curve(gray + std::min(held, ev) + rise / std::sqrt(1 + square(rise / tones.most)) + (level - around) * f.detail);
             }
             for (int x = 0; x < width; ++x) {
-                // Plus c'est clair, plus la couleur s'efface : un blanc reste blanc. Tout près du noir, elle ne veut plus rien dire.
-                const float toned = tone[x], s = f.saturation * (1 - .35f * std::clamp((toned - .6f) * 2.5f, 0.f, 1.f)), k = s * toned / (seen[x] + FLOOR);
+                // Plus c'est clair, plus la couleur s'efface : un blanc reste blanc. Tout près du noir, elle ne veut plus rien dire. La
+                // peau et le bois se renforcent moins que le ciel et les feuilles.
+                const float toned = tone[x], warm = std::clamp((r[x] - b[x]) / (highest(r[x], g[x], b[x]) + FLOOR), 0.f, 1.f);
+                const float s = f.saturation * (1 - WARM * warm) * (1 - .35f * std::clamp((toned - .6f) * 2.5f, 0.f, 1.f)), k = s * toned / (seen[x] + FLOOR);
                 const float red = toned + (r[x] - seen[x]) * k, green = toned + (g[x] - seen[x]) * k, blue = toned + (b[x] - seen[x]) * k;
                 // Près de la limite du capteur, le soleil ou une lampe finissent en blanc, sans bord net. Une lampe rouge reste rouge :
                 // il faut que les trois couleurs y soient.
