@@ -1,12 +1,13 @@
 // Développe une rafale depuis un ordinateur, pour juger le mode Auto sans téléphone.
 //
-// Usage : develop_burst rafale.txt sortie.ppm [non|auto|fort] [naturel|contraste] [seule|brute]
-// « seule » ne garde que la référence ; « brute » la montre sans aucun traitement.
+// Usage : develop_burst rafale.txt sortie.ppm [non|auto|fort] [naturel|contraste] [seule] [gain=4]
+// « seule » ne garde que la référence. « gain » est l'exposition qui manque à une rafale volontairement sombre, comme celles de
+// Google : ses hautes lumières comptent alors comme mesurées par des poses courtes.
 // rafale.txt : « largeur hauteur motif noir blanc shot read », puis les trois gains, les neuf valeurs de la matrice, et une
 // ligne « pose fichier » par image RAW en 16 bits. La première est la référence.
 #include <chrono>
 #include <cstdio>
-#include <cstring>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -30,7 +31,7 @@ std::vector<uint16_t> read(const std::string& path, size_t count) {
 }  // namespace
 
 int main(int count, char** words) {
-    if (count < 3) return std::cerr << "Usage : develop_burst rafale.txt sortie.ppm [non|auto|fort] [naturel|contraste] [seule]\n", 1;
+    if (count < 3) return std::cerr << "Usage : develop_burst rafale.txt sortie.ppm [non|auto|fort] [naturel|contraste] [seule] [gain=4]\n", 1;
     std::ifstream list(words[1]);
     Sensor sensor{};
     Light light{};
@@ -49,10 +50,15 @@ int main(int count, char** words) {
         if (images.back().empty()) return std::cerr << "Image illisible : " << path << "\n", 1;
     }
     Style style;
-    if (count > 3) style.hdr = !std::strcmp(words[3], "non") ? Hdr::OFF : !std::strcmp(words[3], "fort") ? Hdr::STRONG : Hdr::AUTO;
-    if (count > 4) style.look = !std::strcmp(words[4], "contraste") ? Look::CONTRASTED : Look::NATURAL;
-
-    if (count > 5 && !std::strcmp(words[5], "seule")) images.resize(1), exposures.resize(1);
+    float gain = 1;
+    for (int i = 3; i < count; ++i) {
+        const std::string word = words[i];
+        if (word == "non") style.hdr = Hdr::OFF;
+        if (word == "fort") style.hdr = Hdr::STRONG;
+        if (word == "contraste") style.look = Look::CONTRASTED;
+        if (word == "seule") images.resize(1), exposures.resize(1);
+        if (word.rfind("gain=", 0) == 0) gain = std::strtof(word.c_str() + 5, nullptr);
+    }
 
     const Crew crew;
     std::vector<Shot> shots;
@@ -63,7 +69,8 @@ int main(int count, char** words) {
         prefer.push_back(i == 0 ? 1.f : 0.f);
     }
     const double start = now();
-    const Negative negative = assemble(shots, prefer, sensor, light, crew);
+    Negative negative = assemble(shots, prefer, sensor, light, crew);
+    negative.limit *= gain, negative.grain.noise.shot *= gain, negative.grain.noise.read *= gain * gain;
     const double assembled = now();
     std::vector<uint8_t> out(static_cast<size_t>(sensor.width) * sensor.height * 4);
     develop(negative, light, style, Crop{0, 0, sensor.width, sensor.height}, out.data(), sensor.width, sensor.height, sensor.width * 4, crew);

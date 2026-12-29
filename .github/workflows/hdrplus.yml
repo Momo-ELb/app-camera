@@ -1,0 +1,46 @@
+name: Comparaison avec Google (HDR+)
+
+# À la demande : le moteur de l'app développe des rafales RAW publiées par Google, à côté du résultat de Google. Les images sont
+# dans le journal et dans les fichiers du run. Jeu de données HDR+, licence CC BY-SA 4.0 : https://hdrplusdata.org
+on:
+  workflow_dispatch:
+    inputs:
+      bursts:
+        description: Nombre de rafales, ou leurs noms séparés par des espaces
+        default: "6"
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Moteur
+        run: |
+          cmake -S app/src/main/cpp -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target develop_burst -j"$(nproc)"
+
+      - name: Comparer
+        env:
+          BURSTS: ${{ inputs.bursts }}
+        run: |
+          python3 -m venv outils
+          outils/bin/pip install --quiet numpy opencv-python-headless rawpy
+          # shellcheck disable=SC2086 # plusieurs noms, séparés par des espaces
+          outils/bin/python scripts/compare_hdrplus.py build/develop_burst comparaison $BURSTS
+
+      - name: Images
+        if: always()
+        run: |
+          echo "À gauche, Google ; à droite, l'app. Images dérivées du jeu HDR+ (Hasinoff et al., 2016), CC BY-SA 4.0, https://hdrplusdata.org"
+          SIZE=1500x1500 scripts/print_pictures.sh comparaison/*.jpg
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: comparaison
+          path: comparaison/
