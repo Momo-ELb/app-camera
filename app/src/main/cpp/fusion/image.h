@@ -2,10 +2,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <functional>
 #include <memory>
-#include <thread>
 #include <vector>
+
+#include "crew.h"
 
 namespace fusion {
 
@@ -31,34 +31,20 @@ private:
     std::unique_ptr<T[]> data_;
 };
 
-/** Partage les lignes d'une image entre les cœurs du téléphone. */
-class Crew {
-public:
-    explicit Crew(int size = 0) : size_(size > 0 ? size : std::max(1u, std::thread::hardware_concurrency())) {}
-
-    /** Appelle [work] avec des bandes de lignes, une par cœur. Rend la main quand toutes sont faites. */
-    void rows(int count, const std::function<void(int from, int to)>& work) const {
-        const int hands = std::min(size_, std::max(1, count / 8));
-        std::vector<std::thread> helpers;
-        helpers.reserve(hands);
-        for (int i = 1; i < hands; ++i) {
-            helpers.emplace_back([&, i] { work(share(count, i, hands), share(count, i + 1, hands)); });
-        }
-        work(0, share(count, 1, hands));
-        for (auto& helper : helpers) helper.join();
-    }
-
-private:
-    static int share(int count, int i, int of) { return static_cast<int>(static_cast<int64_t>(count) * i / of); }
-    int size_;
-};
-
 inline float square(float x) { return x * x; }
 
 /** Passe de 0 à 1 entre [from] et [to], sans angle. */
 inline float ramp(float x, float from, float to) {
     const float t = std::clamp((x - from) / (to - from), 0.f, 1.f);
     return t * t * (3 - 2 * t);
+}
+
+/** Valeur de rang [share], de 0 à 1. Change l'ordre de [values]. */
+template <typename T>
+T rank(std::vector<T>& values, double share) {
+    const auto at = values.begin() + static_cast<std::ptrdiff_t>(static_cast<double>(values.size() - 1) * share);
+    std::nth_element(values.begin(), at, values.end());
+    return *at;
 }
 
 }  // namespace fusion

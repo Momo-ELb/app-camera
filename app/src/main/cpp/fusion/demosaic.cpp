@@ -20,23 +20,35 @@ private:
     Plane<float> plane_;
 };
 
+/** Un pixel au-delà du bord est remplacé par son symétrique : il a la même couleur. */
+int mirror(int i, int size) { return i < 0 ? -i : i >= size ? 2 * size - 2 - i : i; }
+
+/** Une racine de lumière sur 16 bits, remise à l'échelle avec son gain, sans dépasser la limite. */
+struct Decoder {
+    float scale, top;
+    Decoder(const Negative& negative, float gain) : scale(std::sqrt(negative.limit * gain) / 65535), top(std::sqrt(negative.limit)) {}
+    float operator()(uint16_t root) const { return std::min(static_cast<float>(root) * scale, top); }
+};
+
 }  // namespace
 
-Picture demosaic(const Plane<float>& mosaic, const Mosaic& pattern, const Light& light, float limit, const Crew& crew) {
-    const int width = mosaic.width(), height = mosaic.height();
-    Picture out{Plane<float>(width, height), Plane<float>(width, height), Plane<float>(width, height), limit};
-    const auto color = [&](int x, int y) { return pattern[(y & 1) * 2 + (x & 1)]; };
-    // Un pixel au-delà du bord est remplacé par son symétrique : il a la même couleur.
-    const auto mirror = [](int i, int size) { return i < 0 ? -i : i >= size ? 2 * size - 2 - i : i; };
+Picture demosaic(const Negative& negative, const Light& light, const Crop& crop, const Crew& crew) {
+    const int width = crop.width, height = crop.height;
+    Picture out{Plane<float>(width, height), Plane<float>(width, height), Plane<float>(width, height), negative.limit};
+    const auto color = [&](int x, int y) { return negative.mosaic[((y + crop.top) & 1) * 2 + ((x + crop.left) & 1)]; };
 
     crew.rows(height, [&](int from, int to) {
         Band raw(width + 2 * MARGIN, from, to), flat(width, from, to), upright(width, from, to), split(width, from, to);
         for (int y = from - MARGIN; y < to + MARGIN; ++y) {
-            const float* p = mosaic.row(mirror(y, height));
+            // Au bord d'un recadrage, les vrais voisins existent encore.
+            const uint16_t* p = negative.roots.row(mirror(y + crop.top, negative.height()));
             float* q = raw.row(y) + MARGIN;
-            const float even = light.gains[color(0, y & 1)], odd = light.gains[color(1, y & 1)];
-            for (int x = 0; x < width; ++x) q[x] = std::sqrt(std::clamp(p[x] * (x & 1 ? odd : even), 0.f, limit));
-            for (int x = 1; x <= MARGIN; ++x) q[-x] = q[x], q[width - 1 + x] = q[width - 1 - x];
+            const Decoder even(negative, light.gains[color(0, y)]), odd(negative, light.gains[color(1, y)]);
+            for (int x = 0; x < width; ++x) q[x] = x & 1 ? odd(p[x + crop.left]) : even(p[x + crop.left]);
+            for (int x = 1; x <= MARGIN; ++x) {
+                q[-x] = (x & 1 ? odd : even)(p[mirror(crop.left - x, negative.width())]);
+                q[width - 1 + x] = ((width - 1 + x) & 1 ? odd : even)(p[mirror(crop.left + width - 1 + x, negative.width())]);
+            }
         }
         // Écart entre le vert et l'autre couleur, supposé d'abord horizontal, puis vertical.
         for (int y = from - MARGIN + 2; y < to + MARGIN - 2; ++y) {
@@ -100,6 +112,38 @@ Picture demosaic(const Plane<float>& mosaic, const Mosaic& pattern, const Light&
                     mine[x] = std::max(g[x] - .5f * (here[l] + here[r]), 0.f);
                     theirs[x] = std::max(g[x] - .5f * (above[x] + below[x]), 0.f);
                 }
+            }
+        }
+    });
+    return out;
+}
+
+Picture reduce(const Negative& negative, const Light& light, const Crop& crop, int step, const Crew& crew) {
+    // Le dernier pixel peut dépasser un peu du recadrage : mieux vaut ça qu'une image étirée.
+    const int side = 2 * step, width = (crop.width + side - 1) / side, height = (crop.height + side - 1) / side, last = (negative.width() - crop.left) / 2 - 1;
+    Picture out{Plane<float>(width, height), Plane<float>(width, height), Plane<float>(width, height), negative.limit};
+    const float share = 1.f / static_cast<float>(step * step);
+    crew.rows(height, [&](int from, int to) {
+        std::vector<float> sums(static_cast<size_t>(width) * 3);
+        for (int y = from; y < to; ++y) {
+            std::fill(sums.begin(), sums.end(), 0.f);
+            for (int j = 0; j < side; ++j) {
+                // Au-delà du bord, la dernière ligne qui porte les mêmes couleurs.
+                const int below = crop.top + side * y + j - negative.height(), line = negative.height() + (below < 0 ? below : (below & 1) - 2);
+                const uint16_t* p = negative.roots.row(line) + crop.left;
+                for (int i = 0; i < 2; ++i) {
+                    const int color = negative.mosaic[(line & 1) * 2 + ((crop.left + i) & 1)];
+                    const Decoder decode(negative, light.gains[color]);
+                    float* sum = sums.data() + static_cast<size_t>(color) * width;
+                    for (int x = 0; x < width; ++x) for (int k = 0; k < step; ++k) sum[x] += square(decode(p[2 * std::min(x * step + k, last) + i]));
+                }
+            }
+            float *r = out.red.row(y), *g = out.green.row(y), *b = out.blue.row(y);
+            const float *red = sums.data(), *green = red + width, *blue = green + width;
+            for (int x = 0; x < width; ++x) {
+                r[x] = std::sqrt(red[x] * share);
+                g[x] = std::sqrt(green[x] * share * .5f);
+                b[x] = std::sqrt(blue[x] * share);
             }
         }
     });

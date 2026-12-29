@@ -3,7 +3,7 @@
 #include <random>
 #include <string>
 
-#include "fusion/develop.h"
+#include "fusion/photo.h"
 
 using namespace fusion;
 
@@ -27,54 +27,50 @@ float fabric(float x, float y) {
     return .5f + .16f * std::sin(x * .071f + 1.3f * std::sin(y * .037f)) + .14f * std::sin(y * .083f + 1.7f * std::sin(x * .029f)) + .12f * std::sin((x + y) * .19f) * std::sin((x - 2 * y) * .057f);
 }
 
-/** Photographie [scene], une fonction (x, y, couleur) qui rend la lumière, comme le ferait le capteur. */
+/**
+ * Photographie [scene], une fonction (x, y, couleur) qui rend la lumière, comme le ferait le capteur.
+ *
+ * @param dim part de lumière que l'objectif perd dans les coins, et que le téléphone remonte avec son bruit.
+ * @param read bruit du capteur dans le noir. Le noir est à zéro : la moitié sombre de ce bruit est coupée.
+ */
 template <typename Scene>
-std::vector<uint16_t> shoot(Scene scene, float exposure, unsigned seed, int width = WIDTH, int height = HEIGHT) {
+std::vector<uint16_t> shoot(Scene scene, float exposure, unsigned seed, int width = WIDTH, int height = HEIGHT, float dim = 0, float read = READ) {
     std::mt19937 random(seed);
     std::normal_distribution<float> bell;
     std::vector<uint16_t> raw(static_cast<size_t>(width) * height);
     for (int y = 0; y < height; ++y) {
+        const Away away(width, height, y);
         for (int x = 0; x < width; ++x) {
-            const float light = std::max(scene(static_cast<float>(x), static_cast<float>(y), RGGB[(y & 1) * 2 + (x & 1)]), 0.f) * exposure;
-            const float seen = light + bell(random) * std::sqrt(SHOT * light + READ);
+            const float light = std::max(scene(static_cast<float>(x), static_cast<float>(y), RGGB[(y & 1) * 2 + (x & 1)]), 0.f) * exposure, lens = 1 - dim * away.at(x);
+            const float seen = light + bell(random) * std::sqrt(SHOT * light * lens + read) / lens;
             raw[static_cast<size_t>(y) * width + x] = static_cast<uint16_t>(std::clamp(std::round(seen * WHITE), 0.f, WHITE));
         }
     }
     return raw;
 }
 
-Sensor sensor(int width = WIDTH, int height = HEIGHT) { return {width, height, RGGB, 0, WHITE, SHOT, READ}; }
+/** Le bruit annoncé est trois fois trop fort, comme sur le Xperia : la rafale doit trouver le vrai. */
+Sensor sensor(int width = WIDTH, int height = HEIGHT) { return {width, height, RGGB, 0, WHITE, {3 * SHOT, READ}}; }
 
-struct Merged {
-    Plane<float> image;
-    Plane<float> weight;
-    float noise;
-};
+using Images = std::vector<std::vector<uint16_t>>;
 
-Merged merge(const std::vector<std::vector<uint16_t>>& images, const std::vector<float>& exposures, int width = WIDTH, int height = HEIGHT) {
-    const Crew crew(4);
-    const Sensor s = sensor(width, height);
-    const Shot reference{images[0].data(), width, 1};
-    const Pyramid base(reference, s, crew);
-    Merger merger(reference, s, crew);
-    for (size_t i = 1; i < images.size(); ++i) {
-        const Shot shot{images[i].data(), width, exposures[i]};
-        merger.add(shot, align(base, Pyramid(shot, s, crew), crew));
-    }
-    Plane<float> image = merger.finish(PLAIN.gains);
-    Plane<float> weight(width / 2, height / 2);
-    for (int y = 0; y < weight.height(); ++y) std::copy_n(merger.weight().row(y), weight.width(), weight.row(y));
-    return {std::move(image), std::move(weight), merger.noise()};
+/** Assemble des images dont la première est la référence, sauf si [prefer] en dit plus. */
+Negative merge(const Images& images, const std::vector<float>& exposures, int width = WIDTH, int height = HEIGHT, std::vector<float> prefer = {}, int hands = 4) {
+    const Crew crew(hands);
+    std::vector<Shot> shots(images.size());
+    for (size_t i = 0; i < images.size(); ++i) shots[i] = {images[i].data(), width, exposures[i]};
+    if (prefer.empty()) prefer.assign(images.size(), 0.f), prefer[0] = 1;
+    return assemble(shots, prefer, sensor(width, height), PLAIN, crew);
 }
 
 /** Écart moyen entre l'image et la vraie scène, dans un rectangle. */
 template <typename Scene>
-std::pair<double, double> error(const Plane<float>& image, Scene scene, int left, int top, int right, int bottom) {
+std::pair<double, double> error(const Negative& image, Scene scene, int left, int top, int right, int bottom) {
     double sum = 0, squares = 0;
     int count = 0;
     for (int y = top; y < bottom; ++y) {
         for (int x = left; x < right; ++x, ++count) {
-            const double gap = image.row(y)[x] - scene(static_cast<float>(x), static_cast<float>(y), RGGB[(y & 1) * 2 + (x & 1)]);
+            const double gap = square(static_cast<float>(image.roots.row(y)[x]) / 65535) * image.limit - scene(static_cast<float>(x), static_cast<float>(y), RGGB[(y & 1) * 2 + (x & 1)]);
             sum += gap, squares += gap * gap;
         }
     }
@@ -112,14 +108,78 @@ void follows_the_hand_where_nothing_shows() {
 void averages_the_noise() {
     std::puts("Huit images ont presque trois fois moins de bruit qu'une");
     const auto scene = [](float x, float y, int c) { return (.25f + .1f * c) * fabric(x * .3f, y * .3f); };
-    std::vector<std::vector<uint16_t>> images(8);
+    Images images(8);
     for (unsigned i = 0; i < 8; ++i) images[i] = shoot(scene, 1, 10 + i);
-    const Merged one = merge({images[0]}, {1}), all = merge(images, std::vector<float>(8, 1.f));
-    const auto [bias1, noise1] = error(one.image, scene, 32, 32, WIDTH - 32, HEIGHT - 32);
-    const auto [bias8, noise8] = error(all.image, scene, 32, 32, WIDTH - 32, HEIGHT - 32);
+    const Negative one = merge({images[0]}, {1}), all = merge(images, std::vector<float>(8, 1.f));
+    const double noise1 = error(one, scene, 32, 32, WIDTH - 32, HEIGHT - 32).second;
+    const auto [bias8, noise8] = error(all, scene, 32, 32, WIDTH - 32, HEIGHT - 32);
     check(noise8 < noise1 / 2.5, "bruit divisé par " + std::to_string(noise1 / noise8));
     check(std::fabs(bias8) < 5e-4, "sans changer la lumière : " + std::to_string(bias8));
-    check(all.noise > .85f && all.noise < 1.2f, "bruit mesuré, comparé au vrai : " + std::to_string(all.noise));
+    const float found = all.grain.noise.at(.2f) / (SHOT * .2f + READ);
+    check(found > .85f && found < 1.2f, "bruit mesuré, comparé au vrai : " + std::to_string(found));
+}
+
+void follows_the_exposure() {
+    std::puts("L'exposition automatique peut changer un peu pendant la rafale");
+    const auto scene = [](float x, float y, int) { return .5f * fabric(x * .3f, y * .3f); };
+    const Negative all = merge({shoot(scene, 1, 90), shoot(scene, .84f, 91), shoot(scene, 1.19f, 92), shoot(scene, .92f, 93)}, {1, .84f, 1.19f, .92f});
+    const auto [bias, noise] = error(all, scene, 32, 32, WIDTH - 32, HEIGHT - 32);
+    const double alone = error(merge({shoot(scene, 1, 90)}, {1}), scene, 32, 32, WIDTH - 32, HEIGHT - 32).second;
+    check(std::fabs(bias) < 8e-4 && noise < alone / 1.7, "bruit divisé par " + std::to_string(alone / noise) + ", écart de lumière " + std::to_string(bias));
+}
+
+void cleans_the_corners() {
+    std::puts("Les coins, plus bruités, profitent autant de la rafale que le centre");
+    const auto scene = [](float x, float y, int) { return .3f * fabric(x * .3f, y * .3f); };
+    Images images(8);
+    for (unsigned i = 0; i < 8; ++i) images[i] = shoot(scene, 1, 100 + i, WIDTH, HEIGHT, .7f);
+    const Negative one = merge({images[0]}, {1}), all = merge(images, std::vector<float>(8, 1.f));
+    const double corner = error(one, scene, 8, 8, 88, 68).second / error(all, scene, 8, 8, 88, 68).second;
+    check(corner > 2.4, "bruit d'un coin divisé par " + std::to_string(corner));
+    check(all.grain.at(1) > 1.7f * all.grain.at(0), "hausse du bruit mesurée dans les coins : " + std::to_string(all.grain.at(1) / all.grain.at(0)));
+}
+
+void keeps_the_dark_dark() {
+    std::puts("Dans l'ombre, le noir coupé du capteur n'éclaircit pas l'image");
+    // Une moitié de l'image plus claire, pour mesurer le bruit, et une moitié plus sombre que lui.
+    const auto scene = [](float x, float y, int) { return x < 320 ? .2f * fabric(x, y) : .002f; };
+    Images images(8);
+    for (unsigned i = 0; i < 8; ++i) images[i] = shoot(scene, 1, 140 + i, WIDTH, HEIGHT, 0, 1e-5f);
+    double raw = 0;
+    for (int y = 32; y < HEIGHT - 32; ++y) for (int x = 352; x < WIDTH - 32; ++x) raw += images[0][static_cast<size_t>(y) * WIDTH + x] / WHITE;
+    raw = raw / ((HEIGHT - 64) * (WIDTH - 384.)) - .002;
+    const double bias = error(merge(images, std::vector<float>(8, 1.f)), scene, 352, 32, WIDTH - 32, HEIGHT - 32).first;
+    check(raw > 3e-4 && std::fabs(bias) < raw / 4, "une image seule est trop claire de " + std::to_string(raw * 1000) + " millièmes, la rafale de " + std::to_string(bias * 1000));
+}
+
+void picks_the_sharpest() {
+    std::puts("La référence est la plus nette des images proches de l'appui");
+    const auto still = [](float x, float y, int) { return .5f * fabric(x * 2, y * 2); };
+    const auto shaken = [&](float x, float y, int c) {
+        float sum = 0;
+        for (int i = -4; i <= 4; ++i) sum += still(x + static_cast<float>(i), y, c);
+        return sum / 9;
+    };
+    const Images images{shoot(still, 1, 110), shoot(shaken, 1, 111), shoot(still, 1, 112), shoot(shaken, 1, 113)};
+    check(merge(images, {1, 1, 1, 1}, WIDTH, HEIGHT, {0, .9f, 1, .9f}).reference == 2, "la nette plutôt que les deux bougées");
+    check(merge(images, {1, 1, 1, 1}, WIDTH, HEIGHT, {0, 1, 0, .9f}).reference == 1, "jamais une image trop vieille, même plus nette");
+    const Negative all = merge(images, {1, 1, 1, 1}, WIDTH, HEIGHT, {0, .9f, 1, .9f});
+    check(error(all, still, 32, 32, WIDTH - 32, HEIGHT - 32).second < error(merge({images[2]}, {1}), still, 32, 32, WIDTH - 32, HEIGHT - 32).second, "les images bougées ne lissent pas le détail");
+}
+
+void does_not_depend_on_the_cores() {
+    std::puts("Le résultat ne dépend pas du nombre de cœurs");
+    const auto scene = [](float x, float y, int c) { return y < 160 ? 1.4f + .2f * c : .3f * fabric(x, y); };
+    const Images images{shoot(scene, 1, 120), shoot(scene, 1, 121), shoot(scene, .25f, 122)};
+    std::vector<uint8_t> first;
+    for (const int hands : {1, 2, 5}) {
+        const Crew crew(hands);
+        const Negative all = merge(images, {1, 1, .25f}, WIDTH, HEIGHT, {}, hands);
+        std::vector<uint8_t> out(static_cast<size_t>(WIDTH) * HEIGHT * 4);
+        develop(all, PLAIN, {}, {0, 0, WIDTH, HEIGHT}, out.data(), WIDTH, HEIGHT, WIDTH * 4, crew);
+        if (first.empty()) first = out;
+        check(out == first, std::to_string(hands) + " cœur(s)");
+    }
 }
 
 void leaves_no_ghost() {
@@ -131,22 +191,26 @@ void leaves_no_ghost() {
             return x >= left && x < left + 60 && y >= 180 && y < 300 ? .75f - .2f * fabric(x - left, y * 2) : scene(x, y, c);
         };
     };
-    std::vector<std::vector<uint16_t>> images(6);
+    Images images(6);
     for (int i = 0; i < 6; ++i) images[i] = shoot(with(i), 1, 30 + i);
-    const Merged all = merge(images, std::vector<float>(6, 1.f));
-    const Merged one = merge({images[0]}, {1});
-    const auto ghost = error(all.image, with(0), 180, 170, 460, 310).second, alone = error(one.image, with(0), 180, 170, 460, 310).second;
+    const Negative all = merge(images, std::vector<float>(6, 1.f)), one = merge({images[0]}, {1});
+    const auto ghost = error(all, with(0), 180, 170, 460, 310).second, alone = error(one, with(0), 180, 170, 460, 310).second;
     check(ghost < alone * 1.05, "écart à la vraie scène : " + std::to_string(ghost) + ", et " + std::to_string(alone) + " avec une seule image");
 }
 
 void recovers_the_highlights() {
     std::puts("Deux poses courtes retrouvent un ciel saturé");
     const auto scene = [](float x, float y, int c) { return y < 220 ? (1.6f + .35f * c) * (.8f + .4f * fabric(x * .5f, y * .5f)) : .35f * fabric(x, y); };
-    const Merged all = merge({shoot(scene, 1, 50), shoot(scene, 1, 51), shoot(scene, .25f, 52), shoot(scene, .25f, 53)}, {1, 1, .25f, .25f});
-    const auto [bias, gap] = error(all.image, scene, 32, 32, WIDTH - 32, 200);
+    const Negative all = merge({shoot(scene, 1, 50), shoot(scene, 1, 51), shoot(scene, .25f, 52), shoot(scene, .25f, 53)}, {1, 1, .25f, .25f});
+    const auto [bias, gap] = error(all, scene, 32, 32, WIDTH - 32, 200);
     check(std::fabs(bias) < .02 && gap < .08, "ciel deux fois plus clair que le blanc, écart " + std::to_string(gap));
-    const auto ground = error(all.image, scene, 32, 240, WIDTH - 32, HEIGHT - 32).second;
+    const auto ground = error(all, scene, 32, 240, WIDTH - 32, HEIGHT - 32).second;
     check(ground < .01, "le sol n'a pas changé, écart " + std::to_string(ground));
+    // Une lampe, cinq EV au-dessus du blanc : il faut aller plus loin que la première pose courte.
+    const auto lamp = [&](float x, float y, int c) { return square(x - 320) + square(y - 330) < 900 ? 14.f : scene(x, y, c); };
+    const Negative deep = merge({shoot(lamp, 1, 54), shoot(lamp, .25f, 55), shoot(lamp, .05f, 56)}, {1, .25f, .05f});
+    const auto [off, spread] = error(deep, lamp, 304, 314, 336, 346);
+    check(std::fabs(off) < .4 && deep.limit > 19, "lampe quatorze fois plus claire que le blanc, écart " + std::to_string(spread));
 }
 
 void keeps_gray_gray() {
@@ -154,8 +218,7 @@ void keeps_gray_gray() {
     const Crew crew(4);
     const auto scene = [](float x, float y, int) { return .12f + .5f * ramp(x * .8f + y * .6f, 400, 402.5f); };
     const auto raw = shoot(scene, 1, 60);
-    const Merged one = merge({raw}, {1});
-    const Picture picture = demosaic(one.image, RGGB, PLAIN, 1, crew);
+    const Picture picture = demosaic(merge({raw}, {1}), PLAIN, {0, 0, WIDTH, HEIGHT}, crew);
     double worst = 0;
     for (int y = 16; y < HEIGHT - 16; ++y) {
         for (int x = 16; x < WIDTH - 16; ++x) {
@@ -167,14 +230,16 @@ void keeps_gray_gray() {
     check(worst < .045, "plus grande frange : " + std::to_string(worst));
 }
 
-std::vector<uint8_t> develop(const std::vector<std::vector<uint16_t>>& images, const std::vector<float>& exposures, const Style& style, int width = WIDTH, int height = HEIGHT) {
+/** Une photo entière, ou la partie [crop], à la taille demandée. */
+std::vector<uint8_t> print(const Negative& negative, const Style& style, const Crop& crop, int width, int height) {
     const Crew crew(4);
-    const Merged all = merge(images, exposures, width, height);
-    Picture picture = demosaic(all.image, RGGB, PLAIN, 1 / *std::min_element(exposures.begin(), exposures.end()), crew);
-    clean(picture, all.weight, {SHOT, READ}, crew);
     std::vector<uint8_t> out(static_cast<size_t>(width) * height * 4);
-    render(picture, PLAIN, style, out.data(), width * 4, crew);
+    develop(negative, PLAIN, style, crop, out.data(), width, height, width * 4, crew);
     return out;
+}
+
+std::vector<uint8_t> photo(const Images& images, const std::vector<float>& exposures, const Style& style, int width = WIDTH, int height = HEIGHT) {
+    return print(merge(images, exposures, width, height), style, {0, 0, width, height}, width, height);
 }
 
 std::array<int, 3> at(const std::vector<uint8_t>& image, int x, int y, int width = WIDTH) {
@@ -186,25 +251,52 @@ void renders_faithful_tones() {
     std::puts("Le rendu garde un gris gris, un blanc blanc et un noir noir");
     const auto card = [](float x, float, int) { return x < 160 ? 0.f : x < 320 ? .13f : x < 480 ? .5f : 2.f; };
     for (const Hdr hdr : {Hdr::OFF, Hdr::AUTO, Hdr::STRONG}) {
-        const auto out = develop({shoot(card, 1, 70)}, {1}, {hdr, Look::NATURAL, 0});
+        const auto out = photo({shoot(card, 1, 70)}, {1}, {hdr, Look::NATURAL, 0});
         const auto black = at(out, 80, 240), gray = at(out, 240, 240), light = at(out, 400, 240), white = at(out, 560, 240);
         const std::string name = "HDR " + std::to_string(static_cast<int>(hdr)) + " : ";
         check(black[1] < 20 && gray[1] > 90 && gray[1] < 165 && light[1] > gray[1] + 30 && white[1] >= 250, name + std::to_string(black[1]) + ", " + std::to_string(gray[1]) + ", " + std::to_string(light[1]) + ", " + std::to_string(white[1]));
         check(std::abs(gray[0] - gray[1]) <= 3 && std::abs(gray[2] - gray[1]) <= 3, name + "gris neutre");
     }
-    const auto darker = develop({shoot(card, 1, 71)}, {1}, {Hdr::OFF, Look::NATURAL, -1}), brighter = develop({shoot(card, 1, 71)}, {1}, {Hdr::OFF, Look::NATURAL, 1});
+    const auto darker = photo({shoot(card, 1, 71)}, {1}, {Hdr::OFF, Look::NATURAL, -1}), brighter = photo({shoot(card, 1, 71)}, {1}, {Hdr::OFF, Look::NATURAL, 1});
     check(at(darker, 240, 240)[1] + 30 < at(brighter, 240, 240)[1], "la correction d'exposition éclaircit");
 }
 
 void opens_a_backlit_scene() {
     std::puts("En contre-jour, HDR éclaircit la pièce et garde le ciel");
     const auto room = [](float x, float y, int c) { return x > 220 && x < 420 && y > 120 && y < 300 ? (c == 2 ? 3.4f : c == 1 ? 2.5f : 1.9f) : .02f * (1 + fabric(x, y)); };
-    const std::vector<std::vector<uint16_t>> images{shoot(room, 1, 80), shoot(room, 1, 81), shoot(room, .2f, 82), shoot(room, .2f, 83)};
+    const Images images{shoot(room, 1, 80), shoot(room, 1, 81), shoot(room, .2f, 82), shoot(room, .2f, 83)};
     const std::vector<float> exposures{1, 1, .2f, .2f};
-    const auto off = develop(images, exposures, {Hdr::OFF, Look::NATURAL, 0}), on = develop(images, exposures, {Hdr::AUTO, Look::NATURAL, 0});
+    const auto off = photo(images, exposures, {Hdr::OFF, Look::NATURAL, 0}), on = photo(images, exposures, {Hdr::AUTO, Look::NATURAL, 0});
     check(at(on, 100, 400)[1] > at(off, 100, 400)[1] + 15, "pièce : " + std::to_string(at(off, 100, 400)[1]) + " devient " + std::to_string(at(on, 100, 400)[1]));
     const auto sky = at(on, 320, 210);
     check(sky[2] > sky[0] + 12 && sky[0] < 245, "le ciel reste bleu : " + std::to_string(sky[0]) + ", " + std::to_string(sky[1]) + ", " + std::to_string(sky[2]));
+}
+
+void enlarges_and_reduces() {
+    std::puts("Au zoom comme en aperçu, la photo montre la même chose");
+    const auto scene = [](float x, float y, int c) { return (.1f + .5f * ramp(std::sin(x * .05f) + std::sin(y * .04f), -.5f, .5f)) * (1 - .2f * c); };
+    const Negative negative = merge({shoot(scene, 1, 130), shoot(scene, 1, 131)}, {1, 1});
+    const Style style{Hdr::OFF, Look::NATURAL, 0};
+    const auto whole = print(negative, style, {0, 0, WIDTH, HEIGHT}, WIDTH, HEIGHT);
+    // Un recadrage commence n'importe où, même au milieu d'un carré du motif.
+    const auto part = print(negative, style, {161, 121, 320, 240}, 320, 240), zoomed = print(negative, style, {160, 120, 320, 240}, WIDTH, HEIGHT);
+    const auto small = print(negative, style, {0, 0, WIDTH, HEIGHT}, 160, 120), odd = print(negative, style, {0, 0, WIDTH, HEIGHT}, 100, 75);
+    // Un aperçu qui dépasse le bord de l'image, à partir d'une ligne et d'une colonne impaires.
+    const auto edge = print(negative, style, {WIDTH - 201, HEIGHT - 151, 201, 151}, 40, 30);
+    const auto last = at(edge, 39, 29, 40), corner = at(whole, WIDTH - 3, HEIGHT - 3);
+    check(std::abs(last[0] - corner[0]) < 12 && std::abs(last[1] - corner[1]) < 12 && std::abs(last[2] - corner[2]) < 12, "le dernier pixel a la bonne lumière");
+    int apart = 0, wide = 0, tiny = 0, strange = 0;
+    for (int y = 24; y < 216; y += 6) {
+        for (int x = 24; x < 296; x += 6) {
+            const auto gap = [](const std::array<int, 3>& a, const std::array<int, 3>& b) { return std::max({std::abs(a[0] - b[0]), std::abs(a[1] - b[1]), std::abs(a[2] - b[2])}); };
+            apart = std::max(apart, gap(at(part, x, y, 320), at(whole, x + 161, y + 121)));
+            wide += gap(at(zoomed, 2 * x, 2 * y), at(whole, x + 160, y + 120)) > 24;
+            tiny += gap(at(small, x / 2, y / 2, 160), at(whole, 2 * x + 1, 2 * y + 1)) > 24;
+            strange += gap(at(odd, x / 3, y / 3, 100), at(whole, x * 32 / 15 + 3, y * 32 / 15 + 3)) > 24;
+        }
+    }
+    check(apart <= 24, "un recadrage est la même image, à " + std::to_string(apart) + " près");
+    check(wide < 20 && tiny < 20 && strange < 20, "points différents sur 1472 : agrandie " + std::to_string(wide) + ", réduite " + std::to_string(tiny) + ", taille quelconque " + std::to_string(strange));
 }
 
 void survives_anything() {
@@ -215,9 +307,9 @@ void survives_anything() {
         std::mt19937 random(9);
         for (auto& pixel : wild) pixel = static_cast<uint16_t>(random() & 1023);
         for (const auto& images : {std::vector{dark, dark}, std::vector{full, full}, std::vector{wild, dark}, std::vector{dark, wild}, std::vector{full, wild}}) {
-            develop(images, {1, .25f}, {Hdr::STRONG, Look::CONTRASTED, 0}, width, height);
+            photo(images, {1, .25f}, {Hdr::STRONG, Look::CONTRASTED, 0}, width, height);
         }
-        const auto black = develop({dark, dark}, {1, 1}, {Hdr::AUTO, Look::NATURAL, 0}, width, height), white = develop({full, full}, {1, 1}, {Hdr::AUTO, Look::NATURAL, 0}, width, height);
+        const auto black = photo({dark, dark}, {1, 1}, {Hdr::AUTO, Look::NATURAL, 0}, width, height), white = photo({full, full}, {1, 1}, {Hdr::AUTO, Look::NATURAL, 0}, width, height);
         check(at(black, width / 2, height / 2, width)[1] < 12 && at(white, width / 2, height / 2, width)[1] > 248, std::to_string(width) + " × " + std::to_string(height) + " : noir, blanc et bruit pur");
     }
 }
@@ -228,11 +320,17 @@ int main() {
     finds_the_motion();
     follows_the_hand_where_nothing_shows();
     averages_the_noise();
+    follows_the_exposure();
+    cleans_the_corners();
+    keeps_the_dark_dark();
+    picks_the_sharpest();
+    does_not_depend_on_the_cores();
     leaves_no_ghost();
     recovers_the_highlights();
     keeps_gray_gray();
     renders_faithful_tones();
     opens_a_backlit_scene();
+    enlarges_and_reduces();
     survives_anything();
     std::printf(failures ? "\n%d échec(s)\n" : "\nTout est bon.\n", failures);
     return failures ? 1 : 0;

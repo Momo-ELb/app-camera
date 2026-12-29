@@ -1,4 +1,5 @@
 #include "develop.h"
+#include "fast.h"
 
 namespace fusion {
 namespace {
@@ -40,37 +41,26 @@ Finish finish(const Style& style) {
 class Curve {
 public:
     /** @param white lumière qui donne le blanc de l'écran. */
-    Curve(const Finish& f, float white) : contrast_(f.contrast), black_(f.black), bend_(std::pow(GRAY, f.contrast) * (1 / GRAY - 1)), top_(1 / shape(white)) {}
-    float operator()(float light) const { return std::max((shape(light) * top_ - black_) / (1 - black_), 0.f); }
+    Curve(const Finish& f, float white) : contrast_(f.contrast), black_(f.black), bend_(std::pow(GRAY, f.contrast) * (1 / GRAY - 1)), top_(1 / shape(std::log2(white))), share_(1 / (1 - f.black)) {}
+
+    /** @param level logarithme en base 2 de la lumière. */
+    float operator()(float level) const { return std::max((shape(level) * top_ - black_) * share_, 0.f); }
 
 private:
-    float shape(float x) const {
-        const float v = std::pow(std::max(x, 0.f), contrast_);
+    float shape(float level) const {
+        const float v = quickExp2(contrast_ * level);
         return v / (v + bend_);
     }
-    float contrast_, black_, bend_, top_;
+    float contrast_, black_, bend_, top_, share_;
 };
 
-float encode(float x) { return x <= .0031308f ? 12.92f * x : 1.055f * std::pow(x, 1 / 2.4f) - .055f; }
+/** De la lumière au code de l'écran (courbe sRGB). */
+float encode(float x) {
+    const float bright = 1.055f * quickExp2(quickLog2(x) * (1 / 2.4f)) - .055f;
+    return x <= .0031308f ? 12.92f * x : bright;
+}
 
-/** Une fonction lente, calculée d'avance. Le pas est plus fin dans l'ombre, là où l'œil voit les marches. */
-class Table {
-public:
-    template <typename F>
-    Table(float top, F f) : top_(top), values_(SIZE + 2) {
-        for (int i = 0; i < SIZE + 2; ++i) values_[i] = f(top * square(static_cast<float>(i) / SIZE));
-    }
-    float operator()(float x) const {
-        const float at = std::sqrt(std::clamp(x / top_, 0.f, 1.f)) * SIZE;
-        const int i = static_cast<int>(at);
-        return values_[i] + (values_[i + 1] - values_[i]) * (at - i);
-    }
-
-private:
-    static constexpr int SIZE = 4096;
-    float top_;
-    std::vector<float> values_;
-};
+float highest(float a, float b, float c) { return std::max(std::max(a, b), c); }
 
 float luminance(float r, float g, float b) { return .2126f * r + .7152f * g + .0722f * b; }
 
@@ -83,8 +73,8 @@ struct Base {
 Base measure(const Plane<float>& level, const Crew& crew) {
     // Deux lissages, un large et un serré : le premier garde l'ambiance, le second évite les halos.
     const int reach = std::max(2, std::min(level.width(), level.height()) / 14);
-    Base base{guide(level, level, reach, .55f, crew), 0, 0, 0};
-    const Guided near = guide(level, level, std::max(1, reach / 4), .28f, crew);
+    Base base{Guide(level, reach, .55f, crew).self(), 0, 0, 0};
+    const Guided near = Guide(level, std::max(1, reach / 4), .28f, crew).self();
     crew.rows(level.height(), [&](int from, int to) {
         for (int y = from; y < to; ++y) {
             float *a = base.fit.slope.row(y), *b = base.fit.offset.row(y);
@@ -97,12 +87,7 @@ Base measure(const Plane<float>& level, const Crew& crew) {
     for (int y = 0; y < level.height(); y += 3) {
         for (int x = 0; x < level.width(); x += 3) seen.push_back(base.fit.slope.row(y)[x] * level.row(y)[x] + base.fit.offset.row(y)[x]);
     }
-    const auto rank = [&](double share) {
-        auto at = seen.begin() + static_cast<long>((seen.size() - 1) * share);
-        std::nth_element(seen.begin(), at, seen.end());
-        return *at;
-    };
-    base.dark = rank(.06), base.middle = rank(.5), base.bright = rank(.993);
+    base.dark = rank(seen, .06), base.middle = rank(seen, .5), base.bright = rank(seen, .993);
     return base;
 }
 
@@ -115,7 +100,7 @@ float dither(int x, int y) {
 
 }  // namespace
 
-void render(Picture& picture, const Light& light, const Style& style, uint8_t* out, int stride, const Crew& crew) {
+void render(Picture& picture, const Light& light, const Style& style, float scale, uint8_t* out, int stride, const Crew& crew) {
     const int width = picture.width(), height = picture.height();
     const auto& m = light.matrix;
     Plane<float> small(std::max(1, width / SMALL), std::max(1, height / SMALL));
@@ -155,45 +140,54 @@ void render(Picture& picture, const Light& light, const Style& style, uint8_t* o
 
     // Sans pose courte, ce que le capteur n'a pas su mesurer est blanc : une photo simple n'a pas de ciel gris.
     const float white = picture.limit > 1.05f && style.hdr != Hdr::OFF ? WHITE : std::clamp(GRAY * std::exp2((std::log2(picture.limit) + gain) * high) * .98f, .7f, WHITE);
-    const Table curve(64.f, Curve(f, white)), code(1.f, encode);
+    const Curve curve(f, white);
+    const float gray = std::log2(GRAY), fullFrom = .84f * picture.limit, fullTo = .99f * picture.limit;
     Plane<float> luma(width, height), soft(width, height);
     crew.rows(height, [&](int from, int to) {
+        std::vector<float> slope(width), offset(width), seen(width), tone(width);
         for (int y = from; y < to; ++y) {
-            const Enlarged slope(base.fit.slope, SMALL, y), offset(base.fit.offset, SMALL, y);
+            enlarge(base.fit.slope, SMALL, y, slope.data(), width);
+            enlarge(base.fit.offset, SMALL, y, offset.data(), width);
             float *r = picture.red.row(y), *g = picture.green.row(y), *b = picture.blue.row(y), *l = luma.row(y);
             for (int x = 0; x < width; ++x) {
-                const float seen = std::max(luminance(r[x], g[x], b[x]), 0.f), level = std::log2(seen + FLOOR);
-                const float around = slope.at(x) * level + offset.at(x);
-                float ev = around + gain;
-                const float up = 1 / (1 + std::exp(-2.2f * ev)), change = ev * (high * up + low * (1 - up)) - ev;
-                ev += change > 0 ? change / std::sqrt(1 + square(change / most)) : change;
-                const float lit = GRAY * std::exp2(ev + (level - around) * f.detail), toned = curve(lit), k = toned / (seen + 1e-7f);
+                seen[x] = std::max(luminance(r[x], g[x], b[x]), 0.f);
+                const float level = quickLog2(seen[x] + FLOOR), around = slope[x] * level + offset[x], ev = around + gain;
+                // Le ciel redescend, l'ombre remonte ; entre les deux, le passage est progressif.
+                const float up = 1 / (1 + quickExp2(-3.2f * ev)), change = ev * (high * up + low * (1 - up)) - ev, rise = std::max(change, 0.f);
+                tone[x] = curve(gray + ev + std::min(change, 0.f) + rise / std::sqrt(1 + square(rise / most)) + (level - around) * f.detail);
+            }
+            for (int x = 0; x < width; ++x) {
+                const float toned = tone[x], k = toned / (seen[x] + 1e-7f);
                 // Plus c'est clair, plus la couleur s'efface : un blanc reste blanc.
                 const float s = f.saturation * (1 - .35f * std::clamp((toned - .6f) * 2.5f, 0.f, 1.f));
-                float red = toned + (r[x] * k - toned) * s, green = toned + (g[x] * k - toned) * s, blue = toned + (b[x] * k - toned) * s;
+                const float red = toned + (r[x] * k - toned) * s, green = toned + (g[x] * k - toned) * s, blue = toned + (b[x] * k - toned) * s;
                 // Tout près de la limite du capteur, une lampe ou le soleil finissent en blanc, sans bord net.
-                const float full = ramp(std::max({r[x], g[x], b[x]}), .84f * picture.limit, .99f * picture.limit);
-                red += (1 - red) * full, green += (1 - green) * full, blue += (1 - blue) * full;
-                const float peak = std::max({red, green, blue});
-                if (peak > 1 && peak > toned) {
-                    const float over = std::min((peak - 1) / (peak - toned), 1.f);
-                    red += (toned - red) * over, green += (toned - green) * over, blue += (toned - blue) * over;
-                }
-                r[x] = code(red), g[x] = code(green), b[x] = code(blue);
-                l[x] = .25f * (r[x] + b[x]) + .5f * g[x];
+                const float full = ramp(highest(r[x], g[x], b[x]), fullFrom, fullTo);
+                const float red1 = red + (1 - red) * full, green1 = green + (1 - green) * full, blue1 = blue + (1 - blue) * full;
+                // Une couleur trop vive pour l'écran rejoint le gris de même clarté, au lieu de changer de teinte.
+                const float peak = highest(red1, green1, blue1), over = std::clamp((peak - 1) / std::max(peak - toned, 1e-6f), 0.f, 1.f);
+                r[x] = red1 + (toned - red1) * over;
+                g[x] = green1 + (toned - green1) * over;
+                b[x] = blue1 + (toned - blue1) * over;
             }
+            for (float* color : {r, g, b}) {
+                for (int x = 0; x < width; ++x) color[x] = encode(std::clamp(color[x], 0.f, 1.f));
+            }
+            for (int x = 0; x < width; ++x) l[x] = .25f * (r[x] + b[x]) + .5f * g[x];
         }
     });
 
-    blur(luma, soft, 1, crew);
+    blur(luma, soft, std::max(1, static_cast<int>(std::lround(scale))), crew);
     crew.rows(height, [&](int from, int to) {
+        // Des octets pourraient recouvrir n'importe quoi, même ces deux nombres : une copie rassure le compilateur.
+        const int end = width;
+        const float strength = f.sharpness * 2;
         for (int y = from; y < to; ++y) {
             const float *r = picture.red.row(y), *g = picture.green.row(y), *b = picture.blue.row(y), *l = luma.row(y), *s = soft.row(y);
             uint8_t* q = out + static_cast<size_t>(y) * stride;
-            for (int x = 0; x < width; ++x) {
-                const float edge = l[x] - s[x], firm = std::max(std::fabs(edge) - .004f, 0.f);
-                const float add = std::copysign(std::min(firm * f.sharpness * 2, .07f), edge), grain = dither(x, y);
-                const auto byte = [&](float v) { return static_cast<uint8_t>(std::clamp((v + add) * 255 + grain + .5f, 0.f, 255.f)); };
+            for (int x = 0; x < end; ++x) {
+                const float edge = l[x] - s[x], add = std::clamp((edge - std::clamp(edge, -.004f, .004f)) * strength, -.07f, .07f), grain = dither(x, y) + .5f;
+                const auto byte = [&](float v) { return static_cast<uint8_t>(static_cast<int>(std::clamp((v + add) * 255 + grain, 0.f, 255.f))); };
                 q[4 * x] = byte(r[x]), q[4 * x + 1] = byte(g[x]), q[4 * x + 2] = byte(b[x]), q[4 * x + 3] = 255;
             }
         }

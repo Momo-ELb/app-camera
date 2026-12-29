@@ -15,6 +15,16 @@ struct Shot {
     int stride;
     /** Lumière reçue, comparée à l'image de référence : 1 pour la même pose, 0,25 pour deux EV de moins. */
     float exposure;
+
+    /** Une pose courte ne sert qu'aux hautes lumières. Les autres diffèrent un peu : l'exposition automatique suit la scène. */
+    bool brief() const { return exposure < .7f; }
+};
+
+/** Bruit d'une image : variance = shot × lumière + read, en part du blanc. */
+struct Noise {
+    float shot;
+    float read;
+    float at(float light) const { return shot * std::max(light, 0.f) + read; }
 };
 
 /** Ce qu'il faut savoir du capteur pour lire ses images. */
@@ -24,9 +34,43 @@ struct Sensor {
     Mosaic mosaic;
     float black;
     float white;
-    /** Bruit attendu, en part du blanc : variance = shot × lumière + read. Une base, que chaque rafale corrige. */
-    float shot;
-    float read;
+    /** Bruit attendu. Une base, que chaque rafale corrige. */
+    Noise noise;
+};
+
+/** Carré de la distance au centre d'une image, pour les pixels d'une ligne : 1 dans un coin. */
+class Away {
+public:
+    Away(int width, int height, int y) : middle_(static_cast<float>(width - 1) * .5f), scale_(1 / (square(static_cast<float>(width) * .5f) + square(static_cast<float>(height) * .5f))), down_(square(static_cast<float>(y) - static_cast<float>(height - 1) * .5f)) {}
+    float at(int x) const { return (square(static_cast<float>(x) - middle_) + down_) * scale_; }
+
+private:
+    float middle_, scale_, down_;
+};
+
+/**
+ * Le vrai bruit, mesuré sur la rafale. Le téléphone éclaircit les coins de l'image pour corriger l'objectif, et le bruit monte
+ * avec eux.
+ */
+struct Grain {
+    static constexpr int RINGS = 6;
+    Noise noise;
+    /** Hausse du bruit, du centre aux coins. */
+    std::array<float, RINGS> rise{1, 1, 1, 1, 1, 1};
+
+    /** @param away carré de la distance au centre : 1 dans un coin. */
+    float at(float away) const {
+        const float ring = std::clamp(away * RINGS - .5f, 0.f, RINGS - 1.f);
+        const int i = std::min(static_cast<int>(ring), RINGS - 2);
+        return rise[i] + (rise[i + 1] - rise[i]) * (ring - static_cast<float>(i));
+    }
+
+    /** La hausse pour toute la ligne [y] d'une image. Elle varie doucement : une valeur pour seize pixels suffit. */
+    void line(int width, int height, int y, float* out) const {
+        constexpr int SAME = 16;
+        const Away away(width, height, y);
+        for (int x = 0; x < width; x += SAME) std::fill_n(out + x, std::min(SAME, width - x), at(away.at(x + SAME / 2)));
+    }
 };
 
 /** Déplacement de chaque carreau vers sa place dans une autre image, en carrés du motif (deux pixels du capteur). */
@@ -58,9 +102,13 @@ private:
 
 Motion align(const Pyramid& reference, const Pyramid& other, const Crew& crew);
 
+/** Mesure le bruit entre une image et la référence, là où rien ne bouge. */
+Grain measure(const Shot& reference, const Shot& other, const Motion& motion, const Sensor& sensor);
+
 /**
  * Assemble une rafale sur son image de référence. Une image de plus réduit le bruit là où elle montre la même chose, et ne
- * compte pas là où le sujet a bougé. Les poses courtes remplacent ce que la référence a saturé.
+ * compte pas là où le sujet a bougé. Les poses courtes remplacent ce que la référence a saturé : elles viennent en dernier, de
+ * la plus longue à la plus courte.
  */
 class Merger {
 public:
@@ -78,18 +126,17 @@ public:
     /** Nombre d'images qui ont compté pour chaque carré du motif : le bruit qui reste en dépend. Valable après [finish]. */
     const Plane<float>& weight() const { return weight_; }
 
-    /** Bruit mesuré sur cette rafale, comparé au bruit attendu. */
-    float noise() const { return noise_; }
+    /** Bruit d'une seule image de cette rafale. */
+    const Grain& grain() const { return grain_; }
 
 private:
-    float measure(const Shot& shot, const Motion& motion) const;
-
     Shot reference_;
     Sensor sensor_;
     const Crew& crew_;
     Plane<float> sum_;
     Plane<float> weight_;
-    float noise_ = 0;
+    Grain grain_;
+    bool measured_ = false, brief_ = false;
 };
 
 }  // namespace fusion

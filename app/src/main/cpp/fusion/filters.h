@@ -3,45 +3,45 @@
 
 namespace fusion {
 
-/** Moyenne sur un carré de 2 × [reach] + 1 pixels. Le temps de calcul ne dépend pas de sa taille. */
+/** Moyenne sur un carré de 2 × [reach] + 1 pixels. Le temps de calcul ne dépend presque pas de sa taille. */
 void blur(const Plane<float>& in, Plane<float>& out, int reach, const Crew& crew);
 
 /** Réduit de moitié, chaque pixel étant la moyenne de quatre. */
 Plane<float> half(const Plane<float>& in, const Crew& crew);
 
-/** Lisse [image] en gardant les contours de [guide]. Rend les deux cartes a et b : le résultat est a × guide + b. */
+/**
+ * Change la taille d'une image, en suivant une courbe entre ses pixels : un contour agrandi reste net.
+ *
+ * @param across pixels de [in] pour un pixel du résultat, en largeur. @param down la même chose en hauteur.
+ */
+Plane<float> resize(const Plane<float>& in, int width, int height, float across, float down, const Crew& crew);
+
+/** Écrit dans [out] la ligne [y] d'une image agrandie [scale] fois, sans ses marches. */
+void enlarge(const Plane<float>& small, int scale, int y, float* out, int width);
+
+/** Une image lissée, sous forme de deux cartes : elle vaut slope × guide + offset, et garde donc les contours du guide. */
 struct Guided {
     Plane<float> slope;
     Plane<float> offset;
 };
 
-/** @param strength variance en dessous de laquelle un détail du guide est effacé. */
-Guided guide(const Plane<float>& guide, const Plane<float>& image, int reach, float strength, const Crew& crew);
-
-/** Valeur d'une petite image agrandie [scale] fois, au pixel (x, y) de la grande. */
-class Enlarged {
+/** Lisse des images en gardant les contours d'une autre. */
+class Guide {
 public:
-    Enlarged(const Plane<float>& small, int scale, int y) : width_(small.width()), scale_(1.f / scale) {
-        const float v = std::clamp((y + .5f) * scale_ - .5f, 0.f, static_cast<float>(small.height() - 1));
-        const int top = static_cast<int>(v);
-        above_ = small.row(top);
-        below_ = small.near(top + 1);
-        down_ = v - top;
-    }
+    /** @param strength variance en dessous de laquelle un détail du guide est effacé. */
+    Guide(const Plane<float>& guide, int reach, float strength, const Crew& crew);
 
-    float at(int x) const {
-        const float u = std::clamp((x + .5f) * scale_ - .5f, 0.f, static_cast<float>(width_ - 1));
-        const int left = static_cast<int>(u), right = std::min(left + 1, width_ - 1);
-        const float k = u - left;
-        return (above_[left] * (1 - k) + above_[right] * k) * (1 - down_) + (below_[left] * (1 - k) + below_[right] * k) * down_;
-    }
+    Guided fit(const Plane<float>& image) const;
+
+    /** Le guide lissé par lui-même. */
+    Guided self() const;
 
 private:
-    int width_;
-    float scale_;
-    const float* above_;
-    const float* below_;
-    float down_;
+    const Plane<float>& guide_;
+    int reach_;
+    float strength_;
+    const Crew& crew_;
+    Plane<float> mean_, variance_;
 };
 
 }  // namespace fusion

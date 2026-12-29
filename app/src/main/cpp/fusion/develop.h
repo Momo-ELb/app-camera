@@ -11,6 +11,7 @@ struct Picture {
     float limit = 1;
     int width() const { return green.width(); }
     int height() const { return green.height(); }
+    std::array<Plane<float>*, 3> planes() { return {&red, &green, &blue}; }
 };
 
 /** Couleurs de la scène, données par la caméra avec chaque image. */
@@ -31,26 +32,52 @@ struct Style {
     float exposure = 0;
 };
 
+/** Partie de l'image à garder, en pixels du capteur. Le zoom n'en garde que le milieu. */
+struct Crop {
+    int left, top, width, height;
+};
+
+/**
+ * Une rafale assemblée, avant ses couleurs et ses tons : de quoi en tirer une photo tout de suite, ou une autre plus tard avec
+ * un rendu différent. Elle garde le motif de couleurs du capteur.
+ */
+struct Negative {
+    Mosaic mosaic{};
+    /** Racine carrée de la lumière, sur 16 bits : 65535 pour [limit]. Le blanc de l'image de référence vaut 1. */
+    Plane<uint16_t> roots;
+    /** Nombre d'images qui ont compté pour chaque carré du motif, en seizièmes. */
+    Plane<uint8_t> weight;
+    Grain grain;
+    float limit = 1;
+    /** Rang de l'image de référence dans la rafale. */
+    int reference = 0;
+
+    int width() const { return roots.width(); }
+    int height() const { return roots.height(); }
+};
+
 /**
  * Retrouve les trois couleurs de chaque pixel. Tout se passe sur la racine carrée de la lumière : le bruit y est le même
  * partout, et un contour très contrasté ne déborde pas.
  *
- * @param mosaic image assemblée, dans l'échelle de la référence.
- * @param limit voir [Picture].
  * @return les racines carrées de la lumière, gris corrigé.
  */
-Picture demosaic(const Plane<float>& mosaic, const Mosaic& pattern, const Light& light, float limit, const Crew& crew);
+Picture demosaic(const Negative& negative, const Light& light, const Crop& crop, const Crew& crew);
 
-/** Bruit d'une seule image, mesuré sur la rafale : variance = shot × lumière + read. */
-struct Grain {
-    float shot;
-    float read;
-};
+/** La même chose en plus petit et bien plus vite : un pixel pour [step] × [step] carrés du motif. */
+Picture reduce(const Negative& negative, const Light& light, const Crop& crop, int step, const Crew& crew);
 
-/** Retire le bruit qui reste, surtout celui des couleurs. [weight] dit combien d'images ont compté à chaque endroit. */
-void clean(Picture& picture, const Plane<float>& weight, const Grain& grain, const Crew& crew);
+/** Bruit qui reste à chaque endroit de l'image, comparé à [Grain.noise] : il dépend des images qui ont compté et de la place. */
+Plane<float> remains(const Negative& negative, const Crop& crop, int step, const Crew& crew);
 
-/** Donne à l'image ses couleurs et ses tons, et l'écrit en RGBA. Elle sert de brouillon : son contenu est perdu. */
-void render(Picture& picture, const Light& light, const Style& style, uint8_t* out, int stride, const Crew& crew);
+/** Retire le bruit qui reste, surtout celui des couleurs. [rest] est à la moitié de la taille de l'image. */
+void clean(Picture& picture, const Plane<float>& rest, const Noise& noise, const Crew& crew);
+
+/**
+ * Donne à l'image ses couleurs et ses tons, et l'écrit en RGBA. Elle sert de brouillon : son contenu est perdu.
+ *
+ * @param scale agrandissement déjà fait : un détail y est plus large, et la netteté le suit.
+ */
+void render(Picture& picture, const Light& light, const Style& style, float scale, uint8_t* out, int stride, const Crew& crew);
 
 }  // namespace fusion

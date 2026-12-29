@@ -17,6 +17,7 @@ Checks: >
   readability-redundant-*,
   -bugprone-easily-swappable-parameters,
   -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-incorrect-roundings,
   -bugprone-narrowing-conversions,
   -cert-msc32-c,
   -cert-msc51-cpp,

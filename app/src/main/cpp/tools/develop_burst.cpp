@@ -11,7 +11,7 @@
 #include <iostream>
 #include <string>
 
-#include "../fusion/develop.h"
+#include "../fusion/photo.h"
 
 using namespace fusion;
 
@@ -30,12 +30,12 @@ std::vector<uint16_t> read(const std::string& path, size_t count) {
 }  // namespace
 
 int main(int count, char** words) {
-    if (count < 3) return std::cerr << "Usage : develop_burst rafale.txt sortie.ppm [non|auto|fort] [naturel|contraste]\n", 1;
+    if (count < 3) return std::cerr << "Usage : develop_burst rafale.txt sortie.ppm [non|auto|fort] [naturel|contraste] [seule]\n", 1;
     std::ifstream list(words[1]);
     Sensor sensor{};
     Light light{};
     std::string pattern;
-    list >> sensor.width >> sensor.height >> pattern >> sensor.black >> sensor.white >> sensor.shot >> sensor.read;
+    list >> sensor.width >> sensor.height >> pattern >> sensor.black >> sensor.white >> sensor.noise.shot >> sensor.noise.read;
     for (int i = 0; i < 4; ++i) sensor.mosaic[i] = pattern[i] == 'R' ? 0 : pattern[i] == 'G' ? 1 : 2;
     for (float& gain : light.gains) list >> gain;
     for (float& value : light.matrix) list >> value;
@@ -52,29 +52,25 @@ int main(int count, char** words) {
     if (count > 3) style.hdr = !std::strcmp(words[3], "non") ? Hdr::OFF : !std::strcmp(words[3], "fort") ? Hdr::STRONG : Hdr::AUTO;
     if (count > 4) style.look = !std::strcmp(words[4], "contraste") ? Look::CONTRASTED : Look::NATURAL;
 
-    const std::string mode = count > 5 ? words[5] : "";
-    if (!mode.empty()) images.resize(1), exposures.resize(1);
+    if (count > 5 && !std::strcmp(words[5], "seule")) images.resize(1), exposures.resize(1);
 
     const Crew crew;
-    const double start = now();
-    const Shot reference{images[0].data(), sensor.width, exposures[0]};
-    const Pyramid base(reference, sensor, crew);
-    Merger merger(reference, sensor, crew);
-    for (size_t i = 1; i < images.size(); ++i) {
-        const Shot shot{images[i].data(), sensor.width, exposures[i]};
-        merger.add(shot, align(base, Pyramid(shot, sensor, crew), crew));
+    std::vector<Shot> shots;
+    shots.reserve(images.size());
+    std::vector<float> prefer;
+    for (size_t i = 0; i < images.size(); ++i) {
+        shots.push_back({images[i].data(), sensor.width, exposures[i]});
+        prefer.push_back(i == 0 ? 1.f : 0.f);
     }
-    const Plane<float> merged = merger.finish(light.gains);
+    const double start = now();
+    const Negative negative = assemble(shots, prefer, sensor, light, crew);
     const double assembled = now();
-    Picture picture = demosaic(merged, sensor.mosaic, light, 1 / *std::min_element(exposures.begin(), exposures.end()), crew);
-    const double colored = now();
-    const float noise = merger.noise() > 0 ? merger.noise() : 1;
-    if (mode != "brute") clean(picture, merger.weight(), Grain{sensor.shot * noise, sensor.read * noise}, crew);
-    const double cleaned = now();
     std::vector<uint8_t> out(static_cast<size_t>(sensor.width) * sensor.height * 4);
-    render(picture, light, style, out.data(), sensor.width * 4, crew);
-    std::printf("%zu images, bruit ×%.2f ; assemblage %.0f ms, couleurs %.0f ms, bruit %.0f ms, rendu %.0f ms\n", images.size(), noise, assembled - start,
-                colored - assembled, cleaned - colored, now() - cleaned);
+    develop(negative, light, style, {0, 0, sensor.width, sensor.height}, out.data(), sensor.width, sensor.height, sensor.width * 4, crew);
+    const double developed = now();
+    const Grain& grain = negative.grain;
+    std::printf("%zu images ; bruit shot %.1e read %.1e, coins ×%.2f ; assemblage %.0f ms, développement %.0f ms\n", images.size(), grain.noise.shot, grain.noise.read,
+                grain.at(1) / grain.at(0), assembled - start, developed - assembled);
 
     std::ofstream file(words[2], std::ios::binary);
     file << "P6\n" << sensor.width << " " << sensor.height << "\n255\n";
