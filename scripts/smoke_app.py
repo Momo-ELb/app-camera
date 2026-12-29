@@ -143,11 +143,23 @@ def lens():
     wait_for("Prendre une photo")
 
 
+def find_setting(words, name):
+    """Cherche un réglage. Un émulateur lent perd ce qu'on tape avant que le champ soit prêt : on efface et on recommence."""
+    tap("Chercher un réglage")
+    for _ in range(6):
+        time.sleep(2)
+        adb("shell", "input", "keyevent", *["KEYCODE_DEL"] * (len(words) + 4))
+        adb("shell", "input", "text", words)
+        time.sleep(2)
+        if f'"{name}"' in screen():
+            return
+    fail(f"« {words} » ne trouve pas « {name} »")
+
+
 def journal():
     """Partage le journal de la caméra : c'est ce qu'on demande à l'utilisateur quand quelque chose ne va pas sur son téléphone."""
     tap("Réglages")
-    tap("Chercher un réglage")
-    adb("shell", "input", "text", "journal")
+    find_setting("journal", "Journal de la caméra")
     tap("Journal de la caméra")
     end = time.time() + 20
     while "Chooser" not in shown():
