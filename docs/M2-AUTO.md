@@ -22,12 +22,14 @@ diagnostic 0.3.3 le mesure sur le téléphone : `fullcompare`.
 ### Demandées au bon moment
 
 La session est celle de la 0.1.2, qui zoomait sans s'arrêter : viseur, analyse, photo du téléphone et images entières. Ces dernières y sont
-prévues, mais personne ne les demande tant qu'il n'y a pas de photo à faire (`Shooter`, `LensGate`).
+prévues, mais personne ne les demande tant qu'il n'y a pas de photo à faire (`Supply`, `LensGate`). `SupplyTest` le vérifie face à une
+caméra imaginaire qui se fige comme celle du Xperia.
 
 - **Un doigt sur le déclencheur les fait venir**, comme la mi-course de la touche photo et la dernière seconde du retardateur (`Controls.near`).
   L'appui se compte quand le doigt se lève : les premières images sont souvent déjà là. Sinon, elles arrivent un à deux dixièmes de
   seconde plus tard, et c'est à la première que l'écran cligne.
-- **Jamais pendant un zoom.** Il faut huit images du même objectif, au zoom demandé. Un appui en plein zoom attend donc un quart de seconde.
+- **Jamais pendant un zoom.** Il faut huit images du même objectif, demandées depuis le dernier changement de zoom. Un appui en plein zoom attend
+  donc une demi-seconde.
 - **Le zoom attend la dernière.** Tant qu'une image entière est en route, il s'arrête au bord de l'objectif en place, puis passe. Une photo garde
   le cadrage de l'appui.
 

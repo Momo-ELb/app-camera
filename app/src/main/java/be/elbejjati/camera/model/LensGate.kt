@@ -17,6 +17,10 @@ class LensGate(private val edges: List<Float>) {
         private set
     private var lens: String? = null
 
+    /** Rang du dernier zoom demandé. Une image demandée avant lui n'en dit rien, même si elle a le même cadrage. */
+    var round = 0
+        private set
+
     /** Images de suite à ce zoom, par le même objectif. */
     private var calm = 0
 
@@ -27,13 +31,15 @@ class LensGate(private val edges: List<Float>) {
     fun toward(wanted: Float): Float = if (!busy || wanted == zoom) wanted else wanted.coerceIn(least(), most())
 
     fun ask(now: Float) {
-        if (now != zoom) calm = 0
+        if (now == zoom) return
         zoom = now
+        round++
+        calm = 0
     }
 
-    /** @param by objectif qui a donné l'image, ou null si la caméra n'en dit rien. */
-    fun seen(shown: Float, by: String?) {
-        calm = if (by == lens && abs(shown / zoom - 1) < SAME) calm + 1 else 0
+    /** @param by objectif qui a donné l'image, ou null si la caméra n'en dit rien. @param asked le [round] de sa demande. */
+    fun seen(shown: Float, by: String?, asked: Int) {
+        calm = if (asked == round && by == lens && abs(shown / zoom - 1) < SAME) calm + 1 else 0
         lens = by
     }
 

@@ -12,7 +12,7 @@ class LensGateTest {
     /** L'écran veut ce zoom, et la caméra le montre pendant [images] images. */
     private fun rest(zoom: Float, lens: String, images: Int = 10) {
         gate.ask(gate.toward(zoom))
-        repeat(images) { gate.seen(gate.zoom, lens) }
+        repeat(images) { gate.seen(gate.zoom, lens, gate.round) }
     }
 
     @Test
@@ -22,12 +22,24 @@ class LensGateTest {
         assertTrue(gate.open)
         gate.ask(gate.toward(1.2f))
         assertFalse(gate.open)
-        repeat(20) { gate.seen(1f, "2") }
+        repeat(20) { gate.seen(1f, "2", gate.round) }
         assertFalse("ces images montrent encore l'ancien zoom", gate.open)
         rest(1.2f, "2")
         assertTrue(gate.open)
-        gate.seen(1.2f, "4")
+        gate.seen(1.2f, "4", gate.round)
         assertFalse("la caméra a changé d'objectif d'elle-même", gate.open)
+    }
+
+    @Test
+    fun `après un aller-retour, les images d'avant ne comptent pas, même au même zoom`() {
+        rest(1f, "2")
+        val before = gate.round
+        gate.ask(3.5f)
+        gate.ask(1f)
+        repeat(20) { gate.seen(1f, "2", before) }
+        assertFalse("l'autre objectif est encore à venir", gate.open)
+        rest(1f, "2")
+        assertTrue(gate.open)
     }
 
     @Test

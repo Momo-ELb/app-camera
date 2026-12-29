@@ -44,7 +44,7 @@ ui/         état de l'écran, ViewModel et ses morceaux (focus, zoom, déclench
 - `Camera2Engine` tourne dans une seule boucle, sur un seul fil. Elle rouvre la caméra après une panne et attend la vraie
   fermeture avant de rouvrir. Une photo demandée va au bout même si on quitte l'app.
 - La caméra arrière combine trois objectifs, et change de l'un à l'autre sans arrêter l'image. Avec du RAW, elle ne le peut plus : l'app fait ses photos avec
-  des images entières (`Layout.FULL`), demandées le temps d'une photo et jamais pendant un zoom (`Shooter`, `LensGate`). Une seule en route au
+  des images entières (`Layout.FULL`), demandées le temps d'une photo et jamais pendant un zoom (`Supply`, `LensGate`). Une seule en route au
   changement d'objectif fige la caméra. Le selfie et un objectif imposé donnent du RAW, gardé en mémoire (`AUTO`).
 - La session `FULL` est celle de la 0.1.2, à l'identique : ses flux, ses réglages et les traitements du téléphone. En changer quoi que ce soit se mesure
   d'abord sur le téléphone, avec le diagnostic.

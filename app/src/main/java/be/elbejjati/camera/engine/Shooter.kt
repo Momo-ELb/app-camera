@@ -16,7 +16,6 @@ import android.util.Log
 import android.view.Surface
 import be.elbejjati.camera.model.AutoPlan
 import be.elbejjati.camera.model.GeoPoint
-import be.elbejjati.camera.model.LensGate
 import be.elbejjati.camera.model.Pose
 import be.elbejjati.camera.model.SensorPoint
 import kotlinx.coroutines.CompletableDeferred
@@ -79,30 +78,10 @@ class Shooter(
     /** Le téléphone développe lui-même les images de la photo. */
     private val developed = layout == Layout.FULL
 
-    /** Une caméra qui change d'objectif ne donne ses images entières que le temps d'une photo : en changer pendant qu'elles arrivent la fige. */
+    /** Une caméra qui change d'objectif ne donne ses images entières que le temps d'une photo. */
     private val sparing = developed && edges.isNotEmpty()
-    private val gate = LensGate(if (layout.raw) emptyList() else edges)
+    private val supply = Supply(if (layout.raw) emptyList() else edges, own = streams.source != null, sparing)
     val pulse = Pulse(streams.source?.let { if (layout.raw) "RAW" else "entière" }, always = !sparing)
-
-    /** Photos qui ont besoin d'images en ce moment, et dernier instant où l'une d'elles paraissait proche. */
-    private var demands = 0
-    private var nearAt = 0L
-
-    /** Le viseur demande aussi les images de la photo. */
-    private var flowing = false
-
-    /** Les demandes qui rendent des images entières, et ne sont pas finies. */
-    private val pending = HashSet<Int>()
-
-    /** Instant de la première de ces images depuis qu'on les demande : les précédentes montrent une scène passée. */
-    @Volatile
-    private var since = Long.MAX_VALUE
-
-    /** Instants de la dernière image entière commencée, et de la dernière arrivée. */
-    private var begun = Long.MIN_VALUE
-
-    @Volatile
-    private var arrived = Long.MIN_VALUE
 
     // Les demandes que cette caméra n'a peut-être encore jamais reçues.
     private val quick = "$QUICK, caméra ${spec.id}"
@@ -110,10 +89,7 @@ class Shooter(
     private val flash = "$FLASH, caméra ${spec.id}"
     private val entire = entire(spec.id)
     private var quickened = false
-
-    /** Objectif qui a donné les dernières images entières, puis nombre d'images depuis qu'un autre a pris sa place. */
-    private var whole: String? = null
-    private var crossed = 0
+    private var proven = false
 
     init {
         streams.photo?.setOnImageAvailableListener({ reader -> reader.bytes()?.let(::deliver) }, frames)
@@ -128,14 +104,13 @@ class Shooter(
         pulse.keep()
         val room = ring.makeRoom()
         val image = reader.next() ?: return
-        arrived = image.timestamp
-        if (room && image.timestamp >= since) ring.add(image) else image.close()
+        if (supply.keeps(image.timestamp) && room) ring.add(image) else image.close()
     }
 
     private fun bursting(reader: ImageReader) {
         val image = reader.next() ?: return
-        arrived = image.timestamp
-        onBurst?.takeIf { image.timestamp >= since }?.invoke(image) ?: image.close()
+        val current = supply.keeps(image.timestamp)
+        onBurst?.takeIf { current }?.invoke(image) ?: image.close()
     }
 
     /** Les photos arrivent dans l'ordre où elles ont été demandées. */
@@ -148,66 +123,37 @@ class Shooter(
     }
 
     /** Les réglages voulus, au zoom qui ne risque rien. */
-    private val safe: Controls get() = controls.copy(zoom = gate.zoom)
+    private val safe: Controls get() = controls.copy(zoom = supply.zoom)
+    private val shooting: Boolean get() = onBurst != null
 
     private fun refresh() {
-        watch()
-        gate.ask(aimed())
-        // Pendant une rafale, l'app ne cherche rien dans l'image : le téléphone garde ses forces pour les photos.
-        val source = if (onBurst != null) streams.burst else streams.source?.takeIf { wanted() }
-        flow(source != null)
-        val targets = listOfNotNull(streams.preview, streams.sight?.surface?.takeIf { onBurst == null }, source?.surface)
-        val request = requests.preview(device, safe, spot, targets)
-        val sequence = ask("viseur") { session.setSingleRepeatingRequest(request, executor, Watcher(kept = flowing)) }
-        if (flowing) pending += sequence
-    }
-
-    private fun flow(on: Boolean) {
-        pulse.expectKept(on && onBurst == null)
-        if (on && sparing) trials.begin(entire)
+        val before = supply.flowing
+        val whole = supply.plan(controls, shooting)
+        pulse.expectKept(whole && !shooting)
+        if (whole && sparing) trials.begin(entire)
         // Des images gardées avant une pause montreraient une scène passée.
-        if (on != flowing) {
-            since = Long.MAX_VALUE
-            streams.ring?.clear()
-        }
-        flowing = on
-    }
-
-    /** Où en sont les images entières, et si une photo paraît proche. */
-    private fun watch() {
-        gate.busy = pending.isNotEmpty() || arrived < begun && SystemClock.elapsedRealtimeNanos() - begun < LATE_NS
-        if (controls.near || demands > 0) nearAt = SystemClock.elapsedRealtime()
-    }
-
-    /** Le zoom à demander maintenant. Une photo garde le cadrage de l'appui jusqu'à sa dernière image. */
-    private fun aimed(): Float = if (sparing && demands > 0) gate.zoom else gate.toward(controls.zoom)
-
-    /** Faut-il demander aussi les images de la photo ? */
-    private fun wanted(): Boolean {
-        // Le zoom passe avant une photo qui n'est encore qu'une possibilité.
-        val likely = !sparing || SystemClock.elapsedRealtime() - nearAt < LINGER_MS && controls.zoom == gate.zoom
-        return gate.open && (demands > 0 || controls.ready && likely)
-    }
-
-    /** À chaque image : un zoom retenu passe peut-être, et une photo peut commencer ou finir. */
-    private fun tend() {
-        watch()
-        if (aimed() != gate.zoom || onBurst == null && streams.source != null && wanted() != flowing) refresh()
+        if (whole != before) streams.ring?.clear()
+        // Pendant une rafale, l'app ne cherche rien dans l'image : le téléphone garde ses forces pour les photos.
+        val source = (if (shooting) streams.burst else streams.source)?.takeIf { whole }
+        val targets = listOfNotNull(streams.preview, streams.sight?.surface?.takeIf { !shooting }, source?.surface)
+        val request = requests.preview(device, safe, spot, targets)
+        val sequence = ask("viseur") { session.setSingleRepeatingRequest(request, executor, Watcher(whole)) }
+        if (whole) supply.expect(sequence)
     }
 
     /** Attend que le zoom soit posé : une image entière demandée plus tôt pourrait figer la caméra. */
     private suspend fun calm() {
-        if (!gate.open) await(CALM_MS) { gate.open }
+        if (!supply.calm) await(CALM_MS) { supply.calm }
     }
 
     /** Demande des images entières le temps de [work]. La prochaine image du viseur y met fin. */
     private inline fun <T> demanding(work: () -> T): T {
-        demands++
+        supply.press()
         try {
-            tend()
+            if (supply.stale(controls, shooting)) refresh()
             return work()
         } finally {
-            demands--
+            supply.done()
         }
     }
 
@@ -255,7 +201,7 @@ class Shooter(
         }
         waiting += jpeg
         try {
-            pending += ask("photo") { session.captureSingleRequest(capture, executor, Shot(onShutter, jpeg)) }
+            supply.expect(ask("photo") { session.captureSingleRequest(capture, executor, Shot(onShutter, jpeg)) })
             return withTimeoutOrNull(PHOTO_MS) { jpeg.await() } ?: throw CameraFailure(Trouble.FAILED, "photo : pas de réponse en $PHOTO_MS ms")
         } finally {
             waiting -= jpeg
@@ -337,7 +283,7 @@ class Shooter(
             setTag(Requests.LIT)
         }
         trials.begin(flash, once = true)
-        pending += ask("photo au flash") { session.captureSingleRequest(capture, executor, watcher) }
+        supply.expect(ask("photo au flash") { session.captureSingleRequest(capture, executor, watcher) })
         val frame = withTimeoutOrNull(LIT_MS) { taken.await()?.let { received(ring, it) } } ?: return null
         trials.works(flash)
         trials.end(flash)
@@ -435,7 +381,7 @@ class Shooter(
         }
         val series = poses.map { requests.brief(device, safe, spot, it, target) }
         trials.begin(short, once = true)
-        pending += ask("poses courtes") { session.captureBurstRequests(series, executor, watcher) }
+        supply.expect(ask("poses courtes") { session.captureBurstRequests(series, executor, watcher) })
         withTimeoutOrNull(BRIEF_MS) {
             combine(started, lost) { times, gone -> times.size + gone >= poses.size }.first { it }
             ring.await { started.value.all { it in ring.times() && it in recent } }
@@ -517,15 +463,15 @@ class Shooter(
 
     /** @param kept cette demande donne aussi une image pour la photo. */
     private open inner class Watcher(private val kept: Boolean = false) : CameraCaptureSession.CaptureCallback() {
+        private val round = supply.round
+
         override fun onCaptureStarted(session: CameraCaptureSession, request: CaptureRequest, timestamp: Long, frameNumber: Long) {
-            if (!kept) return
-            begun = maxOf(begun, timestamp)
-            if (flowing || demands > 0) since = minOf(since, timestamp)
+            if (kept) supply.started(timestamp)
         }
 
-        override fun onCaptureSequenceCompleted(session: CameraCaptureSession, sequenceId: Int, frameNumber: Long) = settled(sequenceId)
+        override fun onCaptureSequenceCompleted(session: CameraCaptureSession, sequenceId: Int, frameNumber: Long) = supply.settled(sequenceId)
 
-        override fun onCaptureSequenceAborted(session: CameraCaptureSession, sequenceId: Int) = settled(sequenceId)
+        override fun onCaptureSequenceAborted(session: CameraCaptureSession, sequenceId: Int) = supply.settled(sequenceId)
 
         override fun onCaptureFailed(session: CameraCaptureSession, request: CaptureRequest, failure: CaptureFailure) = pulse.miss()
 
@@ -537,30 +483,20 @@ class Shooter(
             if (!quickened) controls.shutterNs?.let { quickened = quickened(reading, it) }
             reading.timestamp?.let { recent[it] = reading }
             if (steady == null && reading.exposed && !reading.apart) steady = reading.timestamp
-            gate.seen(reading.zoom, reading.lens)
-            if (sparing) prove(reading, kept)
+            supply.seen(reading.zoom, reading.lens, kept, round)
+            if (supply.survived && sparing && !proven) {
+                proven = true
+                trials.works(entire)
+            }
             readings.tryEmit(reading)
             onReading(reading, makes(reading))
             try {
-                tend()
+                if (supply.stale(controls, shooting)) refresh()
             } catch (gone: CameraFailure) {
                 // La session se ferme : la suivante reprendra les réglages.
                 Log.d(TAG, "Viseur", gone)
             }
         }
-    }
-
-    private fun settled(sequence: Int) {
-        pending -= sequence
-    }
-
-    /** Les images entières ne sont prouvées que si la caméra a changé d'objectif après en avoir donné, sans se figer. */
-    private fun prove(reading: Reading, kept: Boolean) {
-        val changed = whole != null && reading.lens != whole
-        if (changed && (kept || ++crossed == PROOF)) trials.works(entire)
-        if (!kept) return
-        whole = reading.lens
-        crossed = 0
     }
 
     /** La vitesse imposée se lit dans l'image. L'obturateur l'arrondit à sa propre marche : à un dixième près, c'est la bonne. */
@@ -578,9 +514,9 @@ class Shooter(
             if (target == streams.photo?.surface) lose("image perdue")
         }
 
-        override fun onCaptureSequenceCompleted(session: CameraCaptureSession, sequenceId: Int, frameNumber: Long) = settled(sequenceId)
+        override fun onCaptureSequenceCompleted(session: CameraCaptureSession, sequenceId: Int, frameNumber: Long) = supply.settled(sequenceId)
 
-        override fun onCaptureSequenceAborted(session: CameraCaptureSession, sequenceId: Int) = settled(sequenceId)
+        override fun onCaptureSequenceAborted(session: CameraCaptureSession, sequenceId: Int) = supply.settled(sequenceId)
 
         private fun lose(why: String) {
             waiting -= jpeg
@@ -616,15 +552,8 @@ class Shooter(
         private const val SAME_ZOOM = 0.002f
         private const val PHOTOS_AT_ONCE = 3
 
-        /** Images à recevoir d'un autre objectif avant de dire que tout va bien. */
-        private const val PROOF = 15
-
-        /** Temps pendant lequel les images continuent après une photo : la suivante arrive souvent aussitôt. */
-        private const val LINGER_MS = 250L
         private const val CALM_MS = 1_500L
 
-        /** Une image commencée et toujours pas là après ce délai s'est perdue. */
-        private const val LATE_NS = 400_000_000L
         private const val QUALITY: Byte = 97
         private const val FOCUS_MS = 2_500L
         private const val EXPOSURE_MS = 800L
