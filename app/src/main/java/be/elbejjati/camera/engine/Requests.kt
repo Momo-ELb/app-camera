@@ -92,7 +92,7 @@ class Requests(private val spec: CameraSpec) {
         if (!spec.shutterPriority) return
         val mode = if (nanos == null) CameraMetadata.CONTROL_AE_PRIORITY_MODE_OFF else CameraMetadata.CONTROL_AE_PRIORITY_MODE_SENSOR_EXPOSURE_TIME_PRIORITY
         set(CaptureRequest.CONTROL_AE_PRIORITY_MODE, mode)
-        nanos?.let(::exposure)
+        nanos?.let { exposure(it) }
     }
 
     /** Jamais hors de la plage annoncée : une pose trop longue arrête le pilote du Xperia. */
