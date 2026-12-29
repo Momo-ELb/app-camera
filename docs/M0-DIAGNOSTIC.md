@@ -35,6 +35,10 @@ téléphone la libère.
 | `night.<id>` | Mode nuit du téléphone par la voie officielle d'Android (CameraExtensionSession), et son délai | M3 |
 | `zoom` | Objectif réellement utilisé à chaque zoom | M1 |
 | `microphones` | Micros et directions que l'app peut choisir, stéréo | M5 |
+| `zoomcameras` | Temps sans image quand l'app ferme un objectif et ouvre le suivant | M2 |
+| `zoomalone.<id>` | Zoom d'un objectif ouvert seul, avec ses images RAW | M2 |
+| `zoompart.<id>`, `zoompair.<id>`, `zoomall.<id>`, `zoomsessions.<id>` | Zoom de la caméra combinée avec le RAW d'un, deux ou trois objectifs, ou une session neuve pour chacun | M2 |
+| `zoomshutter.<id>`, `zoomraw.<id>` | La caméra combinée avec son propre RAW : vitesse imposée, puis zoom. Au premier silence, l'essai s'arrête | M2 |
 | `fullres.<id>` | 48 MP en JPEG puis en RAW, avec trois secondes d'attente pour voir si la caméra survit | M3 |
 | `beyond.<id>` | Poses plus longues que la limite, par les commandes privées puis par Android | M4 |
 
@@ -60,3 +64,5 @@ commandes privées, la session à 120 fps, le HLG et les 48 MP n'existent que su
 
 Deux passages sur le téléphone, le 28 décembre 2026, ont répondu à toutes les questions sauf aux accessoires. Les mesures
 utiles au développement sont dans `XPERIA-1-VIII.md`.
+
+La 0.3.0 ajoute les essais `zoom…` : ils disent si le mode Auto peut zoomer sans arrêter l'image entre deux objectifs.

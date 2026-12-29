@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * Reçoit les images d'un flux, en tire une mesure, puis les rend au téléphone.
  *
  * @param hold nombre d'images gardées en mémoire, comme le fera le mode Auto ; les plus anciennes sont rendues d'abord.
+ * @param usage à quoi servent les images, quand l'app ne les lit pas elle-même.
  */
 class FrameTap<T>(
     format: Int,
@@ -21,11 +22,16 @@ class FrameTap<T>(
     handler: Handler,
     maxImages: Int = DEFAULT_IMAGES,
     private val hold: Int = 0,
+    usage: Long? = null,
     private val measure: (Image) -> T,
 ) : AutoCloseable {
     data class Frame<T>(val timestamp: Long, val arrivedNs: Long, val value: T)
 
-    private val reader = ImageReader.newInstance(size.width, size.height, format, maxImages)
+    private val reader = if (usage == null) {
+        ImageReader.newInstance(size.width, size.height, format, maxImages)
+    } else {
+        ImageReader.newInstance(size.width, size.height, format, maxImages, usage)
+    }
     private val held = ArrayDeque<Image>()
     private var closed = false
 

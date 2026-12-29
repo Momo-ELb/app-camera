@@ -31,6 +31,7 @@ class DiagnosticPlan(context: Context, private val lab: CameraLab, files: Measur
     private val highSpeed = HighSpeedProbe(lab)
     private val night = NightProbe(lab, files)
     private val vendor = VendorProbes(lab, files)
+    private val zoom = ZoomProbes(lab)
     private val sound = SoundProbe(context)
 
     override fun lenses(): List<Lens> = sheets.lenses()
@@ -60,8 +61,27 @@ class DiagnosticPlan(context: Context, private val lab: CameraLab, files: Measur
                 })
             }
             add(Probe("microphones", ProbeTitle.MICROPHONES, expectedSeconds = 5) { sound.measure() })
+            addAll(zoomTests(usable.filter { it != logical && it.role != LensRole.FRONT }, logical))
             main?.let { addAll(MainTests(it, logical).risky()) }
         }
+    }
+
+    /**
+     * Zoomer sans arrêter le RAW du mode Auto. Ces essais peuvent rendre la caméra muette : d'abord les objectifs ouverts seuls, puis la
+     * combinée, et pour finir ce qui l'a sans doute déjà figée (0.2.0-essai2 de l'app).
+     */
+    private fun zoomTests(singles: List<Lens>, logical: Lens?): List<Probe> = buildList {
+        fun test(id: String, lens: Lens, seconds: Int, measure: suspend () -> JsonObject) =
+            add(Probe(id, ProbeTitle.ZOOM_RAW, lens.id, seconds, risky = true) { measure() })
+        singles.firstOrNull()?.let { first -> test("zoomcameras", first, seconds = 3 * singles.size + 3) { zoom.cameras(singles) } }
+        singles.forEach { lens -> test("zoomalone.${lens.id}", lens, seconds = 6) { zoom.ordinary(lens) } }
+        if (logical == null || singles.size < 2) return@buildList
+        singles.forEach { lens -> test("zoompart.${lens.id}", logical, seconds = 6) { zoom.parts(logical, listOf(lens)) } }
+        test("zoomsessions.${logical.id}", logical, seconds = 5) { zoom.sessions(logical, singles) }
+        test("zoompair.${logical.id}", logical, seconds = 6) { zoom.parts(logical, singles.filter { it.role != LensRole.ULTRA_WIDE }) }
+        test("zoomall.${logical.id}", logical, seconds = 6) { zoom.parts(logical, singles) }
+        test("zoomshutter.${logical.id}", logical, seconds = 4) { zoom.shutter(logical) }
+        test("zoomraw.${logical.id}", logical, seconds = 8) { zoom.ordinary(logical) }
     }
 
     /**

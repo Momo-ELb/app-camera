@@ -229,11 +229,15 @@ jobs:
       - name: Release de l'app
         env:
           GH_TOKEN: ${{ github.token }}
+          DIAGNOSTIC: ${{ needs.build.outputs.diagnostic }}
         run: |
           version=$(basename out/app/*-debug.apk | sed -E 's/Camera-(.*)-debug.apk/\1/')
-          # Une version d'essai, faite sur une branche, ne prend pas la place de la dernière version livrée.
+          # Une version d'essai, faite sur une branche, ne prend pas la place de la dernière version livrée. Le diagnostic l'accompagne.
           trial=()
-          [ "$GITHUB_REF" = refs/heads/main ] || trial=(--prerelease)
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            trial=(--prerelease)
+            [ "$DIAGNOSTIC" = false ] || trial+=(out/diagnostic/*.apk)
+          fi
           gh release create "camera-v${version}-build${{ github.run_number }}" out/app/*.apk "${trial[@]}" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \

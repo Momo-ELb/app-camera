@@ -126,7 +126,7 @@ class FullDiagnosticTest {
         const val AUTOMATIC_MS = 25 * 60_000L
         val AUTOMATIC = listOf(
             "device", "cameras", "open.", "raw.", "manual.", "burst.", "render.", "video4k30.", "vendor.", "night.", "microphones",
-            "fullres.", "beyond.", "highspeed.",
+            "zoomcameras", "zoomalone.", "fullres.", "beyond.", "highspeed.",
         )
     }
 }

@@ -100,6 +100,7 @@
     <string name="probe_manual">Pose, ISO et focus</string>
     <string name="probe_rendering">Bruit, netteté, couleurs</string>
     <string name="probe_lens_switch">Passage d’un objectif à l’autre</string>
+    <string name="probe_zoom_raw">Zoom avec des images RAW</string>
     <string name="probe_formats">Formats de photo</string>
     <string name="probe_video">Vidéo</string>
     <string name="probe_vendor_video">Traitement vidéo du téléphone</string>

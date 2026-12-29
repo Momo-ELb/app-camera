@@ -127,6 +127,7 @@ val ProbeTitle.label: Int
         ProbeTitle.NIGHT -> R.string.probe_night
         ProbeTitle.FULL_RESOLUTION -> R.string.question_full_resolution
         ProbeTitle.LONG_EXPOSURE -> R.string.probe_long_exposure
+        ProbeTitle.ZOOM_RAW -> R.string.probe_zoom_raw
         ProbeTitle.FACE -> R.string.question_face_and_eye
     }
 

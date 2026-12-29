@@ -192,7 +192,7 @@ class LabCamera(
     fun <T : AutoCloseable> own(resource: T): T = resource.also(owned::add)
 
     fun <T> tap(format: Int, size: Size, maxImages: Int = FrameTap.DEFAULT_IMAGES, hold: Int = 0, measure: (Image) -> T): FrameTap<T> =
-        own(FrameTap(format, size, frameHandler, maxImages, hold, measure))
+        own(FrameTap(format, size, frameHandler, maxImages, hold, measure = measure))
 
     /** Viseur de test, mesuré à chaque image. */
     fun previewTap(size: Size = Bench.previewSize(info)): FrameTap<Look> = tap(ImageFormat.YUV_420_888, size, measure = ImageMath::look)
