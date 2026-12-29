@@ -69,10 +69,10 @@ class Shooter(
     val layout: Layout get() = streams.layout
     val pulse = Pulse(streams.raw != null)
 
-    // Les demandes que ce téléphone n'a peut-être encore jamais reçues.
-    private val quick = "vitesse imposée, caméra ${spec.id}"
-    private val short = "poses courtes, caméra ${spec.id}"
-    private val flash = "flash en RAW, caméra ${spec.id}"
+    // Les demandes que cette caméra n'a peut-être encore jamais reçues.
+    private val quick = "$QUICK, caméra ${spec.id}"
+    private val short = "$SHORT, caméra ${spec.id}"
+    private val flash = "$FLASH, caméra ${spec.id}"
     private var quickened = false
 
     init {
@@ -93,7 +93,7 @@ class Shooter(
     fun control(wanted: Controls) {
         // Des images gardées avant une pause montreraient une scène passée.
         if (controls.ready && !wanted.ready) streams.ring?.clear()
-        controls = if (trials.avoids(quick)) wanted.copy(shutterNs = null) else wanted
+        controls = if (trials.avoids(quick, QUICK)) wanted.copy(shutterNs = null) else wanted
         if (controls.shutterNs != null) trials.begin(quick) else trials.end(quick)
         refresh()
     }
@@ -196,7 +196,7 @@ class Shooter(
 
     /** Une seule image RAW, prise pendant l'éclair. */
     private suspend fun lit(ring: Ring<Image>, watchman: Watchman, onShutter: () -> Unit): RawBurst? {
-        if (trials.avoids(flash)) return null
+        if (trials.avoids(flash, FLASH)) return null
         val pressed = SystemClock.elapsedRealtime()
         awaitSharp()
         measureFlash()
@@ -290,7 +290,7 @@ class Shooter(
 
     /** Sans réponse, la photo se fait avec les images de l'appui : elle existe déjà. */
     private suspend fun briefs(ring: Ring<Image>, poses: List<Pose>): List<RawFrame> {
-        if (poses.isEmpty() || trials.avoids(short)) return emptyList()
+        if (poses.isEmpty() || trials.avoids(short, SHORT)) return emptyList()
         val target = checkNotNull(streams.raw).surface
         val started = MutableStateFlow(emptyList<Long>())
         val lost = MutableStateFlow(0)
@@ -431,6 +431,9 @@ class Shooter(
     }
 
     private companion object {
+        const val QUICK = "vitesse imposée"
+        const val SHORT = "poses courtes"
+        const val FLASH = "flash en RAW"
         const val WAITING_READINGS = 32
         const val PHOTOS_AT_ONCE = 3
         const val QUALITY: Byte = 97

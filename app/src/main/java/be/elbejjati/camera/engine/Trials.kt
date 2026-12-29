@@ -41,10 +41,12 @@ class Trials(private val pages: Pages, private val boot: Int, private val journa
     /** Ce qui a échoué depuis l'ouverture de l'app. Même ce qui a déjà marché attend la prochaine pour être repris. */
     private val resting = HashSet<String>()
 
-    fun avoids(what: String): Boolean = when {
+    /** @param alike début du nom de la même demande faite à une autre caméra : si l'une ne l'a pas supportée, inutile de figer l'autre. */
+    fun avoids(what: String, alike: String? = null): Boolean = when {
         what in resting -> true
         what in running -> false
-        else -> known[what]?.run { outcome == Outcome.FAILS || outcome != Outcome.WORKS && boot == this@Trials.boot } == true
+        else -> known[what]?.run { outcome == Outcome.FAILS || outcome != Outcome.WORKS && boot == this@Trials.boot }
+            ?: known.any { (other, verdict) -> alike != null && other.startsWith(alike) && verdict.outcome == Outcome.FAILS }
     }
 
     /** Noté comme raté avant de commencer : si le téléphone se bloque, il en reste une trace. */

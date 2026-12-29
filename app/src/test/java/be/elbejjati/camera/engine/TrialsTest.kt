@@ -159,6 +159,17 @@ class TrialsTest {
     }
 
     @Test
+    fun `étant donné une demande qui fige un objectif, alors elle n'est pas essayée sur les autres, sauf là où elle marche déjà`() {
+        works("$SHORT, caméra 4")
+        assertFalse("jamais essayée ici", trials.avoids("$SHORT, caméra 2", SHORT))
+        falls("$SHORT, caméra 2")
+        works(RAW)
+        assertTrue(trials.avoids("$SHORT, caméra 3", SHORT))
+        assertFalse(trials.avoids("$SHORT, caméra 4", SHORT))
+        assertFalse("une session n'accuse pas celle d'un autre objectif", trials.avoids("$RAW, caméra 3"))
+    }
+
+    @Test
     fun `le journal raconte chaque essai une seule fois`() {
         val lines = mutableListOf<String>()
         trials = Trials(notebook, boot, lines::add)
