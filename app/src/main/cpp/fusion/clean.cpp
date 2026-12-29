@@ -4,7 +4,7 @@ namespace fusion {
 namespace {
 
 /** Part du détail fin toujours gardée : une image sans aucun grain paraît peinte. */
-constexpr float LEFT = .22f;
+constexpr float LEFT = .3f;
 
 /** Lumière en dessous de laquelle la racine carrée n'égalise plus le bruit. */
 constexpr float DARK = .002f;
@@ -87,7 +87,7 @@ void clean(Picture& picture, const Plane<float>& rest, const Noise& noise, const
             }
         });
     };
-    shrink(luma, luma, .13f, 1.6f, LEFT);
+    shrink(luma, luma, .13f, 1.1f, LEFT);
 
     // Couleur : lissée à demi-taille, en suivant les contours de la clarté.
     const Plane<float> small = half(luma, crew);

@@ -16,6 +16,9 @@ constexpr float WHITE = 2.2f;
 /** Une couleur trop vive pour l'écran doit perdre de sa clarté ou de sa vivacité : part de la seconde. */
 constexpr float PALER = .35f;
 
+/** Clarté vers laquelle le milieu de l'image est ramené, en EV autour du gris moyen. */
+constexpr float MIDDLE = -.7f;
+
 /** Une exposition automatique normale demande cet éclaircissement au développement. */
 constexpr float USUAL = 1.35f;
 
@@ -27,7 +30,7 @@ struct Range {
     float high, low, lift, most;
 };
 
-Range range(Hdr hdr) { return hdr == Hdr::STRONG ? Range{1.25f, -2.3f, .72f, 4.2f} : Range{1.9f, -3.4f, .55f, 3.2f}; }
+Range range(Hdr hdr) { return hdr == Hdr::STRONG ? Range{1.05f, -2.6f, .72f, 4.2f} : Range{1.45f, -3.8f, .55f, 3.2f}; }
 
 /** Ramène au plus [most] EV ce qui en était à [far] du gris moyen. Près du gris, rien ne change : un visage garde son contraste. */
 class Squeeze {
@@ -45,7 +48,7 @@ struct Finish {
 };
 
 Finish finish(const Style& style) {
-    Finish f = style.look == Look::CONTRASTED ? Finish{1.62f, 1.18f, .003f, 1.16f, .6f} : Finish{1.42f, 1.08f, 0, 1.08f, .5f};
+    Finish f = style.look == Look::CONTRASTED ? Finish{1.66f, 1.34f, .003f, 1.16f, .75f} : Finish{1.48f, 1.22f, 0, 1.08f, .65f};
     // Une seule courbe pour toute l'image : avec le même contraste, les ombres se boucheraient.
     if (style.hdr == Hdr::OFF) f.contrast -= .1f, f.black *= .15f;
     return f;
@@ -176,7 +179,7 @@ void render(Picture& picture, const Light& light, const Style& style, float scal
     if (style.hdr != Hdr::OFF) {
         const Range r = range(style.hdr);
         // Un contre-jour laisse le sujet trop sombre : on remonte l'ensemble, mais jamais jusqu'à effacer l'ambiance.
-        gain += std::clamp(-r.lift * (base.middle + usual - style.exposure + .4f), -.25f, 1.6f);
+        gain += std::clamp(-r.lift * (base.middle + usual - style.exposure - MIDDLE), -.25f, 1.6f);
         sky = {base.bright + gain, r.high};
         shade = {-base.dark - gain, -r.low};
         most = r.most;
@@ -231,7 +234,7 @@ void render(Picture& picture, const Light& light, const Style& style, float scal
             const float *r = picture.red.row(y), *g = picture.green.row(y), *b = picture.blue.row(y), *l = luma.row(y), *s = soft.row(y);
             uint8_t* q = out + static_cast<size_t>(y) * stride;
             for (int x = 0; x < end; ++x) {
-                const float edge = l[x] - s[x], add = std::clamp((edge - std::clamp(edge, -.004f, .004f)) * strength, -.07f, .07f), grain = dither(x, y) + .5f;
+                const float edge = l[x] - s[x], add = std::clamp((edge - std::clamp(edge, -.004f, .004f)) * strength, -.09f, .09f), grain = dither(x, y) + .5f;
                 const auto byte = [&](float v) { return static_cast<uint8_t>(static_cast<int>(std::clamp((v + add) * 255 + grain, 0.f, 255.f))); };
                 q[4 * x] = byte(r[x]), q[4 * x + 1] = byte(g[x]), q[4 * x + 2] = byte(b[x]), q[4 * x + 3] = 255;
             }

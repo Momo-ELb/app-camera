@@ -3,8 +3,13 @@
 namespace fusion {
 namespace {
 
-/** Écart, comparé au bruit, à partir duquel une image compte moins, puis plus du tout. */
-constexpr float SAME = 1.7f;
+/**
+ * Écart, comparé au bruit, au-delà duquel une image compte de moins en moins : elle est décalée de moins d'un carré, et adoucirait
+ * les matières. Au-delà de [DIFFERENT], le sujet a bougé et elle ne compte plus.
+ */
+constexpr float SAME = 1.05f;
+constexpr float DOUBT = 4;
+constexpr float OTHER = 2.2f;
 constexpr float DIFFERENT = 4.2f;
 
 /** Part du blanc où un pixel commence à saturer, puis ne dit plus rien. */
@@ -128,7 +133,7 @@ void Merger::add(const Shot& shot, const Motion& motion) {
             const float *oa = pair.there(0), *ob = pair.there(1), *oc = pair.there(2), *od = pair.there(3);
             float *top = sum_.row(2 * y), *bottom = sum_.row(2 * y + 1), *weight = weight_.row(y);
             for (int x = 0; x < width; ++x) {
-                const float same = 1 - ramp(apart[x] / rise[x], SAME, DIFFERENT), full = ramp(highest(ra[x], rb[x], rc[x], rd[x]), FULL_FROM, FULL_TO);
+                const float gap = apart[x] / rise[x], same = (1 - ramp(gap, OTHER, DIFFERENT)) / (1 + DOUBT * std::max(gap - SAME, 0.f)), full = ramp(highest(ra[x], rb[x], rc[x], rd[x]), FULL_FROM, FULL_TO);
                 share[x] = same * (1 - full) * (1 - ramp(highest(oa[x], ob[x], oc[x], od[x]) * exposure, FULL_FROM, FULL_TO)) * exposure;
             }
             if (shot.brief()) {

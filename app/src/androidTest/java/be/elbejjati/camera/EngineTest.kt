@@ -1,6 +1,7 @@
 package be.elbejjati.camera
 
 import android.Manifest
+import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -12,6 +13,7 @@ import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -136,6 +138,12 @@ class EngineTest {
         seesAgain("après la rafale")
     }
 
+    /** Garde une photo dans Download : la CI l'affiche dans son journal. */
+    private fun keep(name: String, jpeg: ByteArray) {
+        val place = ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, "photo-$name.jpg") }
+        app.contentResolver.run { insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, place)?.let { openOutputStream(it) }?.use { it.write(jpeg) } }
+    }
+
     /** Lumière d'une photo réduite à une petite grille, d'une moyenne nulle : deux photos de la même scène se ressemblent. */
     private fun shape(jpeg: ByteArray): FloatArray {
         val small = Bitmap.createScaledBitmap(BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size), GRID, GRID, true)
@@ -171,6 +179,8 @@ class EngineTest {
         Log.i("EngineTest", story)
         assertTrue("la façon dont elle est faite aussi : $story", "Auto" in story)
         val phone = engine.photo(PhotoRequest(90)).jpeg
+        keep("auto", auto)
+        keep("telephone", phone)
         val alike = likeness(shape(auto), shape(phone))
         Log.i("EngineTest", "Ressemblance avec la photo du téléphone : $alike")
         assertTrue("la même scène que la photo du téléphone : $alike", alike > 0.8)
