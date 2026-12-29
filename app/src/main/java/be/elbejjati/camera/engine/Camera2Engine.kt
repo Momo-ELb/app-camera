@@ -246,7 +246,7 @@ class Camera2Engine(manager: CameraManager, private val watchman: Watchman, priv
                 closeUsed()
                 used += streams
                 filled.value = surface
-                streams.sight?.let(watchman::watch)
+                watchman.watch(streams)
                 return Shooter(device, session, streams, spec, executor, frames, ::read)
             } catch (refused: SessionRefused) {
                 Log.w(TAG, "Session $layout refusée", refused)

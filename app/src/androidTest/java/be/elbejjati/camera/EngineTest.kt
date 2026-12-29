@@ -44,6 +44,9 @@ class EngineTest {
     @get:Rule
     val permissions: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.CAMERA)
 
+    /** Durée d'une recherche : un modèle lent laisse à la session le temps de se fermer pendant qu'il lit l'image. */
+    @Volatile
+    private var slowness = 0L
     private val searches = AtomicInteger()
     private val scans = AtomicInteger()
     private val size = MutableStateFlow(0 to 0)
@@ -53,6 +56,8 @@ class EngineTest {
         watchman = Watchman(
             faces = { planes, _ ->
                 size.value = planes.width to planes.height
+                SystemClock.sleep(slowness)
+                planes.light(ByteArray(planes.lightSize))
                 searches.incrementAndGet()
                 emptyList()
             },
@@ -115,6 +120,19 @@ class EngineTest {
         assertEquals("autant de photos que d'images prises", taken.get(), kept)
         withTimeout(OPEN_MS) { engine.state.first { it.live } }
         seesAgain("après la rafale")
+    }
+
+    @Test
+    fun fermerPendantUneRechercheNeFaitRienTomber() = runBlocking {
+        slowness = 70
+        repeat(8) {
+            seesAgain("tour $it")
+            engine.close()
+            withTimeout(OPEN_MS) { engine.state.first { state -> !state.live } }
+            engine.open()
+            withTimeout(OPEN_MS) { engine.state.first { state -> state.live } }
+        }
+        seesAgain("à la fin")
     }
 
     private companion object {

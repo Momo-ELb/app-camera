@@ -37,6 +37,9 @@ class Streams(val layout: Layout, val preview: Surface, spec: CameraSpec, format
 
     fun retain() = apply { users.incrementAndGet() }
 
+    /** La même chose depuis un autre fil que celui de la caméra. @return null si les flux sont déjà fermés. */
+    fun hold(): Streams? = takeIf { users.getAndUpdate { if (it > 0) it + 1 else 0 } > 0 }
+
     override fun close() {
         if (users.decrementAndGet() == 0) listOfNotNull(sight, photo, burst).forEach { it.close() }
     }
