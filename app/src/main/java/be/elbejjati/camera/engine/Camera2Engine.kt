@@ -93,6 +93,8 @@ class Camera2Engine(
 
     private data class Wanted(val surface: Surface, val format: Format, val need: Need)
 
+    /** La dernière session demandée à la caméra ouverte. */
+    private var trying: Layout? = null
     private var failures = 0
 
     private val _state = MutableStateFlow(CameraState())
@@ -237,6 +239,7 @@ class Camera2Engine(
         failures = 0
         while (true) {
             _state.value = CameraState(trouble = _state.value.trouble)
+            trying = null
             val asked = SystemClock.elapsedRealtime()
             var failure: CameraFailure? = null
             try {
@@ -248,7 +251,7 @@ class Camera2Engine(
                 failure = lost
             } finally {
                 // La caméra n'a peut-être pas supporté ce qu'on lui demandait : on s'en passera la prochaine fois.
-                if (failure?.trouble == Trouble.FAILED) trials.fail() else trials.endAll()
+                if (failure?.trouble == Trouble.FAILED) trials.fail(anyway = trying == null || trying == Layout.PHOTO) else trials.endAll()
                 closeUsed()
                 watchman.forget()
                 _state.update { it.copy(live = false) }
@@ -339,6 +342,7 @@ class Camera2Engine(
                 refuse(title, streams)
                 continue
             }
+            trying = layout
             trials.begin(title)
             try {
                 val session = device.session(streams.outputs(), executor, parameters)

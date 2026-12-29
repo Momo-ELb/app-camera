@@ -72,6 +72,7 @@ class Shooter(
     private val quick = "vitesse imposée, caméra ${spec.id}"
     private val short = "poses courtes, caméra ${spec.id}"
     private val flash = "flash en RAW, caméra ${spec.id}"
+    private var quickened = false
 
     init {
         streams.photo?.setOnImageAvailableListener({ reader -> reader.bytes()?.let(::deliver) }, frames)
@@ -376,13 +377,16 @@ class Shooter(
         override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
             pulse.beat()
             val reading = Reading(result.frameNumber, result, focuses)
-            // L'obturateur s'arrondit à sa propre marche : à un dixième près, la vitesse demandée est la bonne.
-            controls.shutterNs?.let { wanted -> if (abs((reading.exposureNs ?: 0) - wanted) < wanted / CLOSE) trials.works(quick) }
+            if (!quickened) controls.shutterNs?.let { quickened = quickened(reading, it) }
             reading.timestamp?.let { recent[it] = reading }
             readings.tryEmit(reading)
             onReading(reading)
         }
     }
+
+    /** La vitesse imposée se lit dans l'image. L'obturateur l'arrondit à sa propre marche : à un dixième près, c'est la bonne. */
+    private fun quickened(reading: Reading, wanted: Long): Boolean =
+        (abs((reading.exposureNs ?: 0) - wanted) < wanted / CLOSE).also { if (it) trials.works(quick) }
 
     private inner class Shot(private val onShutter: () -> Unit, private val jpeg: CompletableDeferred<ByteArray>) : CameraCaptureSession.CaptureCallback() {
         override fun onCaptureStarted(session: CameraCaptureSession, request: CaptureRequest, timestamp: Long, frameNumber: Long) = onShutter()

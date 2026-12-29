@@ -30,6 +30,7 @@ import be.elbejjati.camera.engine.Outcome
 import be.elbejjati.camera.engine.PhotoRequest
 import be.elbejjati.camera.engine.Surveyor
 import be.elbejjati.camera.engine.Trials
+import be.elbejjati.camera.engine.Verdict
 import be.elbejjati.camera.engine.Watchman
 import be.elbejjati.camera.model.BurstSpeed
 import be.elbejjati.camera.model.ExifWriter
@@ -95,10 +96,10 @@ class EngineTest {
     /** Ce que l'app retient d'une ouverture à l'autre. */
     private val pages = object : Trials.Pages {
         @Volatile
-        var written = emptyMap<String, Outcome>()
+        var written = emptyMap<String, Verdict>()
 
         override fun load() = written
-        override fun save(all: Map<String, Outcome>) {
+        override fun save(all: Map<String, Verdict>) {
             written = all.toMap()
         }
     }
@@ -110,7 +111,7 @@ class EngineTest {
             lines += it
         }
         return Camera2Engine(
-            app.getSystemService(CameraManager::class.java), watchman, Surveyor(fusion, watchman), Darkroom(fusion, exif, journal), exif, Trials(pages), journal, patience,
+            app.getSystemService(CameraManager::class.java), watchman, Surveyor(fusion, watchman), Darkroom(fusion, exif, journal), exif, Trials(pages, boot = 1), journal, patience,
         )
     }
 
@@ -251,7 +252,7 @@ class EngineTest {
         val photo = engine.photo(PhotoRequest(90, recipe = Recipe())).jpeg
         assertTrue("la photo se fait quand même", photo.size > 10_000)
         assertFalse("le téléphone l'a faite", "Auto" in story(photo))
-        assertEquals(Outcome.FAILS, pages.written.entries.single { "session AUTO" in it.key }.value)
+        assertEquals(Outcome.FAILS, pages.written.entries.single { "session AUTO" in it.key }.value.outcome)
 
         relaunch(engine())
         waitFor("l'image revient") { lines.any { "première image" in it } }
@@ -302,7 +303,7 @@ class EngineTest {
             seesAgain("tour $it")
             engine.close()
             withTimeout(OPEN_MS) { engine.state.first { state -> !state.live } }
-            assertTrue("quitter l'app n'est pas une panne : ${pages.written}", pages.written.values.none { outcome -> outcome != Outcome.WORKS })
+            assertTrue("quitter l'app n'est pas une panne : ${pages.written}", pages.written.values.all { verdict -> verdict.outcome == Outcome.WORKS })
             engine.open()
             withTimeout(OPEN_MS) { engine.state.first { state -> state.live } }
         }

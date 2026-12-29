@@ -7,8 +7,10 @@ import android.os.BatteryManager
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import be.elbejjati.camera.engine.Outcome
 import be.elbejjati.camera.engine.Taken
 import be.elbejjati.camera.engine.Trials
+import be.elbejjati.camera.engine.Verdict
 import be.elbejjati.camera.model.Grid
 import be.elbejjati.camera.model.Memory
 import be.elbejjati.camera.model.PhoneState
@@ -102,15 +104,16 @@ class StoresTest {
 
     @Test
     fun `un essai de la caméra se retrouve au prochain lancement, et s'oublie à la mise à jour`() {
-        Trials(TrialPages(context, "4")).run {
+        Trials(TrialPages(context, "4"), boot = 7).run {
             begin("session A")
             works("session A")
             begin("session B")
         }
-        val next = Trials(TrialPages(context, "4"))
+        assertEquals(mapOf("session A" to Verdict(Outcome.WORKS, 7), "session B" to Verdict(Outcome.DOUBTFUL, 7)), TrialPages(context, "4").load())
+        val next = Trials(TrialPages(context, "4"), boot = 7)
         assertFalse(next.avoids("session A"))
         assertTrue("jamais finie : elle a bloqué l'app", next.avoids("session B"))
-        assertFalse("la mise à jour l'a peut-être corrigée", Trials(TrialPages(context, "5")).avoids("session B"))
+        assertFalse("la mise à jour l'a peut-être corrigée", Trials(TrialPages(context, "5"), boot = 7).avoids("session B"))
     }
 
     @Suppress("DEPRECATION")

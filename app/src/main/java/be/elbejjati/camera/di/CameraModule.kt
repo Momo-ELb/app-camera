@@ -3,6 +3,7 @@ package be.elbejjati.camera.di
 import android.content.Context
 import android.hardware.camera2.CameraManager
 import android.os.Build
+import android.provider.Settings
 import be.elbejjati.camera.BuildConfig
 import be.elbejjati.camera.data.AppCrashReports
 import be.elbejjati.camera.data.Clock
@@ -67,7 +68,8 @@ object CameraModule {
         val exif = ExifWriter(Build.MANUFACTURER, Build.MODEL, "${context.applicationInfo.loadLabel(context.packageManager)} ${BuildConfig.VERSION_NAME}")
         val fusion = Fusion()
         val watchman = Watchman(BlazeFaceFinder(context), ZxingCodeFinder())
-        val trials = Trials(TrialPages(context, "${BuildConfig.VERSION_CODE} ${Build.FINGERPRINT}"))
+        val boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
+        val trials = Trials(TrialPages(context, "${BuildConfig.VERSION_CODE} ${Build.FINGERPRINT}"), boot)
         return Camera2Engine(
             context.getSystemService(CameraManager::class.java), watchman, Surveyor(fusion, watchman), Darkroom(fusion, exif, journal), exif, trials, journal,
         )

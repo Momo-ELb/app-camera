@@ -25,7 +25,8 @@ attendent sans bloquer le déclencheur.
 - `Pulse` compte les images de chaque session. Après quatre secondes de silence, la session est dite en panne et l'app passe à la
   suivante : `AUTO`, `READY`, puis `PHOTO`, celles de M1.
 - `Trials` note chaque demande risquée avant de la faire : une session, une vitesse imposée, des poses courtes, un flash en RAW. Celle qui échoue sans
-  avoir jamais marché n'est plus essayée, jusqu'à la mise à jour suivante de l'app ou du téléphone.
+  avoir jamais marché n'est plus essayée, jusqu'à la mise à jour suivante de l'app ou du téléphone. Si même `PHOTO` ne marche pas,
+  la caméra était sans doute déjà bloquée : chaque session a une seconde chance après un redémarrage.
 - Après trois secondes sans image, l'écran le dit.
 - Réglages > Journal de la caméra > Partager envoie tout ce que la caméra a répondu, avec les durées. C'est la première chose à
   demander quand quelque chose ne va pas sur le téléphone.

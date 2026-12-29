@@ -8,74 +8,144 @@ import org.junit.Test
 /** Ce que l'app retient des demandes que la caméra n'a pas supportées. */
 class TrialsTest {
     private class Notebook : Trials.Pages {
-        var written = emptyMap<String, Outcome>()
+        var written = emptyMap<String, Verdict>()
 
         override fun load() = written
-        override fun save(all: Map<String, Outcome>) {
+        override fun save(all: Map<String, Verdict>) {
             written = all.toMap()
         }
     }
 
     private val notebook = Notebook()
-    private val trials = Trials(notebook)
+    private var boot = 1
+    private var trials = Trials(notebook, boot)
 
     /** L'app est fermée, puis relancée. */
-    private fun relaunched() = Trials(notebook)
+    private fun relaunch() {
+        trials = Trials(notebook, boot)
+    }
 
-    @Test
-    fun `étant donné une session qui n'a jamais rien donné, quand elle échoue, alors elle n'est plus essayée`() {
-        trials.begin("cinq flux")
-        assertEquals("notée avant de commencer", mapOf("cinq flux" to Outcome.RUNNING), notebook.written)
-        assertFalse("en cours, elle n'est pas condamnée", trials.avoids("cinq flux"))
-        trials.fail()
-        assertTrue(trials.avoids("cinq flux"))
-        trials.reopen()
-        assertTrue("même à la prochaine ouverture", trials.avoids("cinq flux"))
-        assertTrue("même après un redémarrage", relaunched().avoids("cinq flux"))
+    private fun restartPhone() {
+        boot++
+        relaunch()
+    }
+
+    private fun works(what: String) {
+        trials.begin(what)
+        trials.works(what)
+    }
+
+    private fun falls(what: String, anyway: Boolean = false) {
+        trials.begin(what)
+        trials.fail(anyway)
     }
 
     @Test
-    fun `étant donné une session qui bloque l'app, quand on la ferme de force, alors elle n'est plus essayée`() {
-        trials.begin("cinq flux")
-        assertTrue(relaunched().avoids("cinq flux"))
+    fun `étant donné un essai, quand il commence, alors il est déjà noté, sans être écarté`() {
+        trials.begin(RAW)
+        assertEquals(mapOf(RAW to Verdict(Outcome.DOUBTFUL, 1)), notebook.written)
+        assertFalse(trials.avoids(RAW))
+    }
+
+    @Test
+    fun `étant donné une session qui reste muette, quand une autre marche ensuite, alors elle n'est plus jamais essayée`() {
+        falls(RAW)
+        assertTrue("pas une deuxième fois de suite", trials.avoids(RAW))
+        works(SIMPLE)
+        trials.reopen()
+        assertTrue("même à la prochaine ouverture", trials.avoids(RAW))
+        relaunch()
+        assertTrue(trials.avoids(RAW))
+        restartPhone()
+        assertTrue("même après un redémarrage", trials.avoids(RAW))
+    }
+
+    @Test
+    fun `étant donné une caméra déjà bloquée, quand rien ne marche, alors le redémarrage redonne sa chance à chaque session`() {
+        falls(RAW)
+        falls(FULL)
+        falls(SIMPLE, anyway = true)
+        relaunch()
+        assertTrue("avant le redémarrage, l'app va au plus simple", trials.avoids(RAW) && trials.avoids(FULL))
+        works(SIMPLE)
+        assertEquals("la plus simple était tombée aussi : les autres n'y sont pour rien", Outcome.EXCUSED, notebook.written.getValue(RAW).outcome)
+        restartPhone()
+        assertFalse(trials.avoids(RAW))
+        works(RAW)
+        restartPhone()
+        assertFalse(trials.avoids(RAW))
+    }
+
+    @Test
+    fun `étant donné une session qui bloque le téléphone, quand elle recommence après un redémarrage, alors c'était la dernière fois`() {
+        falls(RAW)
+        falls(SIMPLE, anyway = true)
+        restartPhone()
+        trials.begin(RAW)
+        // Bloquée à nouveau, l'app est fermée de force.
+        restartPhone()
+        assertTrue(trials.avoids(RAW))
+    }
+
+    @Test
+    fun `étant donné une app fermée de force pendant l'essai, quand elle revient, alors elle montre d'abord une image`() {
+        trials.begin(RAW)
+        relaunch()
+        assertTrue(trials.avoids(RAW))
+        works(FULL)
+        restartPhone()
+        assertTrue("l'autre a marché : celle-ci était en cause", trials.avoids(RAW))
     }
 
     @Test
     fun `étant donné une session qui a déjà marché, quand elle tombe, alors elle se repose jusqu'à la prochaine ouverture`() {
-        trials.begin("trois flux")
-        trials.works("trois flux")
-        trials.fail()
-        assertTrue(trials.avoids("trois flux"))
+        works(RAW)
+        trials.fail(anyway = false)
+        assertTrue(trials.avoids(RAW))
+        works(SIMPLE)
         trials.reopen()
-        assertFalse(trials.avoids("trois flux"))
-        assertFalse(relaunched().avoids("trois flux"))
+        assertFalse(trials.avoids(RAW))
+        relaunch()
+        assertFalse(trials.avoids(RAW))
     }
 
     @Test
     fun `étant donné une app quittée avant la réponse, quand on revient, alors rien n'est retenu contre la session`() {
-        trials.begin("trois flux")
+        trials.begin(RAW)
         trials.endAll()
-        assertEquals(emptyMap<String, Outcome>(), notebook.written)
-        trials.fail()
-        assertFalse("elle n'était plus en cours", trials.avoids("trois flux"))
+        assertEquals(emptyMap<String, Verdict>(), notebook.written)
+        trials.fail(anyway = false)
+        assertFalse("elle n'était plus en cours", trials.avoids(RAW))
+        falls(FULL, anyway = true)
+        restartPhone()
+        trials.begin(FULL)
+        trials.end(FULL)
+        assertFalse("la seconde chance n'est pas perdue", trials.avoids(FULL))
     }
 
     @Test
     fun `étant donné une panne pendant des poses courtes, quand la session marchait avant, alors seules les poses sont écartées`() {
-        trials.begin("trois flux")
-        trials.works("trois flux")
-        trials.begin("poses courtes")
-        trials.fail()
-        assertTrue(relaunched().avoids("poses courtes"))
-        assertFalse(relaunched().avoids("trois flux"))
+        works(RAW)
+        trials.begin(SHORT)
+        trials.fail(anyway = false)
+        works(FULL)
+        relaunch()
+        assertTrue(trials.avoids(SHORT))
+        assertFalse(trials.avoids(RAW))
     }
 
     @Test
     fun `un essai réussi puis fini n'est pas mêlé à la panne suivante`() {
-        trials.begin("poses courtes")
-        trials.works("poses courtes")
-        trials.end("poses courtes")
-        trials.fail()
-        assertFalse(trials.avoids("poses courtes"))
+        works(SHORT)
+        trials.end(SHORT)
+        trials.fail(anyway = false)
+        assertFalse(trials.avoids(SHORT))
+    }
+
+    private companion object {
+        const val RAW = "session RAW"
+        const val FULL = "session complète"
+        const val SIMPLE = "session simple"
+        const val SHORT = "poses courtes"
     }
 }
