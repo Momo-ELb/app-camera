@@ -331,17 +331,26 @@ class EngineTest {
         assertTrue("puis l'app reprend la main", ", developed" in story(engine.photo(PhotoRequest(90, recipe = Recipe())).jpeg))
     }
 
-    /** Ouverte au téléobjectif, une session à images entières du Xperia est restée vide : celle-ci part de ×1, sans le montrer. */
+    /**
+     * L'image ne s'arrête plus d'un objectif à l'autre : la même session les sert tous. Ouverte au téléobjectif, celle du Xperia est restée
+     * vide : elle part donc de ×1, sans le montrer.
+     */
     @Test
-    fun uneCameraCombineeOuverteZoomeeRejointSonZoom() = runBlocking {
+    fun uneCameraCombineeChangeDObjectifSansChangerDeSession() = runBlocking {
         val front = engine.cameras.value!!.front?.takeIf { it.zoom.endInclusive >= 2f }
         assumeTrue(front != null)
         engine.control(Controls(camera = front!!.id, zoom = 2f, ready = true))
         engine.aim(Aim(front, Format.FOUR_THIRDS))
-        withTimeout(OPEN_MS) { engine.state.first { it.live && it.camera == front.id } }
+        val long = withTimeout(OPEN_MS) { engine.state.first { it.live && it.camera == front.id } }.lens
         assertTrue("l'image se montre une fois arrivée : $lines", lines.any { "Zoom 2.0 rejoint" in it })
-        val story = story(engine.photo(PhotoRequest(90, recipe = Recipe())).jpeg)
-        assertTrue(story, Regex("lens \\S+ x([0-9.]+)").find(story)!!.groupValues[1].toFloat() > 1.5f)
+        val far = story(engine.photo(PhotoRequest(90, recipe = Recipe())).jpeg)
+        assertTrue("au zoom voulu : $far", "lens $long " in far && "x1.00," !in far)
+
+        engine.control(Controls(camera = front.id, zoom = 1f, ready = true))
+        val wide = withTimeout(OPEN_MS) { engine.state.first { it.lens != long } }.lens
+        val near = story(engine.photo(PhotoRequest(90, recipe = Recipe())).jpeg)
+        assertTrue("tout le champ de l'autre objectif : $near", "lens $wide x1.00," in near)
+        assertEquals("$lines", 1, lines.count { "caméra ${front.id}" in it && "première image" in it })
         assertTrue("$lines", lines.none { "perdue" in it })
     }
 
