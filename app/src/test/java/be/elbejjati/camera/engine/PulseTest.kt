@@ -75,11 +75,13 @@ class PulseTest {
     fun `étant donné des images qui ne viennent que le temps d'une photo, alors le viseur suffit à prouver la session, et leur silence se remarque`() = runTest {
         val pulse = pulse(raws = true, always = false)
         val failure = guarded(pulse, 9_000) {
-            val living = launch { images(pulse, raw = false) }
-            delay(2_000)
+            repeat(60) {
+                pulse.beat()
+                delay(33)
+            }
             assertEquals("bonne sans attendre de photo", 1, proven)
             pulse.expectKept(true)
-            living.join()
+            images(pulse, raw = false)
         }
         assertTrue("$failure", failure.orEmpty().startsWith("aucune image RAW"))
     }
