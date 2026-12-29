@@ -37,18 +37,17 @@ class ZoomProbes(private val lab: CameraLab) {
     private class Wish(val zoom: Float, val raw: FrameTap<Unit>?, val shutterNs: Long? = null)
 
     /** Zoome avec le RAW de la caméra elle-même. */
-    suspend fun ordinary(lens: Lens): JsonObject = lab.withCamera(lens.id) { camera ->
-        val stage = Stage(camera)
-        val raw = stage.raw()
-        val zooms = if (lens.role == LensRole.LOGICAL) COMBINED_ZOOMS else SINGLE_ZOOMS
-        stage.play(listOf(OutputConfiguration(raw.surface)), zooms.map { Wish(it, raw) })
+    suspend fun ordinary(lens: Lens): JsonObject = own(lens) { raw ->
+        (if (lens.role == LensRole.LOGICAL) COMBINED_ZOOMS else SINGLE_ZOOMS).map { Wish(it, raw) }
     }
 
     /** Impose une vitesse sans rouvrir la session, comme quand un sujet se met à bouger. */
-    suspend fun shutter(lens: Lens): JsonObject = lab.withCamera(lens.id) { camera ->
+    suspend fun shutter(lens: Lens): JsonObject = own(lens) { raw -> listOf(null, QUICK_NS, null).map { Wish(1f, raw, it) } }
+
+    private suspend fun own(lens: Lens, wishes: (FrameTap<Unit>) -> List<Wish>): JsonObject = lab.withCamera(lens.id) { camera ->
         val stage = Stage(camera)
         val raw = stage.raw()
-        stage.play(listOf(OutputConfiguration(raw.surface)), listOf(null, QUICK_NS, null).map { Wish(1f, raw, it) })
+        stage.play(listOf(OutputConfiguration(raw.surface)), wishes(raw))
     }
 
     /**
@@ -73,20 +72,25 @@ class ZoomProbes(private val lab: CameraLab) {
         buildJsonObject { put("sessions", JsonArray(rounds)) }
     }
 
-    /** Ferme un objectif et ouvre le suivant, chacun par sa propre caméra : le temps sans image. */
+    /** Ferme un objectif et ouvre le suivant, chacun par sa propre caméra : le temps sans image, sans puis avec abandon des images en cours. */
     suspend fun cameras(lenses: List<Lens>): JsonObject {
+        val tour = lenses + lenses.first()
         var left: Long? = null
-        val changes = (lenses + lenses.first()).map { lens ->
+        val changes = (tour.map { it to false } + tour.map { it to true }).map { (lens, abort) ->
             lab.withCamera(lens.id) { camera ->
                 val stage = Stage(camera)
                 val raw = stage.raw()
                 val opened = SystemClock.elapsedRealtime()
                 val round = stage.play(listOf(OutputConfiguration(raw.surface)), listOf(Wish(1f, raw)))
-                buildJsonObject {
+                val told = buildJsonObject {
                     put("lens", lens.id)
                     left?.let { put("closeAndOpenMs", opened - it) }
+                    put("abortsAfter", abort)
                     round.forEach { (name, value) -> put(name, value) }
-                }.also { left = SystemClock.elapsedRealtime() }
+                }
+                left = SystemClock.elapsedRealtime()
+                if (abort) stage.abort()
+                told
             }
         }
         return buildJsonObject { put("changes", JsonArray(changes)) }
@@ -98,6 +102,7 @@ class ZoomProbes(private val lab: CameraLab) {
     private inner class Stage(private val camera: LabCamera) {
         /** Une vitesse a été imposée : il faut dire quand elle ne l'est plus. */
         private var imposed = false
+        private var playing: LabSession? = null
         private val view = listOf(
             camera.own(FrameTap(ImageFormat.PRIVATE, size(ImageFormat.PRIVATE, VIEWFINDER), camera.frameHandler, usage = SHOWN) { }),
             camera.tap(ImageFormat.YUV_420_888, size(ImageFormat.YUV_420_888, SIGHT)) { },
@@ -111,6 +116,9 @@ class ZoomProbes(private val lab: CameraLab) {
             val size = RawProbes.rawSize(info) ?: throw CameraFailure("formats", "aucun RAW")
             return camera.tap(ImageFormat.RAW_SENSOR, size, maxImages = RAW_IMAGES) { }
         }
+
+        /** Laisse tomber les images en route, pour fermer plus vite. */
+        fun abort() = playing?.session?.abortCaptures()
 
         private fun CaptureRequest.Builder.usual() {
             Outputs.rate(camera.info, FPS)?.let { set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
@@ -127,7 +135,7 @@ class ZoomProbes(private val lab: CameraLab) {
         /** Ouvre une session, puis enchaîne les demandes jusqu'au bout ou jusqu'au premier silence. */
         suspend fun play(raws: List<OutputConfiguration>, wishes: List<Wish>): JsonObject {
             val asked = SystemClock.elapsedRealtime()
-            val session = camera.session(view.map(::OutputConfiguration) + raws, camera.request(emptyList()) { usual() })
+            val session = camera.session(view.map(::OutputConfiguration) + raws, camera.request(emptyList()) { usual() }).also { playing = it }
             val ready = SystemClock.elapsedRealtime() - asked
             val steps = ArrayList<Step>()
             for (wish in wishes) {

@@ -73,8 +73,9 @@ class DiagnosticPlan(context: Context, private val lab: CameraLab, files: Measur
     private fun zoomTests(singles: List<Lens>, logical: Lens?): List<Probe> = buildList {
         fun test(id: String, lens: Lens, seconds: Int, measure: suspend () -> JsonObject) =
             add(Probe(id, ProbeTitle.ZOOM_RAW, lens.id, seconds, risky = true) { measure() })
-        singles.firstOrNull()?.let { first -> test("zoomcameras", first, seconds = 3 * singles.size + 3) { zoom.cameras(singles) } }
+        singles.firstOrNull()?.let { first -> test("zoomcameras", first, seconds = 4 * singles.size + 4) { zoom.cameras(singles) } }
         singles.forEach { lens -> test("zoomalone.${lens.id}", lens, seconds = 6) { zoom.ordinary(lens) } }
+        singles.forEach { lens -> test("zoomshutter.${lens.id}", lens, seconds = 4) { zoom.shutter(lens) } }
         if (logical == null || singles.size < 2) return@buildList
         singles.forEach { lens -> test("zoompart.${lens.id}", logical, seconds = 6) { zoom.parts(logical, listOf(lens)) } }
         test("zoomsessions.${logical.id}", logical, seconds = 5) { zoom.sessions(logical, singles) }

@@ -38,7 +38,8 @@ téléphone la libère.
 | `zoomcameras` | Temps sans image quand l'app ferme un objectif et ouvre le suivant | M2 |
 | `zoomalone.<id>` | Zoom d'un objectif ouvert seul, avec ses images RAW | M2 |
 | `zoompart.<id>`, `zoompair.<id>`, `zoomall.<id>`, `zoomsessions.<id>` | Zoom de la caméra combinée avec le RAW d'un, deux ou trois objectifs, ou une session neuve pour chacun | M2 |
-| `zoomshutter.<id>`, `zoomraw.<id>` | La caméra combinée avec son propre RAW : vitesse imposée, puis zoom. Au premier silence, l'essai s'arrête | M2 |
+| `zoomshutter.<id>` | Vitesse imposée pendant le RAW | M2 |
+| `zoomraw.<id>` | Zoom de la caméra combinée avec son propre RAW. Comme les autres, il s'arrête au premier silence | M2 |
 | `fullres.<id>` | 48 MP en JPEG puis en RAW, avec trois secondes d'attente pour voir si la caméra survit | M3 |
 | `beyond.<id>` | Poses plus longues que la limite, par les commandes privées puis par Android | M4 |
 
