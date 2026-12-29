@@ -1,0 +1,26 @@
+# Fautes possibles, lenteurs et pièges connus du C++. Le style reste celui des fichiers Kotlin du projet.
+Checks: >
+  -*,
+  bugprone-*,
+  cert-*,
+  clang-analyzer-*,
+  concurrency-*,
+  cppcoreguidelines-init-variables,
+  cppcoreguidelines-slicing,
+  misc-const-correctness,
+  misc-redundant-expression,
+  misc-unused-*,
+  modernize-use-nullptr,
+  modernize-use-override,
+  performance-*,
+  readability-container-size-empty,
+  readability-redundant-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-narrowing-conversions,
+  -cert-msc32-c,
+  -cert-msc51-cpp,
+  -clang-analyzer-cplusplus.NewDeleteLeaks,
+  -performance-enum-size
+WarningsAsErrors: '*'
+HeaderFilterRegex: 'fusion/.*'
