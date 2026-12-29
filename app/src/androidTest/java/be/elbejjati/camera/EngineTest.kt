@@ -144,13 +144,14 @@ class EngineTest {
         app.contentResolver.run { insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, place)?.let { openOutputStream(it) }?.use { it.write(jpeg) } }
     }
 
-    /** Lumière d'une photo réduite à une petite grille, d'une moyenne nulle : deux photos de la même scène se ressemblent. */
-    private fun shape(jpeg: ByteArray): FloatArray {
+    /** Clarté d'une photo, de 0 à 1, sur une petite grille. */
+    private fun light(jpeg: ByteArray): FloatArray {
         val small = Bitmap.createScaledBitmap(BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size), GRID, GRID, true)
-        val light = FloatArray(GRID * GRID) { small.getPixel(it % GRID, it / GRID).let { color -> 0.3f * Color.red(color) + 0.6f * Color.green(color) + 0.1f * Color.blue(color) } }
-        val mean = light.average().toFloat()
-        return FloatArray(light.size) { light[it] - mean }
+        return FloatArray(GRID * GRID) { small.getPixel(it % GRID, it / GRID).let { color -> (0.3f * Color.red(color) + 0.6f * Color.green(color) + 0.1f * Color.blue(color)) / 255 } }
     }
+
+    /** La même, d'une moyenne nulle : deux photos de la même scène se ressemblent. */
+    private fun shape(jpeg: ByteArray): FloatArray = light(jpeg).let { light -> light.average().toFloat().let { mean -> FloatArray(light.size) { light[it] - mean } } }
 
     private fun likeness(a: FloatArray, b: FloatArray): Double {
         fun product(x: FloatArray, y: FloatArray) = x.indices.sumOf { x[it].toDouble() * y[it] }
@@ -184,6 +185,9 @@ class EngineTest {
         val alike = likeness(shape(auto), shape(phone))
         Log.i("EngineTest", "Ressemblance avec la photo du téléphone : $alike")
         assertTrue("la même scène que la photo du téléphone : $alike", alike > 0.8)
+        val middle = light(auto).sorted()[GRID * GRID / 2]
+        Log.i("EngineTest", "Clarté du viseur ${watchman.middle}, de la photo $middle")
+        assertEquals("aussi claire que le viseur", watchman.middle!!, middle, 0.2f)
         seesAgain("après une photo Auto")
     }
 

@@ -176,10 +176,12 @@ class Camera2Engine(
             millis = System.currentTimeMillis()
             onShutter()
         } ?: return null
+        // Quand la lumière vient de changer pour cette photo, celle de l'appui ne compte plus.
+        val shown = if (request.fresh) watchman.middle else seen
         val frame = surveyor.frame(burst.aim.lens, burst.aim.zoom)
         val info = ShotInfo(millis, request.rotation, focal = focal, place = request.place)
         return try {
-            Taken(darkroom.photo(burst, recipe, frame, ViewPart.of(aim.format), seen, size, info), millis)
+            Taken(darkroom.photo(burst, recipe, frame, ViewPart.of(aim.format), shown, size, info), millis)
         } catch (failed: CameraFailure) {
             Log.w(TAG, "Photo Auto impossible", failed)
             null

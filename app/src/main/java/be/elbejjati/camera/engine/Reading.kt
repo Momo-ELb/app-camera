@@ -62,6 +62,9 @@ class Reading(val frame: Long, private val result: CaptureResult, private val fo
     val focusLocked: Boolean
         get() = focus == CameraMetadata.CONTROL_AF_STATE_FOCUSED_LOCKED || focus == CameraMetadata.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED
 
+    /** En flash automatique, le téléphone trouve la scène trop sombre. Null s'il n'en dit rien. */
+    val needsFlash: Boolean? get() = metering?.let { it == CameraMetadata.CONTROL_AE_STATE_FLASH_REQUIRED }
+
     val measuringFlash: Boolean get() = metering == CameraMetadata.CONTROL_AE_STATE_PRECAPTURE
 
     /** L'exposition ne bouge plus. Une caméra qui n'en dit rien est crue stable. */

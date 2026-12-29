@@ -192,8 +192,13 @@ class Shooter(
         return streams.ring?.take(listOf(time))?.firstOrNull()?.let { Sighted(it, sensor, aim.lens, aim.zoom) }
     }
 
-    /** Le flash demande sa propre photo. */
-    private val flashes: Boolean get() = controls.torch == null && controls.flash != FlashUse.OFF && spec.hasFlash
+    /** Le flash demande sa propre photo. En automatique, le téléphone dit s'il en faut un : au soleil, la photo Auto suffit. */
+    private val flashes: Boolean
+        get() = controls.torch == null && spec.hasFlash && when (controls.flash) {
+            FlashUse.OFF -> false
+            FlashUse.ON -> true
+            FlashUse.AUTO -> readings.replayCache.lastOrNull()?.needsFlash != false
+        }
 
     /** Les images qui montrent la scène à l'instant de l'appui, nettes si possible, de la plus ancienne à la plus récente. */
     private suspend fun moment(ring: Ring<Image>, fresh: Boolean): List<Reading>? {
