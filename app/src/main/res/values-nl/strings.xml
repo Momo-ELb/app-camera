@@ -324,7 +324,7 @@
         <item quantity="other">%1$d instellingen voor ‘%2$s’, wijzig ze hier</item>
     </plurals>
     <plurals name="photos_making">
-        <item quantity="one">Foto wordt verwerkt</item>
+        <item quantity="one">%1$d foto wordt verwerkt</item>
         <item quantity="other">%1$d foto’s worden verwerkt</item>
     </plurals>
     <plurals name="images">

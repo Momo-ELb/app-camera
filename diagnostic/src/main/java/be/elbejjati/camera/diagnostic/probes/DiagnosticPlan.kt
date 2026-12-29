@@ -33,6 +33,7 @@ class DiagnosticPlan(context: Context, private val lab: CameraLab, files: Measur
     private val vendor = VendorProbes(lab, files)
     private val zoom = ZoomProbes(lab)
     private val duo = DuoProbe(lab)
+    private val full = FullProbes(lab, files)
     private val sound = SoundProbe(context)
 
     override fun lenses(): List<Lens> = sheets.lenses()
@@ -62,9 +63,22 @@ class DiagnosticPlan(context: Context, private val lab: CameraLab, files: Measur
                 })
             }
             add(Probe("microphones", ProbeTitle.MICROPHONES, expectedSeconds = 5) { sound.measure() })
-            addAll(zoomTests(usable.filter { it != logical && it.role != LensRole.FRONT }, logical))
+            val singles = usable.filter { it != logical && it.role != LensRole.FRONT }
+            if (logical != null && singles.size > 1) addAll(fullTests(singles, logical))
+            addAll(zoomTests(singles, logical))
             main?.let { addAll(MainTests(it, logical).risky()) }
         }
+    }
+
+    /** La caméra combinée avec des images entières à la place du RAW. Ce qu'une app fait tous les jours d'abord, les sessions inhabituelles à la fin. */
+    private fun fullTests(singles: List<Lens>, logical: Lens): List<Probe> {
+        fun test(id: String, seconds: Int, risky: Boolean = false, measure: suspend (ProbeProgress) -> JsonObject) =
+            Probe("$id.${logical.id}", ProbeTitle.ZOOM_FULL, logical.id, seconds, risky = risky, measure = measure)
+        return listOf(
+            test("fullzoom", seconds = 12) { full.glides(logical) },
+            test("fullcompare", seconds = 18) { full.compare(logical, singles, it) },
+            test("fullswap", seconds = 9, risky = true) { full.swaps(logical, singles, it) },
+        )
     }
 
     /**

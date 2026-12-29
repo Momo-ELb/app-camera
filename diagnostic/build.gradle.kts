@@ -22,8 +22,8 @@ android {
         // Le téléphone visé est sorti sous Android 16, dont le diagnostic teste les nouveautés caméra.
         minSdk = 36
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.3.1"
+        versionCode = 5
+        versionName = "0.3.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

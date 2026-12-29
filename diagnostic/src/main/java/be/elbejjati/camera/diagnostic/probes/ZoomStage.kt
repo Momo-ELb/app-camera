@@ -8,6 +8,7 @@ import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.params.OutputConfiguration
 import android.os.SystemClock
+import android.view.Surface
 import be.elbejjati.camera.diagnostic.camera.CameraFailure
 import be.elbejjati.camera.diagnostic.camera.CameraLab
 import be.elbejjati.camera.diagnostic.camera.FrameTap
@@ -44,12 +45,7 @@ internal class ZoomStage(private val lab: CameraLab, private val camera: LabCame
     private var going: ReceiveChannel<Shot>? = null
     private var latest: Long? = null
     private var looked = 0L
-    private val view = listOf(
-        camera.own(FrameTap(ImageFormat.PRIVATE, size(ImageFormat.PRIVATE, VIEWFINDER), camera.frameHandler, usage = SHOWN) { }),
-        camera.tap(ImageFormat.YUV_420_888, size(ImageFormat.YUV_420_888, SIGHT)) { },
-    ).map { it.surface }
-
-    private fun size(format: Int, width: Int) = Outputs.closest(camera.info, format, width, RATIO)
+    private val view = view(camera)
 
     /** @param part l'objectif qui remplit ce flux, ou null pour la caméra ouverte. */
     fun raw(part: Lens? = null): FrameTap<Unit> {
@@ -143,14 +139,27 @@ internal class ZoomStage(private val lab: CameraLab, private val camera: LabCame
     companion object {
         /** La caméra s'est tue avant la fin. */
         const val SILENT = "silent"
-        private const val FPS = 30
-        private const val SILENCE_MS = 2_000L
-        private const val RATIO = 4.0 / 3
+        const val FPS = 30
+        const val SILENCE_MS = 2_000L
+        const val RATIO = 4.0 / 3
         private const val VIEWFINDER = 1440
         private const val SIGHT = 960
         private const val RAW_IMAGES = 6
         private val STEADY = setOf(CameraMetadata.CONTROL_AE_STATE_CONVERGED, CameraMetadata.CONTROL_AE_STATE_FLASH_REQUIRED)
         private val FOCUSED = setOf(CameraMetadata.CONTROL_AF_STATE_PASSIVE_FOCUSED, CameraMetadata.CONTROL_AF_STATE_PASSIVE_UNFOCUSED)
+        private val SEARCHING = setOf(CameraMetadata.CONTROL_AF_STATE_PASSIVE_SCAN, CameraMetadata.CONTROL_AF_STATE_ACTIVE_SCAN)
         private const val SHOWN = HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_COMPOSER_OVERLAY
+
+        /** Les deux flux que l'app garde toujours : le viseur et l'analyse. */
+        fun view(camera: LabCamera): List<Surface> {
+            fun size(format: Int, width: Int) = Outputs.closest(camera.info, format, width, RATIO)
+            return listOf(
+                camera.own(FrameTap(ImageFormat.PRIVATE, size(ImageFormat.PRIVATE, VIEWFINDER), camera.frameHandler, usage = SHOWN) { }),
+                camera.tap(ImageFormat.YUV_420_888, size(ImageFormat.YUV_420_888, SIGHT)) { },
+            ).map { it.surface }
+        }
+
+        /** La lumière est trouvée, et le focus ne cherche plus. */
+        fun settled(result: CaptureResult) = result.get(CaptureResult.CONTROL_AE_STATE) in STEADY && result.get(CaptureResult.CONTROL_AF_STATE) !in SEARCHING
     }
 }

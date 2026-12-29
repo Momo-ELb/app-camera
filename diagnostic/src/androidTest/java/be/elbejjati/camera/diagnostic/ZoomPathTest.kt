@@ -6,16 +6,20 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import be.elbejjati.camera.diagnostic.camera.CameraLab
+import be.elbejjati.camera.diagnostic.engine.MeasureFiles
 import be.elbejjati.camera.diagnostic.engine.ProbeProgress
 import be.elbejjati.camera.diagnostic.model.Lens
 import be.elbejjati.camera.diagnostic.model.LensRole
 import be.elbejjati.camera.diagnostic.model.objects
 import be.elbejjati.camera.diagnostic.model.text
 import be.elbejjati.camera.diagnostic.probes.DuoProbe
+import be.elbejjati.camera.diagnostic.probes.FullProbes
 import be.elbejjati.camera.diagnostic.probes.ZoomProbes
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -23,6 +27,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 
 /**
  * Les essais du zoom qui demandent plusieurs objectifs. L'émulateur n'en a qu'un à l'arrière : la caméra avant tient ici le rôle du second.
@@ -33,7 +38,8 @@ class ZoomPathTest {
     @get:Rule
     val permission: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.CAMERA)
 
-    private val lab = CameraLab(InstrumentationRegistry.getInstrumentation().targetContext)
+    private val app = InstrumentationRegistry.getInstrumentation().targetContext
+    private val lab = CameraLab(app)
     private val kept = HashMap<String, JsonElement>()
     private val progress = object : ProbeProgress {
         override fun step(done: Int, total: Int) = Unit
@@ -66,6 +72,25 @@ class ZoomPathTest {
         val zoom = ZoomProbes(lab)
         assertTrue(told("rest", zoom.rest(combined)).objects("steps").isNotEmpty())
         assertTrue(told("restarts", zoom.restarts(combined, progress)).objects("sessions").isNotEmpty())
+        canOpenAll()
+    }
+
+    @Test
+    fun laCameraCombineeDonneDesImagesEntieresACompareAuRaw() = runBlocking {
+        val combined = Lens(second.id, LensRole.LOGICAL, 24.0)
+        assumeTrue(combined.id in lab.manager.cameraIdList)
+        val folder = File(app.cacheDir, "essais").apply { deleteRecursively() }
+        val full = FullProbes(lab, MeasureFiles(folder))
+        val glides = told("glides", full.glides(combined))
+        assertTrue("$glides", listOf("usual", "neutral").all { name -> (glides.getValue(name) as JsonObject).getValue("full").jsonPrimitive.int > 10 })
+        val compared = told("compare", full.compare(combined, listOf(first), progress))
+        assertEquals(8, compared.objects("whole").single().getValue("frames").jsonPrimitive.int)
+        assertEquals(8, compared.objects("raw").single().getValue("frames").jsonPrimitive.int)
+        val sizes = folder.listFiles().orEmpty().associate { it.name to it.length() }
+        assertEquals("$sizes", 640L * 480 * 3 / 2, sizes["full-0-x1-7-640x480.nv12"])
+        assertEquals("$sizes", 640L * 480 * 2, sizes["rawburst-0-7-640x480.raw16"])
+        assertEquals("$sizes", 32L * 24 * 3 * 4, sizes["full-0-pose4.f32"])
+        assertTrue(told("swaps", full.swaps(combined, listOf(first), progress)).objects("legs").size >= 3)
         canOpenAll()
     }
 }

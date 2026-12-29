@@ -345,7 +345,7 @@
         <item quantity="other">%1$d settings for “%2$s”, change them right here</item>
     </plurals>
     <plurals name="photos_making">
-        <item quantity="one">Processing the photo</item>
+        <item quantity="one">%1$d photo being processed</item>
         <item quantity="other">%1$d photos being processed</item>
     </plurals>
     <plurals name="images">

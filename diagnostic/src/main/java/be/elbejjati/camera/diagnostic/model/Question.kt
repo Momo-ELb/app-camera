@@ -21,7 +21,7 @@ enum class Question(val group: Group, vararg val tests: String) {
     MACRO(Group.PHOTO, "manual"),
     LENS_CHOICE(
         Group.PHOTO, "open", "zoomcameras", "zoomalone", "zoomshutter", "zoomduo", "zoomduofull", "zoompart", "zoomsessions", "zoompair", "zoomall", "zoomstart",
-        "zoomrest", "zoomraw",
+        "zoomrest", "zoomraw", "fullzoom", "fullcompare", "fullswap",
     ),
     LENS_CORRECTION(Group.PHOTO, "correction"),
     FACE_AND_EYE(Group.PHOTO, "hand.face"),

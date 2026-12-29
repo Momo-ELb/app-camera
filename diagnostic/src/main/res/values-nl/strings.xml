@@ -101,6 +101,7 @@
     <string name="probe_rendering">Ruis, scherpte, kleuren</string>
     <string name="probe_lens_switch">Wisselen van lens</string>
     <string name="probe_zoom_raw">Zoomen met RAW-beelden</string>
+    <string name="probe_zoom_full">Zoomen met volledige beelden</string>
     <string name="probe_formats">Fotoformaten</string>
     <string name="probe_video">Video</string>
     <string name="probe_vendor_video">Eigen videoverwerking</string>

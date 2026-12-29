@@ -35,6 +35,9 @@ téléphone la libère.
 | `night.<id>` | Mode nuit du téléphone par la voie officielle d'Android (CameraExtensionSession), et son délai | M3 |
 | `zoom` | Objectif réellement utilisé à chaque zoom | M1 |
 | `microphones` | Micros et directions que l'app peut choisir, stéréo | M5 |
+| `fullzoom.<id>` | Caméra combinée avec des images entières (YUV) à la place du RAW : un zoom continu, les arrêts et les changements d'objectif | M2 |
+| `fullcompare.<id>` | La même scène en images entières sans traitement, puis en RAW : rafales de 640 × 480, et clarté de toute l'image à cinq expositions | M2 |
+| `fullswap.<id>` | Temps sans image quand la caméra combinée change de session, des images entières au RAW et retour | M2 |
 | `zoomcameras` | Temps sans image quand l'app ferme un objectif et ouvre le suivant | M2 |
 | `zoomalone.<id>` | Zoom d'un objectif ouvert seul, avec ses images RAW | M2 |
 | `zoompart.<id>`, `zoompair.<id>`, `zoomall.<id>`, `zoomsessions.<id>` | Zoom de la caméra combinée avec le RAW d'un, deux ou trois objectifs, ou une session neuve pour chacun | M2 |
@@ -72,4 +75,6 @@ utiles au développement sont dans `XPERIA-1-VIII.md`.
 
 La 0.3.0 ajoute les essais `zoom…` : le mode Auto peut-il zoomer sans arrêter l'image entre deux objectifs ? Réponse du 29 décembre 2026 :
 pas avec la caméra combinée et son RAW, qui se tait au changement d'objectif. Chaque objectif ouvert seul marche, avec un arrêt de 0,7 s.
-La 0.3.1 mesure les voies qui restent : `zoomduo`, `zoomduofull`, `zoomrest` et `zoomstart`.
+Réponse de la 0.3.1, le même jour : deux objectifs ne s'ouvrent jamais ensemble (`zoomduo`), une session neuve déjà zoomée se tait (`zoomstart`), et avec un
+RAW au repos la caméra combinée reste sur le principal (`zoomrest`). Seule la caméra combinée sans RAW change d'objectif sans s'arrêter. La
+0.3.2 mesure si ses images entières valent le RAW : `fullzoom`, `fullcompare` et `fullswap`.
