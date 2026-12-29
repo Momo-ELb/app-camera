@@ -27,6 +27,7 @@ import be.elbejjati.camera.model.Pixels
 import be.elbejjati.camera.ui.viewfinder.Picture
 import be.elbejjati.camera.ui.viewfinder.Preview
 import be.elbejjati.camera.ui.viewfinder.Still
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,14 +43,30 @@ class StillTest {
     private var left by mutableStateOf<Float?>(null)
     private var mm by mutableFloatStateOf(24f)
 
-    /** Envoie une image, comme le ferait la caméra. */
-    private fun send(draw: Canvas.() -> Unit) = surface!!.run { unlockCanvasAndPost(lockCanvas(null).apply(draw)) }
+    /** Envoie une image, comme le ferait la caméra, et lui laisse le temps d'arriver à l'écran. */
+    private fun send(draw: Canvas.() -> Unit) {
+        surface!!.run { unlockCanvasAndPost(lockCanvas(null).apply(draw)) }
+        SystemClock.sleep(SHOWN_MS)
+    }
 
-    /** Couleurs au milieu et dans un coin de ce que l'app dessine elle-même. L'image de la caméra, dessous, n'en fait pas partie. */
-    private fun drawn(): Pair<Int, Int> = compose.onNodeWithTag(TAG).captureToImage().asAndroidBitmap().run { getPixel(width / 2, height / 2) to getPixel(width / 12, height / 12) }
+    /** L'objectif change : l'app garde l'image affichée. */
+    private fun leave(from: Float) {
+        left = from
+        compose.waitForIdle()
+        SystemClock.sleep(SHOWN_MS)
+    }
 
-    private fun awaits(what: String, middle: Int, corner: Int) =
-        compose.waitUntil(what, WAIT_MS) { drawn().let { (here, there) -> here looksLike middle && there looksLike corner } }
+    /** Attend ces couleurs au milieu et dans un coin de l'écran. */
+    private fun shows(what: String, middle: Int, corner: Int) {
+        val limit = SystemClock.elapsedRealtime() + WAIT_MS
+        while (true) {
+            compose.waitForIdle()
+            val (here, there) = compose.onNodeWithTag(TAG).captureToImage().asAndroidBitmap().run { getPixel(width / 2, height / 2) to getPixel(width / 12, height / 12) }
+            if (here looksLike middle && there looksLike corner) return
+            assertTrue("$what : #%08X au milieu, #%08X dans le coin".format(here, there), SystemClock.elapsedRealtime() < limit)
+            SystemClock.sleep(POLL_MS)
+        }
+    }
 
     private infix fun Int.looksLike(other: Int) =
         abs(Color.red(this) - Color.red(other)) < CLOSE && abs(Color.green(this) - Color.green(other)) < CLOSE && abs(Color.blue(this) - Color.blue(other)) < CLOSE
@@ -69,23 +86,22 @@ class StillTest {
             drawColor(Color.BLUE)
             drawRect(WIDTH / 4f, HEIGHT / 4f, WIDTH * 3 / 4f, HEIGHT * 3 / 4f, Paint().apply { color = Color.RED })
         }
-        SystemClock.sleep(SHOWN_MS)
-        val usual = drawn()
-
-        left = 24f
-        awaits("la dernière image reste", Color.RED, Color.BLUE)
+        leave(from = 24f)
         send { drawColor(Color.GREEN) }
+        shows("la dernière image cache la suivante", Color.RED, Color.BLUE)
         mm = 60f
-        awaits("elle grandit avec le zoom", Color.RED, Color.RED)
+        shows("elle grandit avec le zoom", Color.RED, Color.RED)
         mm = 16f
-        awaits("elle rapetisse avec lui", Color.RED, usual.second)
+        shows("elle rapetisse avec lui, et la suivante apparaît autour", Color.RED, Color.GREEN)
         left = null
-        awaits("elle laisse la place à l'image suivante", usual.first, usual.second)
+        shows("elle lui laisse la place", Color.GREEN, Color.GREEN)
 
-        // La fois d'après montre l'image d'après.
         mm = 24f
-        left = 24f
-        awaits("une nouvelle image à chaque fois", Color.GREEN, Color.GREEN)
+        leave(from = 24f)
+        send { drawColor(Color.YELLOW) }
+        shows("la fois d'après garde l'image d'après", Color.GREEN, Color.GREEN)
+        left = null
+        shows("puis s'efface aussi", Color.YELLOW, Color.YELLOW)
     }
 
     private companion object {
@@ -94,6 +110,7 @@ class StillTest {
         const val HEIGHT = 1080
         const val WAIT_MS = 10_000L
         const val SHOWN_MS = 500L
+        const val POLL_MS = 100L
         const val CLOSE = 24
     }
 }
