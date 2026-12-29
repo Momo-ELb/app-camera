@@ -1,6 +1,7 @@
 """Essaie l'APK livré, optimisé par R8, sur l'émulateur : le test end-to-end ne couvre que la version de débogage.
 
-Installe l'app en français et s'en sert comme un utilisateur : accueil, aides, photo, téléphone couché, réglages, Google Lens.
+Installe l'app en français et s'en sert comme un utilisateur : accueil, aides, photo, téléphone couché, réglages, Google Lens,
+partage du journal.
 Vérifie que les photos sont dans la galerie, dans le bon sens, et qu'aucune erreur n'a fermé l'app. Garde une capture de chaque
 écran dans e2e/.
 
@@ -142,6 +143,22 @@ def lens():
     wait_for("Prendre une photo")
 
 
+def journal():
+    """Partage le journal de la caméra : c'est ce qu'on demande à l'utilisateur quand quelque chose ne va pas sur son téléphone."""
+    tap("Réglages")
+    tap("Chercher un réglage")
+    adb("shell", "input", "text", "journal")
+    tap("Journal de la caméra")
+    end = time.time() + 20
+    while "Chooser" not in shown():
+        if time.time() > end:
+            fail(f"Android ne propose pas d'envoyer le journal : {shown()}")
+        time.sleep(1)
+    time.sleep(2)
+    capture("journal")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+
+
 def main():
     adb("uninstall", PACKAGE)
     print(adb("install", sys.argv[1]).strip())
@@ -177,6 +194,7 @@ def main():
     drawn = re.search(r"Fully drawn " + re.escape(PACKAGE) + r"\S*: (\S+)", adb("logcat", "-d", "-s", "ActivityTaskManager:I"))
     print(start.strip())
     lens()
+    journal()
     print(f"APK livré : photos prises debout et couché, sans erreur. Première image de la caméra : {drawn.group(1) if drawn else 'non mesurée'} (émulateur).")
 
 

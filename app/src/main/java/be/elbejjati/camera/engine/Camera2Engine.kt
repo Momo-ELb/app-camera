@@ -197,7 +197,7 @@ class Camera2Engine(
         val focal = focal()
         val seen = watchman.middle
         var millis = 0L
-        val burst = shooter.auto(request, sight.value.scene.contrast, watchman::glimpse) {
+        val burst = shooter.auto(request, sight.value.scene.contrast, watchman) {
             millis = System.currentTimeMillis()
             onShutter()
         } ?: return null

@@ -13,10 +13,13 @@ import be.elbejjati.camera.model.Glance
 import be.elbejjati.camera.model.MotionMeter
 import be.elbejjati.camera.model.ShutterRule
 import be.elbejjati.camera.model.YuvPlanes
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Lumière que la caméra mesure, pour savoir quelle vitesse la scène permet.
@@ -42,13 +45,9 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
     var middle: Float? = null
         private set
 
-    /** Une image à ne pas manquer, et sa clarté dès qu'elle est lue. */
-    private class Awaited(val time: Long) {
-        val middle = CompletableDeferred<Float?>()
-    }
-
-    @Volatile
-    private var awaited: Awaited? = null
+    /** Photos au flash en cours, et la clarté de chaque image pendant ce temps-là. */
+    private val flashing = AtomicInteger()
+    private val middles = MutableSharedFlow<Pair<Long, Float>>(replay = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     /** Garder aussi une image plus fine, pour la comparer à une image RAW. */
     @Volatile
@@ -80,12 +79,19 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
     }
 
     /**
-     * La clarté du milieu de l'image prise à cet instant, qui n'est pas encore arrivée. Le téléphone la développe lui-même : une photo
-     * au flash n'a pas d'autre repère.
+     * Le temps d'une photo au flash, lit la clarté de toutes les images, sans en sauter une, et ne cherche rien d'autre. Le téléphone
+     * développe lui-même l'image de l'éclair : la photo n'a pas d'autre repère.
      *
-     * @return null si l'image n'est pas venue.
+     * @return à fermer quand la photo est prise.
      */
-    fun glimpse(time: Long): Deferred<Float?> = Awaited(time).also { awaited = it }.middle
+    fun flashing(): AutoCloseable {
+        flashing.incrementAndGet()
+        return AutoCloseable { flashing.decrementAndGet() }
+    }
+
+    /** Clarté du milieu de l'image prise à cet instant, ou null si elle n'est pas venue. */
+    suspend fun middleAt(time: Long): Float? =
+        withTimeoutOrNull(MIDDLE_MS) { middles.first { it.first >= time } }?.takeIf { it.first == time }?.second
 
     fun forget() = handler.post {
         glances.clear()
@@ -98,8 +104,7 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
 
     private fun look(reader: ImageReader) {
         val image = try {
-            // D'habitude, seule la dernière compte. Celle qu'on attend ne doit pas être sautée.
-            if (awaited == null) reader.acquireLatestImage() else reader.acquireNextImage()
+            if (flashing.get() == 0) reader.acquireLatestImage() else reader.acquireNextImage()
         } catch (_: IllegalStateException) {
             // Le lecteur vient d'être fermé.
             null
@@ -108,9 +113,9 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
     }
 
     private fun read(image: Image) {
-        awaited?.takeIf { image.timestamp >= it.time }?.let {
-            it.middle.complete(if (image.timestamp == it.time) image.yuv().glance(image.timestamp).middle() else null)
-            awaited = null
+        if (flashing.get() > 0) {
+            middles.tryEmit(image.timestamp to image.yuv().glance(image.timestamp).middle())
+            return
         }
         val now = SystemClock.elapsedRealtime()
         val wanted = lookout
@@ -163,6 +168,7 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
         const val KEEP_FACE_MS = 350L
         const val CODES_MS = 160L
         const val SCENE_MS = 90L
+        const val MIDDLE_MS = 300L
         const val FINE = 320
         const val APART_NS = 90_000_000L
         const val TOO_OLD_NS = 400_000_000L

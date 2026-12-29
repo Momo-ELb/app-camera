@@ -18,7 +18,6 @@ import be.elbejjati.camera.model.GeoPoint
 import be.elbejjati.camera.model.Pose
 import be.elbejjati.camera.model.SensorPoint
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -159,14 +158,14 @@ class Shooter(
     /**
      * Prend de quoi faire une photo du mode Auto. Le viseur continue.
      *
-     * @param glimpse donne la clarté de l'image du viseur prise à cet instant. @param onShutter appelé dès que l'image est choisie.
+     * @param watchman dit la clarté de l'image de l'éclair. @param onShutter appelé dès que l'image est choisie.
      * @return null si la caméra n'a pas de quoi le faire maintenant.
      */
-    suspend fun auto(request: PhotoRequest, contrast: Boolean, glimpse: (Long) -> Deferred<Float?>, onShutter: () -> Unit): RawBurst? {
+    suspend fun auto(request: PhotoRequest, contrast: Boolean, watchman: Watchman, onShutter: () -> Unit): RawBurst? {
         val ring = streams.ring ?: return null
         asked.update { it + 1 }
         try {
-            return if (flashes) lit(ring, glimpse, onShutter) else still(ring, request, contrast, onShutter)
+            return if (flashes) watchman.flashing().use { lit(ring, watchman, onShutter) } else still(ring, request, contrast, onShutter)
         } finally {
             asked.update { it - 1 }
         }
@@ -195,16 +194,14 @@ class Shooter(
     }
 
     /** Une seule image RAW, prise pendant l'éclair. */
-    private suspend fun lit(ring: Ring<Image>, glimpse: (Long) -> Deferred<Float?>, onShutter: () -> Unit): RawBurst? {
+    private suspend fun lit(ring: Ring<Image>, watchman: Watchman, onShutter: () -> Unit): RawBurst? {
         if (trials.avoids(flash)) return null
         val pressed = SystemClock.elapsedRealtime()
         awaitSharp()
         measureFlash()
         val taken = CompletableDeferred<Long?>()
-        var seen: Deferred<Float?>? = null
         val watcher = object : Watcher() {
             override fun onCaptureStarted(session: CameraCaptureSession, request: CaptureRequest, timestamp: Long, frameNumber: Long) {
-                seen = glimpse(timestamp)
                 onShutter()
                 taken.complete(timestamp)
             }
@@ -228,8 +225,8 @@ class Shooter(
         var burst: RawBurst? = null
         try {
             val sensor = part(frame.reading).raw ?: return null
-            val light = withTimeoutOrNull(GLIMPSE_MS) { seen?.await() }
-            burst = RawBurst(listOf(frame), sensor, aim(frame.reading), SystemClock.elapsedRealtime() - pressed, streams.retain(), light)
+            val seen = watchman.middleAt(frame.image.value.timestamp)
+            burst = RawBurst(listOf(frame), sensor, aim(frame.reading), SystemClock.elapsedRealtime() - pressed, streams.retain(), seen)
         } finally {
             if (burst == null) frame.image.release()
         }
@@ -447,7 +444,6 @@ class Shooter(
         const val FRESH_IMAGES = 4
         const val BRIEF_MS = 700L
         const val LIT_MS = 3_000L
-        const val GLIMPSE_MS = 300L
         const val CLOSE = 10
         const val POLL_MS = 10L
         const val FLASH_START_MS = 400L
