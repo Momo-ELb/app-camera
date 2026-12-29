@@ -74,9 +74,20 @@ def take_photo():
         time.sleep(1)
     rows = adb("shell", "content", "query", "--uri", PICTURES, "--projection", "_id:width:height:orientation")
     found = re.findall(r"_id=(\d+), width=(\d+), height=(\d+), orientation=(\w+)", rows)
-    _, width, height, orientation = max(found, key=lambda row: int(row[0]))
+    number, width, height, orientation = max(found, key=lambda row: int(row[0]))
+    made_by_the_app(number)
     turned = orientation in ("90", "270")
     return (int(width) > int(height)) != turned
+
+
+def made_by_the_app(number):
+    """Vérifie que la photo sort du moteur Auto. Une panne ne se verrait pas : la photo du téléphone prendrait sa place."""
+    row = adb("shell", "content", "query", "--uri", f"{PICTURES}/{number}", "--projection", "_data")
+    path = re.search(r"_data=(\S+)", row)
+    story = re.search(rb"ASCII\0\0\0(Auto [ -~]+)", adb("exec-out", "cat", path.group(1), binary=True)) if path else None
+    if not story:
+        fail(f"La photo n'est pas sortie du moteur Auto : {row.strip()}")
+    print(f"Photo : {story.group(1).decode()}")
 
 
 def screen_is_wide():
