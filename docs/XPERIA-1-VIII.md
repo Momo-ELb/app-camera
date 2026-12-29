@@ -1,6 +1,6 @@
 # Ce que la caméra du Xperia 1 VIII fait vraiment
 
-Mesuré par le diagnostic (0.1.0 à 0.3.1) et par le journal de l'app sur un XQ-GE74 sous Android 17, les 28 et 29 décembre 2026. À lire
+Mesuré par le diagnostic (0.1.0 à 0.3.2) et par le journal de l'app sur un XQ-GE74 sous Android 17, les 28 et 29 décembre 2026. À lire
 avant d'écrire du code caméra : plusieurs demandes acceptées ailleurs bloquent ce téléphone.
 
 ## Caméras
@@ -17,8 +17,8 @@ avant d'écrire du code caméra : plusieurs demandes acceptées ailleurs bloquen
 - Sur la caméra 0, l'ultra grand-angle sert sous ×1, le principal jusqu'à ×2,9 et le téléobjectif dès ×3. À 70 mm (×2,92), ce serait donc
   encore le principal, recadré : l'app demande ×3 pour sa focale gravée de 70 mm (`Lens.from`). Android donne l'objectif actif
   (`LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID`), avec un peu d'avance sur le zoom de la même réponse.
-- La caméra 0 change d'objectif sans arrêter l'image, tant qu'aucun RAW n'est demandé. Ses images entières (YUV 4000 × 3000) acceptent une
-  courbe de 64 points, et l'arrêt de la réduction de bruit et de la netteté.
+- La caméra 0 change d'objectif sans arrêter l'image, tant qu'on ne lui demande ni RAW ni images entières (YUV 4000 × 3000).
+- Changer de session sans fermer la caméra 0 arrête l'image 300 à 380 ms.
 - Passer d'une caméra à l'autre prend 0,65 à 0,75 s : 290 à 350 ms pour fermer et ouvrir, 7 à 30 ms pour la session, puis 320 à 400 ms
   jusqu'à la première image. `abortCaptures` avant de fermer n'y change rien. La première image RAW arrive 400 ms après l'ouverture de la session.
 - Un zoom demandé se voit environ 300 ms plus tard.
@@ -42,8 +42,16 @@ avant d'écrire du code caméra : plusieurs demandes acceptées ailleurs bloquen
   ([documentation](https://source.android.com/docs/core/camera/multi-camera)). Avec un flux RAW seulement prévu dans la session, elle reste
   sur le principal à tous les zooms, et l'image s'arrête 0,3 à 0,6 s à chaque demande. Le RAW de chaque objectif lui est refusé. Seuls, en
   revanche, tous zooment à 30 images par seconde avec leur RAW.
+- **Changer d'objectif sur la caméra 0 pendant qu'une image entière est en route.** Elle se fige aussi (« Error waiting to drain »), avec les
+  traitements habituels du téléphone comme sans. Au repos, en revanche, elle en donne 30 par seconde sur chaque objectif. L'app ne les
+  demande donc que zoom posé (`LensGate`). Le diagnostic 0.3.3 vérifie que cela suffit.
 - **Ouvrir déjà zoomée une session lourde de la caméra 0.** À ×3,5 avec du RAW, une seule image ; à ×8,3 avec le JPEG et le YUV entiers,
-  aucune. Partir de ×1, puis zoomer.
+  aucune. Avec le seul YUV en plus du viseur et de l'analyse, elle répond en 370 à 435 ms à ×0,7, ×3,5 et ×8,3. Dans le doute, partir de ×1, puis zoomer.
+- **Imposer des traitements au viseur de la caméra 0.** Une session sans flux JPEG, avec une courbe à elle, sans réduction de bruit ni netteté et le
+  zoom dans ses paramètres, n'a pas donné une image (0.2.0-essai5). On ne sait pas encore laquelle de ces demandes est de trop.
+- **Imposer une courbe de tons et croire qu'elle s'applique.** L'image n'est pas celle qu'on a demandée : presque droite, et plus sombre. La courbe
+  que le téléphone choisit lui-même, en revanche, est bien celle qu'il annonce avec l'image (`TONEMAP_CURVE`, 32 points, la même pour les trois
+  couleurs) : l'image s'en déduit à 1 % près.
 - **Attendre une réponse sans limite.** Une session peut devenir muette. L'app compte les images, en change quand le silence dure, et
   s'en souvient (`Pulse`, `Trials`).
 - **Compter sur un retour à la normale.** La tone curve et la white balance manuelles restent en place quand on cesse de les

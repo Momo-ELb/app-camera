@@ -51,6 +51,9 @@ class ShutterHandler(
     private var counting: Job? = null
     private var holding: Job? = null
 
+    /** Le doigt se pose sur le déclencheur ou s'en va, et la touche photo à mi-course fait de même : la caméra s'y prépare. */
+    fun arm(on: Boolean) = screen.edit { copy(armed = on) }
+
     /** Appui simple. Pendant le compte à rebours, il l'annule. */
     fun press() {
         if (counting?.isActive == true) return cancelTimer()

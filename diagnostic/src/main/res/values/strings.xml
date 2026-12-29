@@ -102,6 +102,7 @@
     <string name="probe_lens_switch">Switching lenses</string>
     <string name="probe_zoom_raw">Zooming with RAW images</string>
     <string name="probe_zoom_full">Zooming with full frames</string>
+    <string name="probe_full_quality">Full frames and RAW</string>
     <string name="probe_formats">Photo formats</string>
     <string name="probe_video">Video</string>
     <string name="probe_vendor_video">Phone’s own video processing</string>

@@ -90,9 +90,9 @@ constexpr size_t STRIDES = 3;
 /**
  * Une image de la rafale : RAW quand elle n'a qu'un plan, développée par le téléphone quand elle en a trois.
  *
- * @param first rang de son premier plan. @param curve la courbe à l'envers, qui sert aux images développées.
+ * @param first rang de son premier plan. @param curve la courbe à l'envers d'une image développée.
  */
-Shot shot(JNIEnv* env, jobjectArray planes, jsize first, bool developed, const jint* strides, const Sensor& sensor, const std::vector<jfloat>& curve, jfloat exposure) {
+Shot shot(JNIEnv* env, jobjectArray planes, jsize first, bool developed, const jint* strides, const Sensor& sensor, const jfloat* curve, jfloat exposure) {
     const auto plane = [&](jsize i) {
         const jobject buffer = env->GetObjectArrayElement(planes, first + i);
         const std::pair found{env->GetDirectBufferAddress(buffer), env->GetDirectBufferCapacity(buffer)};
@@ -105,12 +105,19 @@ Shot shot(JNIEnv* env, jobjectArray planes, jsize first, bool developed, const j
         return plane.first;
     };
     if (!developed) return {static_cast<const uint16_t*>(whole(plane(0), static_cast<jlong>(strides[0]) * (sensor.height - 1) + static_cast<jlong>(2) * sensor.width)), strides[0] / 2, exposure};
-    if (curve.size() != Developed::LEVELS || strides[1] <= 0 || strides[2] <= 0) throw std::invalid_argument("courbe incomplète");
+    if (strides[1] <= 0 || strides[2] <= 0) throw std::invalid_argument("couleurs incomplètes");
     const jlong side = static_cast<jlong>(strides[1]) * (sensor.height / 2 - 1) + static_cast<jlong>(strides[2]) * (sensor.width / 2 - 1) + 1;
     return {nullptr, 0, exposure, {
         static_cast<const uint8_t*>(whole(plane(0), static_cast<jlong>(strides[0]) * (sensor.height - 1) + sensor.width)),
-        static_cast<const uint8_t*>(whole(plane(1), side)), static_cast<const uint8_t*>(whole(plane(2), side)), strides[0], strides[1], strides[2], curve.data(),
+        static_cast<const uint8_t*>(whole(plane(1), side)), static_cast<const uint8_t*>(whole(plane(2), side)), strides[0], strides[1], strides[2], curve,
     }};
+}
+
+/** Les courbes à l'envers des images développées, l'une après l'autre. Une image RAW n'en a pas. */
+std::vector<jfloat> curves(JNIEnv* env, jfloatArray array, size_t images) {
+    auto all = floats(env, array);
+    if (all.size() != images * Developed::LEVELS) throw std::invalid_argument("courbe incomplète");
+    return all;
 }
 
 /** Échelle, décalage et courbure. */
@@ -146,10 +153,10 @@ const Negative& negative(jlong handle) { return *reinterpret_cast<const Negative
 extern "C" {
 
 /**
- * @param progress quatre octets où suivre le nombre d'images déjà assemblées, ou null.
+ * @param undone les courbes à l'envers des images développées. @param progress quatre octets où suivre le nombre d'images déjà assemblées, ou null.
  * @return l'adresse de la rafale assemblée, à rendre avec close.
  */
-JNIEXPORT jlong JNICALL Java_be_elbejjati_camera_engine_Fusion_assemble(JNIEnv* env, jobject, jobjectArray planes, jintArray strides, jfloatArray exposures, jfloatArray preferences, jintArray sizes, jfloatArray levels, jfloatArray colors, jfloatArray curve, jobject progress) {
+JNIEXPORT jlong JNICALL Java_be_elbejjati_camera_engine_Fusion_assemble(JNIEnv* env, jobject, jobjectArray planes, jintArray strides, jfloatArray exposures, jfloatArray preferences, jintArray sizes, jfloatArray levels, jfloatArray colors, jfloatArray undone, jobject progress) {
     return guarded(env, [&]() -> jlong {
         const auto stride = ints(env, strides);
         const auto exposure = floats(env, exposures), prefer = floats(env, preferences);
@@ -157,9 +164,9 @@ JNIEXPORT jlong JNICALL Java_be_elbejjati_camera_engine_Fusion_assemble(JNIEnv* 
         const bool developed = given == 3 * count;
         if (count == 0 || (given != count && !developed) || stride.size() != STRIDES * count || prefer.size() != count) throw std::invalid_argument("rafale incomplète");
         const Sensor all = sensor(env, sizes, levels);
-        const auto undone = floats(env, curve);
+        const auto lights = curves(env, undone, developed ? count : 0);
         std::vector<Shot> shots(count);
-        for (size_t i = 0; i < count; ++i) shots[i] = shot(env, planes, static_cast<jsize>(developed ? 3 * i : i), developed, &stride[STRIDES * i], all, undone, exposure[i]);
+        for (size_t i = 0; i < count; ++i) shots[i] = shot(env, planes, static_cast<jsize>(developed ? 3 * i : i), developed, &stride[STRIDES * i], all, lights.data() + (developed ? i * Developed::LEVELS : 0), exposure[i]);
         auto* finished = progress == nullptr ? nullptr : static_cast<int*>(env->GetDirectBufferAddress(progress));
         const auto told = [finished](int done) {
             if (finished != nullptr) __atomic_store_n(finished, done, __ATOMIC_RELAXED);
@@ -169,13 +176,14 @@ JNIEXPORT jlong JNICALL Java_be_elbejjati_camera_engine_Fusion_assemble(JNIEnv* 
 }
 
 /** @param seen clarté du viseur, de 0 à 1, ou -1. */
-JNIEXPORT void JNICALL Java_be_elbejjati_camera_engine_Fusion_glimpse(JNIEnv* env, jobject, jobjectArray planes, jintArray strides, jintArray sizes, jfloatArray levels, jfloatArray colors, jfloatArray curve, jfloat seen, jfloatArray box, jobject bitmap) {
+JNIEXPORT void JNICALL Java_be_elbejjati_camera_engine_Fusion_glimpse(JNIEnv* env, jobject, jobjectArray planes, jintArray strides, jintArray sizes, jfloatArray levels, jfloatArray colors, jfloatArray undone, jfloat seen, jfloatArray box, jobject bitmap) {
     guarded(env, [&] {
         const Sensor all = sensor(env, sizes, levels);
         const auto stride = ints(env, strides);
-        const auto undone = floats(env, curve);
+        const bool developed = env->GetArrayLength(planes) == 3;
+        const auto lights = curves(env, undone, developed ? 1 : 0);
         if (stride.size() != STRIDES) throw std::invalid_argument("image incomplète");
-        const Shot alone = shot(env, planes, 0, env->GetArrayLength(planes) == 3, stride.data(), all, undone, 1);
+        const Shot alone = shot(env, planes, 0, developed, stride.data(), all, lights.data(), 1);
         const Light scene = light(env, colors);
         const View part = view(env, box);
         paint(env, bitmap, [&](uint8_t* out, int width, int height, int line) { glimpse(alone, all, scene, seen, part, out, width, height, line, assemblers()); });

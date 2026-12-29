@@ -52,6 +52,10 @@ class ZoomPathTest {
 
     private fun told(name: String, data: JsonObject) = data.also { Log.i("ZoomPathTest", "$name : $it") }
 
+    private fun JsonObject.part(name: String) = getValue(name) as JsonObject
+
+    private fun JsonObject.whole(name: String) = part(name).getValue("full").jsonPrimitive.int
+
     private fun canOpenAll() = runBlocking { listOf(first, second).forEach { assertNotNull(lab.awaitRecovery(it.id)) } }
 
     @Test
@@ -81,18 +85,25 @@ class ZoomPathTest {
         assumeTrue(combined.id in lab.manager.cameraIdList)
         val folder = File(app.cacheDir, "essais").apply { deleteRecursively() }
         val full = FullProbes(lab, MeasureFiles(folder))
-        val glides = told("glides", full.glides(combined))
-        assertTrue("$glides", listOf("usual", "neutral").all { name -> (glides.getValue(name) as JsonObject).getValue("full").jsonPrimitive.int > 10 })
-        assertEquals(18, glides.objects("edges").size)
+        val zooms = told("zooms", full.zooms(combined, progress))
+        assertEquals("aucune image entière sans la demander", 0, zooms.whole("alone"))
+        assertTrue("$zooms", zooms.whole("spared") > 40 && zooms.whole("eager") > 20)
+        assertEquals(8, zooms.part("spared").objects("stops").size)
+        assertTrue("$zooms", zooms.values.none { "error" in it as JsonObject })
+
         val compared = told("compare", full.compare(combined, listOf(first), progress))
-        assertEquals(8, compared.objects("whole").single().getValue("frames").jsonPrimitive.int)
-        assertEquals(8, compared.objects("raw").single().getValue("frames").jsonPrimitive.int)
+        val whole = compared.part("whole.0")
+        for (way in listOf("added", "apart", "apart-plain", "still", "still-plain")) assertTrue("$way : $whole", whole.part(way).getValue("images").jsonPrimitive.int >= 6)
+        assertEquals("$compared", 6, compared.part("raw.0").getValue("frames").jsonPrimitive.int)
         val sizes = folder.listFiles().orEmpty().associate { it.name to it.length() }
-        assertEquals("$sizes", 640L * 480 * 3 / 2, sizes["full-0-x1-7-640x480.nv12"])
-        assertEquals("$sizes", 640L * 480 * 2, sizes["rawburst-0-7-640x480.raw16"])
-        assertEquals("$sizes", 32L * 24 * 3 * 4, sizes["full-0-pose4.f32"])
-        assertTrue(told("swaps", full.swaps(combined, listOf(first), progress)).objects("legs").size >= 3)
-        assertEquals(3, told("starts", full.starts(combined, progress)).objects("starts").size)
+        assertEquals("$sizes", 512L * 384 * 3 / 2, sizes["full-0-usual-5-512x384.nv12"])
+        assertEquals("$sizes", 512L * 384 * 3 / 2, sizes["full-0-apart-plain-5-512x384.nv12"])
+        assertEquals("$sizes", 512L * 384 * 2, sizes["raw-0-5-512x384.raw16"])
+        assertEquals("$sizes", 32L * 24 * 3 * 4, sizes["full-0-usual.f32"])
+
+        val ways = told("ways", full.ways(combined, progress))
+        assertEquals("un usage inconnu est refusé, et les autres ont lieu quand même", 3, ways.size)
+        assertEquals("gardé même si la suite échoue", ways, JsonObject(kept.filterKeys { it in ways }))
         canOpenAll()
     }
 }

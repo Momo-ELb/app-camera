@@ -208,6 +208,7 @@ class CameraViewModel @Inject constructor(
         sleeping?.cancel()
         waiting?.cancel()
         shutter.cancelTimer()
+        shutter.arm(false)
         shutter.release()
         lens.cancel()
         screen.edit { copy(torch = null, zoom = zoom.copy(left = null)) }

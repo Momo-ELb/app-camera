@@ -70,15 +70,14 @@ class DiagnosticPlan(context: Context, private val lab: CameraLab, files: Measur
         }
     }
 
-    /** La caméra combinée avec des images entières à la place du RAW. Ce qu'une app fait tous les jours d'abord, les sessions inhabituelles à la fin. */
+    /** La caméra combinée avec des images entières à la place du RAW. Ce que l'app fait d'abord, ce qui a des chances de figer la caméra à la fin. */
     private fun fullTests(singles: List<Lens>, logical: Lens): List<Probe> {
-        fun test(id: String, seconds: Int, risky: Boolean = false, measure: suspend (ProbeProgress) -> JsonObject) =
-            Probe("$id.${logical.id}", ProbeTitle.ZOOM_FULL, logical.id, seconds, risky = risky, measure = measure)
+        fun test(id: String, title: ProbeTitle, seconds: Int, revision: Int = 1, measure: suspend (ProbeProgress) -> JsonObject) =
+            Probe("$id.${logical.id}", title, logical.id, seconds, revision, risky = true, measure = measure)
         return listOf(
-            test("fullzoom", seconds = 20) { full.glides(logical) },
-            test("fullcompare", seconds = 18) { full.compare(logical, singles, it) },
-            test("fullswap", seconds = 9, risky = true) { full.swaps(logical, singles, it) },
-            test("fullstart", seconds = 5, risky = true) { full.starts(logical, it) },
+            test("fullzoom", ProbeTitle.ZOOM_FULL, seconds = 24, revision = 2) { full.zooms(logical, it) },
+            test("fullcompare", ProbeTitle.FULL_QUALITY, seconds = 26, revision = 2) { full.compare(logical, singles, it) },
+            test("fullways", ProbeTitle.ZOOM_FULL, seconds = 22) { full.ways(logical, it) },
         )
     }
 

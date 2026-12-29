@@ -2,7 +2,9 @@ package be.elbejjati.camera.engine
 
 import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureResult
+import android.hardware.camera2.params.TonemapCurve
 import be.elbejjati.camera.model.Pose
+import be.elbejjati.camera.model.ToneCurve
 import kotlin.math.ln
 import kotlin.math.roundToInt
 
@@ -29,8 +31,10 @@ class Reading(val frame: Long, private val result: CaptureResult, private val fo
     /** Image prise pour une photo : elle ne montre pas ce que montre le viseur. */
     val apart: Boolean get() = result.request.tag != null
 
-    /** Le téléphone a développé cette image avec la courbe de l'app. */
-    val undoable: Boolean get() = result[CaptureResult.TONEMAP_MODE] == CameraMetadata.TONEMAP_MODE_CONTRAST_CURVE
+    /** La courbe de tons que le téléphone a donnée à cette image, ou null s'il n'en dit rien d'utilisable. */
+    val tones: ToneCurve? by lazy {
+        result[CaptureResult.TONEMAP_CURVE]?.let { curve -> ToneCurve.of(COLORED.map { color -> FloatArray(2 * curve.getPointCount(color)).also { curve.copyColorCurve(color, it, 0) } }) }
+    }
 
     /** Pose courte, prise pour les hautes lumières. */
     val brief: Boolean get() = result.request.tag == Requests.BRIEF
@@ -99,5 +103,6 @@ class Reading(val frame: Long, private val result: CaptureResult, private val fo
         const val HALVES = 2
         const val CHANNELS = 3
         const val COLORS = CHANNELS + CHANNELS * CHANNELS
+        val COLORED = listOf(TonemapCurve.CHANNEL_RED, TonemapCurve.CHANNEL_GREEN, TonemapCurve.CHANNEL_BLUE)
     }
 }

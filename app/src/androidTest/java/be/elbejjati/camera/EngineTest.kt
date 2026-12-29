@@ -259,6 +259,7 @@ class EngineTest {
         SystemClock.sleep(1_000)
         val steps = CopyOnWriteArrayList<Step>()
         val taken = withTimeout(BURST_MS) { engine.photo(PhotoRequest(90, recipe = Recipe(), keep = true)) { steps += it } }
+        assertEquals("une seule photo se fait entendre", 1, steps.count { it == Step.Shot })
         assertEquals(Step.Shot, steps.first())
         val glimpse = steps.filterIsInstance<Step.Glimpse>().single()
         assertTrue("l'image seule est déjà droite", glimpse.image.height > glimpse.image.width)
@@ -294,7 +295,7 @@ class EngineTest {
 
     /**
      * La caméra avant de l'émulateur en réunit deux, comme la caméra arrière du Xperia : avec du RAW, elle ne changerait plus d'objectif. L'app
-     * y fait ses photos et ses rafales avec les images entières de la même session.
+     * y fait ses photos et ses rafales avec les images entières de la même session, demandées le temps qu'il faut.
      */
     @Test
     fun uneCameraCombineeFaitSesPhotosSansRaw() = runBlocking {
@@ -303,7 +304,7 @@ class EngineTest {
         engine.look(Lookout(scene = true))
         engine.control(Controls(camera = front!!.id, ready = true))
         engine.aim(Aim(front, Format.FOUR_THIRDS))
-        waitFor("la caméra avant donne ses images entières") { lines.any { "session FULL, caméra ${front.id}" in it && "première entière" in it } }
+        waitFor("la caméra avant s'ouvre avec des images entières en réserve") { lines.any { "session FULL, caméra ${front.id}" in it && "première image" in it } }
         assertTrue("l'app fait elle-même les photos", withTimeout(OPEN_MS) { engine.state.first { it.live && it.camera == front.id } }.own)
         SystemClock.sleep(1_000)
         val steps = CopyOnWriteArrayList<Step>()
@@ -350,6 +351,14 @@ class EngineTest {
         val wide = withTimeout(OPEN_MS) { engine.state.first { it.lens != long } }.lens
         val near = story(engine.photo(PhotoRequest(90, recipe = Recipe())).jpeg)
         assertTrue("tout le champ de l'autre objectif : $near", "lens $wide x1.00," in near)
+        assertTrue("la caméra a supporté ce changement après une photo : $lines", lines.any { "images entières à la demande" in it && "marche" in it })
+
+        // Un zoom demandé pendant la photo attend qu'elle ait ses images.
+        val during = async { story(engine.photo(PhotoRequest(90, recipe = Recipe())).jpeg) }
+        delay(50)
+        engine.control(Controls(camera = front.id, zoom = 2f, ready = true))
+        assertTrue("la photo garde le cadrage de l'appui", "lens $wide x1.00," in during.await())
+        withTimeout(OPEN_MS) { engine.state.first { it.lens == long } }
         assertEquals("$lines", 1, lines.count { "caméra ${front.id}" in it && "première image" in it })
         assertTrue("$lines", lines.none { "perdue" in it })
     }

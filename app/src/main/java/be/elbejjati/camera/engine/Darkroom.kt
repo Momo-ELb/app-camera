@@ -9,6 +9,7 @@ import android.os.SystemClock
 import androidx.core.graphics.createBitmap
 import be.elbejjati.camera.model.ExifWriter
 import be.elbejjati.camera.model.Journal
+import be.elbejjati.camera.model.Palette
 import be.elbejjati.camera.model.Recipe
 import be.elbejjati.camera.model.Roll
 import be.elbejjati.camera.model.RollSheet
@@ -147,23 +148,24 @@ class Darkroom(private val fusion: Fusion, private val exif: ExifWriter, private
     /** Les couleurs que le téléphone annonce avec l'image : de quoi refaire le calcul sans lui. */
     private fun tint(reading: Reading) = reading.colors?.joinToString(" ", prefix = ", colors ") { "%.3f".format(Locale.ROOT, it) }.orEmpty()
 
-    /** La dernière image, seule : l'écran la montre pendant que la photo se fait. */
+    /** L'image de l'appui, seule : l'écran la montre pendant que la photo se fait. */
     private fun glimpse(burst: RawBurst, sheet: RollSheet): Bitmap {
-        val frame = burst.frames.last { !it.reading.brief }
+        val frame = burst.nearest.first()
         val image = createBitmap(GLIMPSE, (GLIMPSE / sheet.size.ratio).roundToInt())
-        val shot = RawShot(frame.image.value, frame.amount, preference = 1f)
+        val shot = RawShot(frame.image.value, frame.amount, preference = 1f, burst.tones(frame))
         fusion.glimpse(shot, burst.sensor, noise(frame.reading.iso ?: BASE_ISO), sheet.copy(colors = colors(frame.reading, burst).toList()), image)
         return image.upright(sheet.info.rotation)
     }
 
     private fun assemble(burst: RawBurst, progress: ByteBuffer): Fusion.Negative {
-        val usual = burst.frames.filter { !it.reading.brief }
         val shots = burst.frames.map { frame ->
-            RawShot(frame.image.value, frame.amount, if (frame.reading.brief) 0f else preference(usual.lastIndex - usual.indexOf(frame)))
+            RawShot(frame.image.value, frame.amount, if (frame.reading.brief) 0f else preference(burst.nearest.indexOf(frame)), burst.tones(frame))
         }
-        val last = usual.last().reading
-        return fusion.assemble(shots, burst.sensor, noise(last.iso ?: BASE_ISO), colors(last, burst), progress)
+        val pressed = burst.nearest.first().reading
+        return fusion.assemble(shots, burst.sensor, noise(pressed.iso ?: BASE_ISO), colors(pressed, burst), progress)
     }
+
+    private fun RawBurst.tones(frame: RawFrame) = frame.reading.tones.takeIf { developed }
 
     /** Dit où en est l'assemblage, qui ne s'arrête pas pour le dire lui-même. */
     private suspend fun <T> following(onStep: (Step) -> Unit, work: (ByteBuffer) -> T): T = coroutineScope {
@@ -185,9 +187,11 @@ class Darkroom(private val fusion: Fusion, private val exif: ExifWriter, private
         }
     }
 
-    /** Le téléphone a déjà mis ses couleurs dans une image qu'il a développée. */
-    private fun colors(reading: Reading, burst: RawBurst): FloatArray =
-        if (burst.developed) NEUTRAL else reading.colors?.let { burst.sensor.palette?.improve(it) ?: it } ?: NEUTRAL
+    private fun colors(reading: Reading, burst: RawBurst): FloatArray {
+        val announced = reading.colors ?: return NEUTRAL
+        val better = burst.sensor.palette?.improve(announced) ?: announced
+        return if (burst.developed) Palette.instead(announced, better) else better
+    }
 
     private fun Fusion.Negative.print(sheet: RollSheet, recipe: Recipe): ByteArray {
         val bitmap = sheet.size.run { createBitmap(width, height) }
@@ -227,10 +231,10 @@ class Darkroom(private val fusion: Fusion, private val exif: ExifWriter, private
         val NEUTRAL = floatArrayOf(1f, 1f, 1f, 1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
 
         /**
-         * Le viseur montre une image vieille d'un dixième de seconde : les trois dernières conviennent aussi bien à l'instant de
+         * Le viseur montre une image vieille d'un dixième de seconde : les trois plus proches conviennent aussi bien à l'instant de
          * l'appui, et la plus nette l'emporte.
          */
-        fun preference(age: Int): Float = if (age < 3) 1f else if (age < 5) 0.8f else 0f
+        fun preference(rank: Int): Float = if (rank < 3) 1f else if (rank < 5) 0.8f else 0f
 
         /**
          * Bruit de départ, d'après les images du Xperia : il grandit avec l'ISO. Chaque rafale mesure ensuite le sien ; celui-ci ne

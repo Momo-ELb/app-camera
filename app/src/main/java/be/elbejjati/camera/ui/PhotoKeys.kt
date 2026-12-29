@@ -26,6 +26,7 @@ class PhotoKeys(private val model: CameraViewModel) {
         if (repeated) return
         // La touche photo ramène toujours au viseur, comme sur un appareil photo.
         model.toViewfinder()
+        model.shutter.arm(pressed)
         if (pressed) model.focus.halfPress() else model.focus.halfRelease()
     }
 

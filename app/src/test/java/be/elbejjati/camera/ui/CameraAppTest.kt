@@ -101,6 +101,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.update
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -248,6 +249,18 @@ class CameraAppTest {
         after(300)
         tag(TestTags.VIEWFINDER).assertIsDisplayed()
         tag(TestTags.ZOOM).assertIsDisplayed()
+    }
+
+    @Test
+    fun `la caméra se prépare quand le doigt se pose sur le déclencheur, et la photo part quand il se lève`() {
+        tag(TestTags.SHUTTER).performTouchInput { down(center) }
+        after(200)
+        assertTrue(fakeEngine.controls.near)
+        assertEquals(0, fakePhotos.saved.size)
+        tag(TestTags.SHUTTER).performTouchInput { up() }
+        after(1_000)
+        assertFalse(fakeEngine.controls.near)
+        assertEquals(1, fakePhotos.saved.size)
     }
 
     @Test

@@ -30,8 +30,9 @@ data class Subject(val face: SensorBox, val eyes: SensorBox)
  * @param camera celle à qui ils s'adressent : pendant qu'une autre s'ouvre, celle qui se ferme garde les siens. Null : celle qui est ouverte.
  * @param torch niveau de la lampe, ou null si elle est éteinte.
  * @param shutterNs durée de pose imposée, ou null pour laisser faire le téléphone.
- * @param ready garder les dernières images RAW en mémoire, pour photographier sans attendre. Cela consomme : l'app s'en passe
+ * @param ready garder les dernières images en mémoire, pour photographier sans attendre. Cela consomme : l'app s'en passe
  * quand rien ne peut être photographié.
+ * @param near une photo arrive sans doute : une caméra qui ne garde rien en mémoire prend de l'avance.
  */
 data class Controls(
     val camera: String? = null,
@@ -43,6 +44,7 @@ data class Controls(
     val subject: Subject? = null,
     val shutterNs: Long? = null,
     val ready: Boolean = false,
+    val near: Boolean = false,
 )
 
 /**

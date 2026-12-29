@@ -35,10 +35,9 @@ téléphone la libère.
 | `night.<id>` | Mode nuit du téléphone par la voie officielle d'Android (CameraExtensionSession), et son délai | M3 |
 | `zoom` | Objectif réellement utilisé à chaque zoom | M1 |
 | `microphones` | Micros et directions que l'app peut choisir, stéréo | M5 |
-| `fullzoom.<id>` | Caméra combinée avec des images entières (YUV) à la place du RAW : un zoom continu, les arrêts, et le zoom exact où elle change d'objectif | M2 |
-| `fullcompare.<id>` | La même scène en images entières sans traitement, puis en RAW : rafales de 640 × 480, et clarté de toute l'image à cinq expositions | M2 |
-| `fullswap.<id>` | Temps sans image quand la caméra combinée change de session, des images entières au RAW et retour | M2 |
-| `fullstart.<id>` | La session à images entières ouverte directement à ×0,7, ×3,5 et ×8,3, sans passer par ×1 | M2 |
+| `fullzoom.<id>` | La session de l'app sur la caméra combinée : un zoom continu sans images entières, puis des images entières à chaque arrêt, avec et sans temps de calme avant | M2 |
+| `fullcompare.<id>` | Par objectif : le délai et le traitement des images entières selon la façon de les demander, puis la même scène en RAW. Extraits de 512 × 384, pris là où il y a du détail | M2 |
+| `fullways.<id>` | Des images entières sans arrêt pendant que l'objectif change, selon l'usage que l'app annonce pour ses flux | M2 |
 | `zoomcameras` | Temps sans image quand l'app ferme un objectif et ouvre le suivant | M2 |
 | `zoomalone.<id>` | Zoom d'un objectif ouvert seul, avec ses images RAW | M2 |
 | `zoompart.<id>`, `zoompair.<id>`, `zoomall.<id>`, `zoomsessions.<id>` | Zoom de la caméra combinée avec le RAW d'un, deux ou trois objectifs, ou une session neuve pour chacun | M2 |
@@ -77,5 +76,9 @@ utiles au développement sont dans `XPERIA-1-VIII.md`.
 La 0.3.0 ajoute les essais `zoom…` : le mode Auto peut-il zoomer sans arrêter l'image entre deux objectifs ? Réponse du 29 décembre 2026 :
 pas avec la caméra combinée et son RAW, qui se tait au changement d'objectif. Chaque objectif ouvert seul marche, avec un arrêt de 0,7 s.
 Réponse de la 0.3.1, le même jour : deux objectifs arrière ne s'ouvrent jamais ensemble (`zoomduo`), une session neuve déjà zoomée se tait (`zoomstart`), et avec un
-RAW au repos la caméra combinée reste sur le principal (`zoomrest`). Seule la caméra combinée sans RAW change d'objectif sans s'arrêter. La
-0.3.2 mesure si ses images entières valent le RAW : `fullzoom`, `fullcompare`, `fullswap` et `fullstart`.
+RAW au repos la caméra combinée reste sur le principal (`zoomrest`). Seule la caméra combinée sans RAW change d'objectif sans s'arrêter.
+Réponse de la 0.3.2, toujours le même jour : avec des images entières, la caméra combinée se fige aussi au changement d'objectif. Elles viennent sans peine au repos, sur
+chaque objectif, et une nouvelle session coûte 0,3 à 0,4 s sans image.
+
+La 0.3.3 cherche quand les demander. Elle reprend la session et les réglages de l'app à l'identique : la 0.3.2 en demandait moins, et n'avait pas vu
+que la session de l'essai5 resterait muette. Chaque essai a sa propre ouverture de caméra : celui qui la fige ne prive pas des autres.

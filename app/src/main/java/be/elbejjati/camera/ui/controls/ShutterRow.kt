@@ -72,6 +72,8 @@ import be.elbejjati.camera.ui.theme.Type
 
 /** Ce que l'utilisateur fait avec le déclencheur. */
 interface ShutterActions {
+    /** Le doigt se pose, puis se lève. */
+    fun touch(down: Boolean)
     fun press()
     fun slide(speed: BurstSpeed)
     fun release()
@@ -175,17 +177,22 @@ private fun Modifier.shutterGestures(lay: Lay, toGallery: Float, actions: () -> 
         val start = lay.along(down.position, density)
         var sliding = false
         var pressed = true
-        while (pressed) {
-            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-            pressed = change.pressed
-            val speed = BurstSpeed.at((lay.along(change.position, density) - start) * toGallery)
-            if (speed != null && pressed) {
-                sliding = true
-                actions().slide(speed)
+        actions().touch(down = true)
+        try {
+            while (pressed) {
+                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                pressed = change.pressed
+                val speed = BurstSpeed.at((lay.along(change.position, density) - start) * toGallery)
+                if (speed != null && pressed) {
+                    sliding = true
+                    actions().slide(speed)
+                }
+                change.consume()
             }
-            change.consume()
+            if (sliding) actions().release() else actions().press()
+        } finally {
+            actions().touch(down = false)
         }
-        if (sliding) actions().release() else actions().press()
     }
 }
 

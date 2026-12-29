@@ -1,5 +1,6 @@
 package be.elbejjati.camera.ui
 
+import android.view.KeyEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import be.elbejjati.camera.data.Cue
 import be.elbejjati.camera.engine.Trouble
@@ -35,6 +36,44 @@ class ShootingTest {
         assertEquals(FakePhotoStore.uri(name), state.last?.uri)
         assertTrue(Cue.SHUTTER in feedback.cues)
         assertEquals("place libre recomptée", 2, phone.refreshed)
+    }
+
+    /** Sur la caméra arrière du Xperia, les images d'une photo ne se demandent qu'au dernier moment : autant le voir venir. */
+    @Test
+    fun `la caméra se prépare dès que le doigt touche le déclencheur, et pas avant`() = onBench {
+        open()
+        assertFalse(engine.controls.near)
+        model.shutter.arm(true)
+        settle()
+        assertTrue(engine.controls.near)
+        model.shutter.press()
+        model.shutter.arm(false)
+        settle()
+        assertFalse(engine.controls.near)
+        model.shutter.arm(true)
+        model.stopped()
+        settle()
+        assertFalse("rien ne reste armé quand on quitte l'app", state.armed)
+    }
+
+    @Test
+    fun `elle se prépare aussi à mi-course de la touche photo, et à la dernière seconde du retardateur`() = onBench {
+        open()
+        val keys = PhotoKeys(model)
+        keys.handle(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_FOCUS))
+        settle()
+        assertTrue(engine.controls.near)
+        keys.handle(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_FOCUS))
+        settle()
+        assertFalse(engine.controls.near)
+        model.timer(Timer(seconds = 3))
+        model.shutter.press()
+        elapse(1_500)
+        assertFalse("${state.countdown}", engine.controls.near)
+        elapse(1_000)
+        assertTrue("${state.countdown}", engine.controls.near)
+        elapse(3_000)
+        assertFalse(engine.controls.near)
     }
 
     @Test

@@ -5,12 +5,10 @@ import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.params.MeteringRectangle
-import android.hardware.camera2.params.TonemapCurve
 import android.view.Surface
 import be.elbejjati.camera.model.Pose
 import be.elbejjati.camera.model.SensorBox
 import be.elbejjati.camera.model.SensorPoint
-import be.elbejjati.camera.model.ViewCurve
 import kotlin.math.roundToInt
 
 /**
@@ -20,12 +18,6 @@ import kotlin.math.roundToInt
 class Requests(private val spec: CameraSpec) {
     /** La vitesse a déjà été imposée dans cette session : il faut dire quand elle ne l'est plus. */
     private var imposed = false
-
-    /**
-     * Le téléphone développe les images entières avec la courbe de l'app, sans réduire leur bruit ni les rendre plus nettes : l'app s'en
-     * charge. False pour qu'il les développe à sa façon, et null quand l'app n'a rien à en dire.
-     */
-    var plain: Boolean? = null
 
     /** Demande du viseur, répétée en boucle. */
     fun preview(device: CameraDevice, controls: Controls, spot: SensorPoint?, targets: List<Surface>, more: CaptureRequest.Builder.() -> Unit = {}) =
@@ -39,8 +31,8 @@ class Requests(private val spec: CameraSpec) {
         device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
             targets.forEach(::addTarget)
             common(controls, spot)
-            if (plain != true && spec.fineNoise) set(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY)
-            if (plain != true && spec.fineEdges) set(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_HIGH_QUALITY)
+            if (spec.fineNoise) set(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY)
+            if (spec.fineEdges) set(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_HIGH_QUALITY)
             more()
         }.build()
 
@@ -59,45 +51,25 @@ class Requests(private val spec: CameraSpec) {
             setTag(BRIEF)
         }.build()
 
-    /** Réglages que la caméra veut connaître dès l'ouverture de la session. */
-    fun session(device: CameraDevice, controls: Controls): CaptureRequest? {
-        val rated = spec.rateInSession && spec.rate != null
-        if (!rated && !spec.zoomInSession) return null
-        return device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
-            if (rated) rate()
-            if (spec.zoomInSession) zoom(controls)
-        }.build()
-    }
-
-    private fun CaptureRequest.Builder.zoom(controls: Controls) {
-        if (spec.zoom.endInclusive > spec.zoom.start) set(CaptureRequest.CONTROL_ZOOM_RATIO, controls.zoom.coerceIn(spec.zoom.start, spec.zoom.endInclusive))
-    }
+    /** Réglages fixés à l'ouverture de la session. */
+    fun session(device: CameraDevice): CaptureRequest? =
+        if (spec.rateInSession && spec.rate != null) device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply { rate() }.build() else null
 
     private fun CaptureRequest.Builder.common(controls: Controls, spot: SensorPoint?) {
         set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
-        zoom(controls)
+        if (spec.zoom.endInclusive > spec.zoom.start) {
+            set(CaptureRequest.CONTROL_ZOOM_RATIO, controls.zoom.coerceIn(spec.zoom.start, spec.zoom.endInclusive))
+        }
         set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, controls.exposureSteps)
         set(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE, CameraMetadata.CONTROL_AE_ANTIBANDING_MODE_AUTO)
         set(CaptureRequest.CONTROL_AWB_MODE, CameraMetadata.CONTROL_AWB_MODE_AUTO)
         if (spec.exposureLock) set(CaptureRequest.CONTROL_AE_LOCK, controls.lockExposure)
         if (spec.steadyLens) set(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON)
         rate()
-        processing()
         light(controls)
         shutter(controls.shutterNs)
         focus(spot)
         areas(controls.subject, spot)
-    }
-
-    /** Le Xperia garde une courbe quand on cesse de la demander : le retour à la normale se dit aussi. */
-    private fun CaptureRequest.Builder.processing() {
-        val plain = plain ?: return
-        if (spec.noNoiseReduction) {
-            set(CaptureRequest.NOISE_REDUCTION_MODE, if (plain) CameraMetadata.NOISE_REDUCTION_MODE_OFF else CameraMetadata.NOISE_REDUCTION_MODE_FAST)
-        }
-        if (spec.noEdges) set(CaptureRequest.EDGE_MODE, if (plain) CameraMetadata.EDGE_MODE_OFF else CameraMetadata.EDGE_MODE_FAST)
-        set(CaptureRequest.TONEMAP_MODE, if (plain) CameraMetadata.TONEMAP_MODE_CONTRAST_CURVE else CameraMetadata.TONEMAP_MODE_FAST)
-        if (plain) set(CaptureRequest.TONEMAP_CURVE, CURVE)
     }
 
     private fun CaptureRequest.Builder.rate() {
@@ -179,6 +151,5 @@ class Requests(private val spec: CameraSpec) {
         private const val FOCUS_SIZE = 0.14f
         private const val EXPOSURE_SIZE = 0.2f
         private const val FRAME_NS = 33_333_333L
-        private val CURVE = TonemapCurve(ViewCurve.points, ViewCurve.points, ViewCurve.points)
     }
 }

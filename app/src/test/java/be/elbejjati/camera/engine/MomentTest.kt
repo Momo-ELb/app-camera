@@ -51,6 +51,16 @@ class MomentTest {
     }
 
     @Test
+    fun `une caméra qui ne garde rien en mémoire annonce la première image nette, puis prend les suivantes`() = runTest {
+        film(count = 20) { Candidate(10L + it, focused = it >= 1, steady = true) }
+        var shot: Long? = null
+        val times = moment.choose(fresh = false, enough = 8) { shot = testScheduler.currentTime }
+        assertEquals("la photo date de là", 2 * PACE, shot)
+        assertEquals((11L..18L).toList(), times)
+        assertEquals("les autres suivent sans attendre", 9 * PACE, testScheduler.currentTime)
+    }
+
+    @Test
     fun `un focus qui ne trouve jamais ne retient pas la photo`() = runTest {
         (1L..8L).forEach { receive(it, focused = false) }
         film(count = 40) { Candidate(10L + it, focused = false, steady = true) }

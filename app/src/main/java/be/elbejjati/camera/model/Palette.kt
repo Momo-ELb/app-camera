@@ -93,7 +93,21 @@ class Palette(first: KnownLight, second: KnownLight) {
         private const val TURNS = 12
         private const val SHARE = 0.5f
         private const val STRONGEST = 5f
+        private val IDENTITY = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
         private val COLDEST_SCENE = 1_500f..25_000f
+
+        /**
+         * Le téléphone a déjà mis ses couleurs dans une image qu'il a développée : il reste à passer des siennes aux plus justes.
+         *
+         * @param announced gains et matrice du téléphone. @param better les plus justes, avec les mêmes gains.
+         * @return des gains neutres, et la matrice qui va des unes aux autres.
+         */
+        fun instead(announced: FloatArray, better: FloatArray): FloatArray {
+            fun matrix(colors: FloatArray) = Matrix(colors.copyOfRange(CHANNELS, colors.size))
+            val change = (matrix(better) * matrix(announced).inverse()).toArray()
+            // Une matrice impossible à défaire : les couleurs du téléphone restent telles quelles.
+            return FloatArray(CHANNELS) { 1f } + if (change.all { it in -STRONGEST..STRONGEST }) change else IDENTITY
+        }
 
         /** Du XYZ sous une lumière du jour (D50) au sRGB linéaire : la norme, adaptée par la méthode de Bradford. */
         val SRGB = Matrix(floatArrayOf(3.1338561f, -1.6168667f, -0.4906146f, -0.9787684f, 1.9161415f, 0.0334540f, 0.0719453f, -0.2289914f, 1.4052427f))

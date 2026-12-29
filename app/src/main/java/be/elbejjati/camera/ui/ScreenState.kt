@@ -147,6 +147,8 @@ data class ScreenState(
     /** L'app fait elle-même les photos : le HDR en dépend. */
     val own: Boolean = false,
     val countdown: Int? = null,
+    /** Un doigt est sur le déclencheur, ou la touche photo à mi-course. */
+    val armed: Boolean = false,
     val burst: BurstState? = null,
     /** Photos prises depuis l'ouverture : l'écran cligne à chaque changement. */
     val shots: Int = 0,
@@ -247,6 +249,7 @@ data class ScreenState(
             // Une exposition verrouillée ne bouge plus, même si le sujet s'agite.
             shutterNs = scene.shutterNs.takeIf { mark?.locks?.exposure != true && Help.MOTION !in refused },
             ready = live && stage == Stage.CAMERA && sheet == null && review == null && burst == null,
+            near = armed || countdown == 1,
         )
     }
 

@@ -2,6 +2,7 @@ package be.elbejjati.camera.engine
 
 import android.media.Image
 import be.elbejjati.camera.model.RawSensor
+import kotlin.math.abs
 
 /** Une image pour une photo, et ce que la caméra en dit. */
 class RawFrame(val image: Lent<Image>, val reading: Reading, val amount: Float)
@@ -17,8 +18,9 @@ data class LensAim(val lens: String, val zoom: Float)
  *
  * @param frames de la plus ancienne à la plus récente, puis les poses courtes.
  * @param sensor celui de l'objectif actif. @param gatheredMs temps passé à réunir ces images depuis l'appui.
- * @param developed le téléphone les a développées avec la courbe de l'app : elles ont déjà leurs couleurs, et le cadrage du viseur.
+ * @param developed le téléphone les a développées : elles ont déjà leurs couleurs, et le cadrage du viseur.
  * @param seen clarté que le téléphone donne à l'image de l'éclair, de 0 à 1, pour une photo au flash.
+ * @param instant celui de l'image que montrait le viseur à l'appui.
  */
 class RawBurst(
     val frames: List<RawFrame>,
@@ -28,7 +30,14 @@ class RawBurst(
     val developed: Boolean,
     private val streams: AutoCloseable,
     val seen: Float? = null,
+    private val instant: Long? = null,
 ) : AutoCloseable {
+    /** Les images à la pose normale, de la plus proche de l'appui à la plus lointaine. */
+    val nearest: List<RawFrame> = frames.filter { !it.reading.brief }.let { usual ->
+        val pressed = instant ?: usual.lastOrNull()?.image?.value?.timestamp ?: 0
+        usual.sortedBy { abs(it.image.value.timestamp - pressed) }
+    }
+
     /** Éclairée par le flash. */
     val lit: Boolean get() = frames.first().reading.lit
 

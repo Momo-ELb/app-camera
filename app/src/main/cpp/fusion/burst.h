@@ -9,8 +9,8 @@ namespace fusion {
 using Mosaic = std::array<int, 4>;
 
 /**
- * Une image que le téléphone a déjà développée, à travers une courbe que l'app a choisie : clarté et couleurs à part (YUV), sur 8 bits. Elle
- * se lit comme une image RAW aux couleurs déjà justes. Ses hautes lumières saturent plus tôt, et chacun de ses pixels a ses trois couleurs.
+ * Une image que le téléphone a déjà développée, à travers une courbe de tons qu'il annonce : clarté et couleurs à part (YUV), sur 8 bits. Elle
+ * se lit comme une image RAW aux couleurs déjà posées. Ses hautes lumières saturent plus tôt, et chacun de ses pixels a ses trois couleurs.
  */
 struct Developed {
     const uint8_t* luma = nullptr;

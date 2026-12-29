@@ -41,11 +41,18 @@ class CameraCatalog(private val manager: CameraManager) {
 
     private fun lenses(camera: CameraSpec, facing: Facing): List<Lens> {
         if (facing == Facing.FRONT) return listOf(camera.lens(LensRole.FRONT))
-        val parts = (if (camera.combined) camera.parts else emptySet()).map(::spec).distinctBy { it.focal }.sortedBy { it.focal }
+        val parts = parts(camera)
         if (parts.size < 2) return listOf(camera.lens(LensRole.MAIN))
         val focals = parts.map { it.focal }
         return parts.map { it.lens(Focal.role(it.focal, focals), from = if (it === parts.first()) camera.zoom.start else camera.takes(it)) }
     }
+
+    /** Les objectifs qu'une caméra réunit, du plus large au plus long. */
+    private fun parts(camera: CameraSpec): List<CameraSpec> =
+        (if (camera.combined) camera.parts else emptySet()).map(::spec).distinctBy { it.focal }.sortedBy { it.focal }
+
+    /** Zooms où cette caméra change d'objectif. */
+    fun edges(camera: CameraSpec): List<Float> = parts(camera).drop(1).map { camera.takes(it) }
 
     /** Zoom où cette caméra prend cet objectif : dès qu'il couvre tout le champ demandé, ou un peu après pour les plus longs. */
     private fun CameraSpec.takes(part: CameraSpec): Float {

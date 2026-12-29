@@ -147,7 +147,7 @@ class Camera2Engine(
     private fun smooth(camera: CameraInfo): Boolean {
         val format = aim.value?.format ?: Format.FOUR_THIRDS
         val title = Layout.FULL.title(camera.id, format)
-        return Layout.FULL.fits(catalog.spec(camera.id), format) && title !in refused && !trials.avoids(title)
+        return Layout.FULL.fits(catalog.spec(camera.id), format) && title !in refused && !trials.avoids(title) && !trials.avoids(Shooter.entire(camera.id))
     }
 
     override fun close() {
@@ -393,6 +393,7 @@ class Camera2Engine(
     private suspend fun start(device: CameraDevice, spec: CameraSpec, wanted: Wanted): Shooter {
         // La session d'avant s'est terminée sans panne.
         trials.endAll()
+        val parameters = ask("paramètres de session") { Requests(spec).session(device) }
         val layouts = when (wanted.need) {
             Need.VIEW -> whole(spec, wanted.format)
             Need.PLAIN -> listOf(Layout.PHOTO)
@@ -401,10 +402,9 @@ class Camera2Engine(
         for (layout in layouts) {
             val title = layout.title(spec.id, wanted.format)
             val streams = Streams(layout, wanted.surface, spec, wanted.format)
-            val parameters = ask("paramètres de session") { Requests(spec).session(device, first(spec, layout)) }
             used += streams
             // Android ne garantit pas ces quatre flux ensemble : mieux vaut demander avant.
-            if (layout == Layout.READY && !device.accepts(streams, executor, parameters)) {
+            if (layout == Layout.FULL && !device.accepts(streams, executor, parameters)) {
                 refuse(title, streams)
                 continue
             }
@@ -414,7 +414,7 @@ class Camera2Engine(
                 val session = device.session(streams.outputs(), executor, parameters)
                 closeUsed(kept = streams)
                 filled.value = wanted.surface
-                val shooter = Shooter(session, streams, spec, catalog::spec, executor, frames, trials) { read(it, spec) }
+                val shooter = Shooter(session, streams, spec, catalog::spec, catalog.edges(spec), executor, frames, trials) { reading, own -> read(reading, own, spec) }
                 watchman.watch(streams, shooter.pulse::look)
                 return shooter
             } catch (_: SessionRefused) {
@@ -450,7 +450,8 @@ class Camera2Engine(
 
     private fun Throwable.told() = listOfNotNull(message, cause?.toString()).joinToString(", ")
 
-    private fun read(reading: Reading, spec: CameraSpec) {
+    /** @param own l'app peut faire ses photos avec ces images. */
+    private fun read(reading: Reading, own: Boolean, spec: CameraSpec) {
         failures = 0
         // Une pose courte ou un éclair ne sont pas ce que montre le viseur.
         if (reading.apart) return
@@ -463,7 +464,7 @@ class Camera2Engine(
             it.copy(
                 camera = spec.id,
                 live = it.live || !approaching,
-                own = trying?.own == true,
+                own = own,
                 trouble = null,
                 lens = lens,
                 focus = reading.sharpness,
@@ -484,7 +485,7 @@ class Camera2Engine(
         const val QUIET_TRIES = 4
 
         /** La première image met une demi-seconde sur le Xperia : bien au-delà, elle ne viendra plus. */
-        const val PATIENCE_MS = 4_000L
+        const val PATIENCE_MS = 2_500L
         const val DARK = 0.12f
         const val TENTHS = 10f
         const val NANOS_PER_MICRO = 1_000L

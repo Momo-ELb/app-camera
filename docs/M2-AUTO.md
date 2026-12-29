@@ -9,26 +9,37 @@ L'app fait elle-même ses photos, à partir des dernières images de la caméra.
 | --- | --- | --- |
 | Quand | La caméra arrière, qui combine les trois objectifs | Le selfie, et un objectif imposé |
 | Ce que c'est | Des images YUV de 12 MP, développées par le téléphone | Ce que le capteur a reçu |
-| Changer d'objectif | Sans arrêter l'image | Impossible : une caméra combinée à qui l'on demande du RAW se tait ou reste sur le principal |
+| En mémoire avant l'appui | Non : l'app ne les demande que le temps d'une photo | Oui, les huit dernières |
+| Changer d'objectif | Sans arrêter l'image, sauf si une image entière est en route : la caméra se fige | Impossible : une caméra combinée à qui l'on demande du RAW se tait ou reste sur le principal |
 | Couleurs, ombrage, cadrage | Déjà faits par le téléphone, comme dans le viseur | Faits par l'app |
 
-L'app demande des images entières sans réduction de bruit ni netteté, avec une courbe qu'elle connaît : `ViewCurve`, celle de son rendu
-Naturel. Le viseur la porte aussi, et montre donc déjà les tons de la photo. L'app défait cette courbe et retrouve la lumière reçue : le
-moteur assemble et développe ces images comme des RAW (`Reader` et `Developed`, en C++). Sur des scènes calculées, huit images entières
-valent presque huit RAW, sauf au bord des couleurs vives : le téléphone n'y garde qu'un point de couleur sur quatre. Le diagnostic 0.3.2 le
-mesure sur le téléphone : `fullcompare`.
+L'app ne touche pas aux traitements du téléphone, viseur compris : leur en imposer d'autres a rendu la session muette (essai5). Le Xperia
+annonce avec chaque image la courbe de tons qu'il lui a donnée, et c'est bien la seule. L'app la défait (`ToneCurve`) et retrouve la
+lumière reçue : le moteur assemble et développe ces images comme des RAW (`Reader` et `Developed`, en C++). Sur des scènes calculées, huit
+images entières valent presque huit RAW, sauf au bord des couleurs vives : le téléphone n'y garde qu'un point de couleur sur quatre. Le
+diagnostic 0.3.3 le mesure sur le téléphone : `fullcompare`.
 
-Pendant une rafale, le téléphone reprend sa propre courbe : l'app n'a pas le temps de développer chaque photo.
+### Demandées au bon moment
+
+La session est celle de la 0.1.2, qui zoomait sans s'arrêter : viseur, analyse, photo du téléphone et images entières. Ces dernières y sont
+prévues, mais personne ne les demande tant qu'il n'y a pas de photo à faire (`Shooter`, `LensGate`).
+
+- **Un doigt sur le déclencheur les fait venir**, comme la mi-course de la touche photo et la dernière seconde du retardateur (`Controls.near`).
+  L'appui se compte quand le doigt se lève : les premières images sont souvent déjà là. Sinon, elles arrivent un à deux dixièmes de
+  seconde plus tard, et c'est à la première que l'écran cligne.
+- **Jamais pendant un zoom.** Il faut huit images du même objectif, au zoom demandé. Un appui en plein zoom attend donc un quart de seconde.
+- **Le zoom attend la dernière.** Tant qu'une image entière est en route, il s'arrête au bord de l'objectif en place, puis passe. Une photo garde
+  le cadrage de l'appui.
 
 ## Le chemin d'une photo
 
-1. **Avant l'appui.** La session du mode Auto a trois flux : viseur, analyse et images pour la photo. Elle garde les huit dernières en mémoire
-   (`Ring`). `Watchman` mesure le contraste et le mouvement : un sujet rapide fait raccourcir la pose, par la priorité à la vitesse.
-2. **L'appui.** L'app garde les images déjà prises : cinq à 100 ISO ou moins, huit au-delà. Une scène contrastée ajoute trois poses
-   courtes, à −2,2, −2,2 et −4,6 EV (`AutoPlan`). La photo date donc de l'appui. Une caméra qui vient de s'ouvrir règle d'abord sa
+1. **Avant l'appui.** `Watchman` mesure le contraste et le mouvement : un sujet rapide fait raccourcir la pose, par la priorité à la vitesse. En
+   RAW, la session garde les huit dernières images en mémoire (`Ring`).
+2. **L'appui.** L'app réunit cinq images à 100 ISO ou moins, huit au-delà : celles qui sont en mémoire, ou les prochaines. Une scène
+   contrastée ajoute trois poses courtes, à −2,2, −2,2 et −4,6 EV (`AutoPlan`). Une caméra qui vient de s'ouvrir règle d'abord sa
    lumière, et un focus qui cherche encore a droit à une demi-seconde : l'app attend quatre images nettes plutôt que d'en développer
    une seule, pleine de bruit (`Moment`).
-3. **L'assemblage** (`Fusion.assemble`, C++). La plus nette des trois dernières images sert de référence. Les autres s'alignent sur
+3. **L'assemblage** (`Fusion.assemble`, C++). La plus nette des trois images les plus proches de l'appui sert de référence. Les autres s'alignent sur
    elle, carreau par carreau, puis comptent selon leur ressemblance : un sujet qui bouge ne laisse pas de trace, et une image
    décalée de moins d'un pixel n'adoucit pas les matières. Les poses courtes remplacent ce qui sature.
 4. **Le développement** (`Negative.develop`, C++). Couleurs, bruit, tons, netteté, puis JPEG avec ses informations.
@@ -78,16 +89,16 @@ La caméra combinée passe d'un objectif à l'autre sans arrêter l'image, comme
 
 - **Chaque focale gravée tombe sur son objectif.** Le Xperia ne prend son téléobjectif de 70 mm qu'à ×3, alors que 70 mm font ×2,92 :
   `CameraInfo.zoomFor` relie donc les focales gravées aux zooms où la caméra change d'objectif (`Lens.from`).
-- **La session part toujours de ×1**, puis rejoint le zoom voulu avant de se montrer (`Camera2Engine.approach`) : ouverte directement au téléobjectif, une
-  session à images entières est restée vide.
+- **La session part toujours de ×1**, puis rejoint le zoom voulu avant de se montrer (`Camera2Engine.approach`) : ouverte directement à ×8,3, la même est
+  restée vide.
 - **La macro automatique est un zoom juste sous ×1** : le principal ne couvre plus ce champ, la caméra prend l'ultra grand-angle. Elle part
   quand le principal arrive au bout de son focus (10 cm), ou presque et sans être net (`MacroWatch`).
 - Une photo n'assemble que des images du même objectif et du même zoom.
 
 ### Quand la caméra combinée ne suit pas
 
-Si elle refuse les images entières, ou se fige avec elles, l'app ouvre elle-même l'objectif qu'il faut, chacun par sa propre caméra et avec son
-RAW (`CameraCatalog.apart`, `CameraInfo.parts`). En changer arrête alors l'image pendant 0,7 s :
+Si elle refuse les images entières, ou se fige malgré ces précautions, l'app ouvre elle-même l'objectif qu'il faut, chacun par sa propre caméra et
+avec son RAW (`CameraCatalog.apart`, `CameraInfo.parts`). En changer arrête alors l'image pendant 0,7 s :
 
 - Une focale touchée ouvre tout de suite l'objectif qui la donne, et le mouvement du zoom dure le temps qu'il arrive (0,6 s). Pendant que
   le zoom suit un doigt, celui qui est en place recadre, et le bon prend la place quand le doigt s'arrête (0,3 s). Il n'attend pas quand l'objectif en place ne peut pas montrer ce cadrage.
@@ -100,7 +111,7 @@ Tout cela se décide dans `ScreenState.zoomed`.
 
 ## Si la caméra ne suit pas
 
-- `Pulse` compte les images de chaque session. Sans première image en quatre secondes, ou après une seconde et demie de silence une fois
+- `Pulse` compte les images de chaque session. Sans première image en deux secondes et demie, ou après une seconde et demie de silence une fois
   lancée, la session est dite en panne. Une caméra lente a droit à plus : 45 fois l'intervalle entre deux de ses images.
 - `Trials` note chaque demande risquée avant de la faire : une session, une vitesse imposée, des poses courtes, un flash en RAW. Quand une
   session qui marchait tombe, ce qu'elle essayait de nouveau est suspect avant elle : elle reprend sans. Une demande faite une seule fois
@@ -108,7 +119,8 @@ Tout cela se décide dans `ScreenState.zoomed`.
   jamais marché n'est plus essayée, jusqu'à la mise à jour suivante de l'app ou du téléphone. Une session qui se fige deux fois depuis le
   démarrage du téléphone attend le suivant.
 - Quand `FULL` tombe sur la caméra combinée, l'app ouvre ses objectifs un par un. Quand `AUTO` reste muette, elle va droit à `PHOTO`, la plus
-  simple : sur le Xperia, `READY` est restée muette aussi.
+  simple.
+- Les images entières ne sont dites bonnes qu'après avoir changé d'objectif : c'est là que la caméra se fige.
 - Après trois secondes sans image, l'écran le dit.
 - Réglages > Journal de la caméra > Partager envoie tout ce que la caméra a répondu, avec les durées. C'est la première chose à
   demander quand quelque chose ne va pas sur le téléphone.
@@ -140,12 +152,15 @@ Tout cela se décide dans `ScreenState.zoomed`.
 - **0.2.0-essai3** : les objectifs s'ouvrent un par un, avec un arrêt de 0,7 s. La macro ne partait pas, et certaines photos n'avaient
   qu'une image.
 - **0.2.0-essai4** : corrige les deux. L'arrêt entre deux objectifs gêne, au zoom comme en macro.
-- **0.2.0-essai5** : la caméra combinée revient, avec des images entières à la place du RAW. Les photos s'ouvrent dans l'app.
+- **0.2.0-essai5** : la caméra combinée revient, avec des images entières sans traitement à la place du RAW. Elle n'a donné aucune image : l'app est
+  revenue seule aux objectifs un par un, et à leur arrêt. Les photos s'ouvrent dans l'app.
+- **0.2.0-essai6** : la session de la 0.1.2, et des images entières demandées seulement pour une photo.
 
 | Essai | Ce qui doit se passer |
 | --- | --- |
 | Glisser la réglette d'un bout à l'autre, et retour | L'image suit sans s'arrêter, changements d'objectif compris |
 | Toucher 70, puis 16 | L'image y va d'un mouvement ; la photo à 70 mm vient du téléobjectif (nom de l'objectif sur la réglette) |
+| Photographier à 24, 70 puis 16 mm, et zoomer aussitôt après chaque photo | L'image continue ; le journal dit « images entières à la demande : marche » |
 | Quitter l'app à 140 mm, puis y revenir | L'image revient à 140 mm |
 | Approcher un objet à moins de 10 cm, puis reculer | La macro prend le relais une fois, et s'en va une fois, sans arrêt |
 | Une fenêtre dans une pièce sombre | La pastille HDR s'affiche ; le ciel garde sa couleur, la pièce reste lisible |

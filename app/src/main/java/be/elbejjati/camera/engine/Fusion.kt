@@ -6,18 +6,22 @@ import be.elbejjati.camera.model.Glance
 import be.elbejjati.camera.model.RawSensor
 import be.elbejjati.camera.model.Recipe
 import be.elbejjati.camera.model.RollSheet
-import be.elbejjati.camera.model.ViewCurve
+import be.elbejjati.camera.model.ToneCurve
 import be.elbejjati.camera.model.ViewFrame
 import java.nio.ByteBuffer
 
 /**
- * Une image à assembler : RAW, ou déjà développée par le téléphone avec la courbe de l'app. La première a un plan, la seconde trois.
+ * Une image à assembler : RAW, ou déjà développée par le téléphone. La première a un plan, la seconde trois.
  *
  * @param exposure lumière enregistrée, dans une unité commune à la rafale.
  * @param preference chance de servir de référence : 0 pour jamais, 1 pour l'instant de l'appui.
+ * @param tones courbe de tons d'une image développée, ou null pour une image RAW.
  */
-class RawShot(image: Image, val exposure: Float, val preference: Float) {
+class RawShot(image: Image, val exposure: Float, val preference: Float, tones: ToneCurve?) {
     val planes: List<ByteBuffer> = image.planes.map { it.buffer }
+
+    /** De quoi retrouver la lumière d'une image développée. */
+    val undone: FloatArray = tones?.undone ?: FloatArray(0)
 
     /** Octets d'une ligne à la suivante, puis la même chose pour les couleurs, et d'une couleur à la suivante. */
     val strides: List<Int> = image.planes.run { listOf(first().rowStride, last().rowStride, last().pixelStride) }
@@ -43,7 +47,7 @@ class Fusion {
             sensor = sensor.numbers(),
             levels = sensor.levels(noise),
             colors = colors,
-            curve = ViewCurve.undone,
+            undone = FloatArray(shots.sumOf { it.undone.size }).also { all -> shots.fold(0) { at, shot -> (at + shot.undone.size).also { shot.undone.copyInto(all, at) } } },
             progress = progress,
         )
         return Negative(address)
@@ -51,7 +55,7 @@ class Fusion {
 
     /** Montre une image seule, telle que le capteur l'a vue, à la taille de [into]. Bien plus rapide qu'une photo. */
     fun glimpse(shot: RawShot, sensor: RawSensor, noise: RawNoise, sheet: RollSheet, into: Bitmap) =
-        glimpse(shot.planes.toTypedArray(), shot.strides.toIntArray(), sensor.numbers(), sensor.levels(noise), sheet.colors.toFloatArray(), ViewCurve.undone, sheet.seen ?: UNKNOWN, sheet.view(), into)
+        glimpse(shot.planes.toTypedArray(), shot.strides.toIntArray(), sensor.numbers(), sensor.levels(noise), sheet.colors.toFloatArray(), shot.undone, sheet.seen ?: UNKNOWN, sheet.view(), into)
 
     /** Retrouve une rafale assemblée d'après ses octets. @throws IllegalArgumentException s'ils sont abîmés. */
     fun unpack(bytes: ByteArray): Negative = Negative(unpackAll(bytes))
@@ -103,10 +107,10 @@ class Fusion {
     }
 
     @Suppress("LongParameterList")
-    private external fun assemble(planes: Array<ByteBuffer>, strides: IntArray, exposures: FloatArray, preferences: FloatArray, sensor: IntArray, levels: FloatArray, colors: FloatArray, curve: FloatArray, progress: ByteBuffer?): Long
+    private external fun assemble(planes: Array<ByteBuffer>, strides: IntArray, exposures: FloatArray, preferences: FloatArray, sensor: IntArray, levels: FloatArray, colors: FloatArray, undone: FloatArray, progress: ByteBuffer?): Long
 
     @Suppress("LongParameterList")
-    private external fun glimpse(planes: Array<ByteBuffer>, strides: IntArray, sensor: IntArray, levels: FloatArray, colors: FloatArray, curve: FloatArray, seen: Float, view: FloatArray, bitmap: Bitmap)
+    private external fun glimpse(planes: Array<ByteBuffer>, strides: IntArray, sensor: IntArray, levels: FloatArray, colors: FloatArray, undone: FloatArray, seen: Float, view: FloatArray, bitmap: Bitmap)
     private external fun describe(negative: Long): FloatArray
 
     @Suppress("LongParameterList")

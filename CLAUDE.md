@@ -43,14 +43,16 @@ ui/         état de l'écran, ViewModel et ses morceaux (focus, zoom, déclench
   directement.
 - `Camera2Engine` tourne dans une seule boucle, sur un seul fil. Elle rouvre la caméra après une panne et attend la vraie
   fermeture avant de rouvrir. Une photo demandée va au bout même si on quitte l'app.
-- La session du mode Auto a trois flux : viseur, analyse, et de quoi faire les photos (`Layout`). La caméra arrière combine trois objectifs : elle
-  donne des images entières (`FULL`), car avec du RAW elle ne change plus d'objectif. Le selfie et un objectif imposé donnent du RAW (`AUTO`).
-  Avec cinq flux, le viseur du Xperia est resté vide.
+- La caméra arrière combine trois objectifs, et change de l'un à l'autre sans arrêter l'image. Avec du RAW, elle ne le peut plus : l'app fait ses photos avec
+  des images entières (`Layout.FULL`), demandées le temps d'une photo et jamais pendant un zoom (`Shooter`, `LensGate`). Une seule en route au
+  changement d'objectif fige la caméra. Le selfie et un objectif imposé donnent du RAW, gardé en mémoire (`AUTO`).
+- La session `FULL` est celle de la 0.1.2, à l'identique : ses flux, ses réglages et les traitements du téléphone. En changer quoi que ce soit se mesure
+  d'abord sur le téléphone, avec le diagnostic.
 - Une session acceptée peut ne rien envoyer. `Pulse` compte ses images, `Trials` retient ce que le téléphone n'a pas supporté. Toute
   nouvelle demande risquée passe par `Trials`, une à la fois : ce qui est nouveau est suspect avant ce qui marchait.
 - Quand quelque chose ne va pas sur le téléphone : Réglages > Journal de la caméra > Partager.
-- Les images entières sont développées par le téléphone avec une courbe que l'app connaît (`ViewCurve`) et sait défaire. Changer cette courbe
-  change aussi ce que lit le moteur en C++.
+- Le téléphone développe les images entières et annonce leur courbe de tons : l'app la défait (`ToneCurve`). Cette courbe est à lui : elle se lit dans
+  chaque réponse, et ne s'écrit nulle part dans le dépôt.
 - Si la caméra combinée ne les supporte pas, l'app ouvre elle-même chaque objectif (`Camera2Engine.offer`, `CameraInfo.parts`, choix dans
   `ScreenState.zoomed`). L'image s'arrête alors à chaque changement : `ZoomState.left` garde la dernière à l'écran, et `Controls.camera` évite
   que l'ancienne caméra reçoive les réglages de la nouvelle.
@@ -68,7 +70,7 @@ ui/         état de l'écran, ViewModel et ses morceaux (focus, zoom, déclench
 - La photo Auto est faite par l'app, à partir d'images entières ou de RAW : `docs/M2-AUTO.md`. Sans elles, la photo JPEG du téléphone sert.
 - Le moteur est en C++ (`app/src/main/cpp`), sans Android : il se teste sur un ordinateur.
   `cmake -S app/src/main/cpp -B build && cmake --build build && ctest --test-dir build`
-- `Ring` garde les dernières images, `Moment` choisit celles de la photo, `Darkroom` les assemble et les développe. `Step` dit où elle en
+- `Ring` garde les images de la caméra, `Moment` choisit celles de la photo, `Darkroom` les assemble et les développe. `Step` dit où elle en
   est : l'écran reçoit chaque étape, pas seulement la prise de vue.
 - `RollStore` garde de quoi refaire les vingt dernières photos. Changer ce que contient un `Roll` change aussi `RollJson` et `MAGIC`.
 - Une photo demandée va au bout même quand l'app se ferme : ce qui la fait tourne dans la portée `Lasting`, et `Backstage` prévient Android.
@@ -92,6 +94,7 @@ ui/         écran unique, ViewModel
   téléphone : il est noté CRASHED et sauté à la reprise.
 - Ordre : les gestes de l'utilisateur, puis les tests automatiques. Ceux qui peuvent bloquer la caméra (48 MP, poses au-delà
   de la limite, ralenti) passent en dernier (`risky`) ; si elle ne s'ouvre plus, le diagnostic s'arrête.
+- `FullStage` demande exactement ce que demande l'app. Un réglage ajouté à `Requests` s'y ajoute aussi.
 - Une façon de mesurer qui change augmente la `revision` du test : l'app mise à jour ne redemande que ces réponses-là.
 - Déroulement et lecture d'un rapport : `docs/M0-DIAGNOSTIC.md`.
 - `Bench` change un seul réglage à la fois et revient à la normale après chaque essai. Un effet n'est retenu que s'il

@@ -175,6 +175,8 @@ private fun BoxScope.Sheets(model: CameraViewModel, state: ScreenState, plan: Sc
 
 /** Les gestes du déclencheur, et la courte rafale de ceux qui ne peuvent pas glisser. Devant une photo, il ramène d'abord au viseur. */
 private class ModelShutter(private val model: CameraViewModel) : ShutterActions {
+    override fun touch(down: Boolean) = model.shutter.arm(down)
+
     override fun press() {
         model.toViewfinder()
         model.shutter.press()
