@@ -38,7 +38,7 @@ project(":app") {
                 "sonar.coverage.exclusions",
                 listOf(
                     "Camera2Engine", "CameraOpener", "CameraCatalog", "CameraSpec", "Shooter", "Streams", "Requests", "Reading", "BurstRun", "Watchman", "Lookouts",
-                    "Darkroom", "Fusion", "RawBurst",
+                    "Darkroom", "Fusion", "RawBurst", "Surveyor",
                 )
                     .joinToString(",") { "src/main/java/**/engine/$it.kt" } +
                     listOf("PhotoStore", "MotionSource", "PlaceSource", "Feedback").joinToString("") { ",src/main/java/**/data/$it.kt" } +

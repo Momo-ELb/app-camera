@@ -15,6 +15,7 @@ import be.elbejjati.camera.model.Lens
 import be.elbejjati.camera.model.Recipe
 import be.elbejjati.camera.model.SensorPoint
 import be.elbejjati.camera.model.ShotInfo
+import be.elbejjati.camera.model.ViewPart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
@@ -46,7 +47,13 @@ import kotlin.math.roundToInt
  * La caméra du téléphone. L'écran dit ce qu'il veut ; une seule boucle, sur un seul fil, ouvre, ferme et rouvre pour y
  * arriver. Deux demandes ne se croisent donc jamais.
  */
-class Camera2Engine(manager: CameraManager, private val watchman: Watchman, private val darkroom: Darkroom, private val exif: ExifWriter) : CameraEngine {
+class Camera2Engine(
+    manager: CameraManager,
+    private val watchman: Watchman,
+    private val surveyor: Surveyor,
+    private val darkroom: Darkroom,
+    private val exif: ExifWriter,
+) : CameraEngine {
     private val handler = handler("camera", Process.THREAD_PRIORITY_URGENT_DISPLAY)
     private val frames = handler("frames", Process.THREAD_PRIORITY_DISPLAY)
     private val executor = Executor { handler.post(it) }
@@ -164,12 +171,14 @@ class Camera2Engine(manager: CameraManager, private val watchman: Watchman, priv
         val size = aim.camera.photos[aim.format] ?: return null
         val focal = focal()
         var millis = 0L
-        val burst = shooter.auto(request, sight.value.scene.contrast, aim.format) {
+        val burst = shooter.auto(request, sight.value.scene.contrast) {
             millis = System.currentTimeMillis()
             onShutter()
         } ?: return null
+        val frame = surveyor.frame(burst.aim.lens, burst.aim.zoom)
+        val info = ShotInfo(millis, request.rotation, focal = focal, place = request.place)
         return try {
-            Taken(darkroom.photo(burst, recipe, size, ShotInfo(millis, request.rotation, focal = focal, place = request.place)), millis)
+            Taken(darkroom.photo(burst, recipe, frame, ViewPart.of(aim.format), size, info), millis)
         } catch (failed: CameraFailure) {
             Log.w(TAG, "Photo Auto impossible", failed)
             null
@@ -254,6 +263,7 @@ class Camera2Engine(manager: CameraManager, private val watchman: Watchman, priv
                         delay(CONTROL_MS)
                     }
                 }
+                launch { surveyor.survey(shooter) }
                 shooters.value = shooter
                 awaitCancellation()
             }

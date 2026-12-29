@@ -27,6 +27,7 @@ import be.elbejjati.camera.engine.Camera2Engine
 import be.elbejjati.camera.engine.CameraEngine
 import be.elbejjati.camera.engine.Darkroom
 import be.elbejjati.camera.engine.Fusion
+import be.elbejjati.camera.engine.Surveyor
 import be.elbejjati.camera.engine.Watchman
 import be.elbejjati.camera.engine.ZxingCodeFinder
 import be.elbejjati.camera.model.ExifWriter
@@ -54,12 +55,9 @@ object CameraModule {
     @Singleton
     fun engine(@ApplicationContext context: Context): CameraEngine {
         val exif = ExifWriter(Build.MANUFACTURER, Build.MODEL, "${context.applicationInfo.loadLabel(context.packageManager)} ${BuildConfig.VERSION_NAME}")
-        return Camera2Engine(
-            manager = context.getSystemService(CameraManager::class.java),
-            watchman = Watchman(BlazeFaceFinder(context), ZxingCodeFinder()),
-            darkroom = Darkroom(Fusion(), exif),
-            exif = exif,
-        )
+        val fusion = Fusion()
+        val watchman = Watchman(BlazeFaceFinder(context), ZxingCodeFinder())
+        return Camera2Engine(context.getSystemService(CameraManager::class.java), watchman, Surveyor(fusion, watchman), Darkroom(fusion, exif), exif)
     }
 
     @Provides

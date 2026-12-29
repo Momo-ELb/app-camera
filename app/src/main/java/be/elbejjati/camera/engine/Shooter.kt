@@ -13,10 +13,8 @@ import android.media.ImageReader
 import android.os.Handler
 import android.view.Surface
 import be.elbejjati.camera.model.AutoPlan
-import be.elbejjati.camera.model.Format
 import be.elbejjati.camera.model.GeoPoint
 import be.elbejjati.camera.model.Pose
-import be.elbejjati.camera.model.RawCrop
 import be.elbejjati.camera.model.SensorPoint
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.BufferOverflow
@@ -150,13 +148,13 @@ class Shooter(
      * @param onShutter appelé dès que l'image est choisie : elle date de l'appui.
      * @return null si la caméra n'a pas de quoi le faire maintenant.
      */
-    suspend fun auto(request: PhotoRequest, contrast: Boolean, format: Format, onShutter: () -> Unit): RawBurst? {
+    suspend fun auto(request: PhotoRequest, contrast: Boolean, onShutter: () -> Unit): RawBurst? {
         val ring = streams.ring?.takeIf { controls.ready && !flashes } ?: return null
         asked.update { it + 1 }
         try {
             val known = moment(ring, request.fresh) ?: return null
             val newest = known.last()
-            val part = newest.lens?.let(lensSpec) ?: spec
+            val part = part(newest)
             val sensor = part.raw ?: return null
             val plan = AutoPlan.of(newest.pose ?: return null, contrast, part.poses)
             val before = ring.borrow(known.takeLast(plan.frames))
@@ -165,8 +163,7 @@ class Shooter(
                 if (before.isEmpty()) return null
                 onShutter()
                 val after = if (plan.briefs.isEmpty()) emptyList() else briefs(ring, plan.briefs)
-                val zoom = newest.zoom * spec.exactFocal / part.exactFocal
-                burst = RawBurst(before + after, sensor, RawCrop.of(sensor.size, format, zoom), streams.retain())
+                burst = RawBurst(before + after, sensor, aim(newest), streams.retain())
             } finally {
                 // Interrompue avant la fin, la photo rend ses images.
                 if (burst == null) before.forEach { it.image.release() }
@@ -175,6 +172,22 @@ class Shooter(
         } finally {
             asked.update { it - 1 }
         }
+    }
+
+    /** L'objectif qui a pris cette image : sur la caméra combinée, il change avec le zoom. */
+    private fun part(reading: Reading): CameraSpec = reading.lens?.let(lensSpec) ?: spec
+
+    private fun aim(reading: Reading) = part(reading).let { LensAim(it.id, reading.zoom * spec.exactFocal / it.exactFocal) }
+
+    /** Ce que vise le viseur en ce moment, quand la mémoire d'images est en service. */
+    val aimed: LensAim? get() = streams.ring?.takeIf { controls.ready }?.times()?.lastOrNull()?.let(recent::get)?.let(::aim)
+
+    /** L'image RAW prise à cet instant, si elle est encore en mémoire. */
+    fun frameAt(time: Long): Sighted? {
+        val reading = recent[time]?.takeIf { !it.brief } ?: return null
+        val sensor = part(reading).raw ?: return null
+        val aim = aim(reading)
+        return streams.ring?.take(listOf(time))?.firstOrNull()?.let { Sighted(it, sensor, aim.lens, aim.zoom) }
     }
 
     /** Le flash demande sa propre photo. */

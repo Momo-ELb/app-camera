@@ -71,6 +71,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // Dernière version LTS : celle que Gradle choisit seul ne connaît pas encore Android 16.
+    ndkVersion = "30.0.16248370"
+
     // Le moteur d'assemblage du mode Auto est en C++ : sur douze millions de pixels et dix images, Kotlin serait trop lent.
     externalNativeBuild {
         cmake {

@@ -1,6 +1,7 @@
 package be.elbejjati.camera.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -85,14 +86,62 @@ class AutoPlanTest {
     }
 
     @Test
-    fun `le recadrage garde le milieu de l'image, au format demandé`() {
-        val sensor = Pixels(4000, 3000)
-        assertEquals(RawCrop(0, 0, 4000, 3000), RawCrop.of(sensor, Format.FOUR_THIRDS, 1f))
-        assertEquals(RawCrop(1000, 750, 2000, 1500), RawCrop.of(sensor, Format.FOUR_THIRDS, 2f))
-        assertEquals(RawCrop(0, 374, 4000, 2250), RawCrop.of(sensor, Format.SIXTEEN_NINTHS, 1f))
-        assertEquals(RawCrop(500, 0, 3000, 3000), RawCrop.of(sensor, Format.SQUARE, 1f))
-        assertEquals("un zoom arrière impossible ne sort pas de l'image", RawCrop(0, 0, 4000, 3000), RawCrop.of(sensor, Format.FOUR_THIRDS, 0.7f))
-        val odd = RawCrop.of(sensor, Format.THREE_HALVES, 2.9f)
-        assertTrue("$odd", listOf(odd.left, odd.top, odd.width, odd.height).all { it % 2 == 0 } && odd.left + odd.width <= 4000)
+    fun `chaque format garde sa part du viseur, et la photo n'est pas étirée`() {
+        assertEquals("toute l'image", 0.6f, ViewPart.of(Format.FOUR_THIRDS).height, 1e-6f)
+        for (format in Format.entries) {
+            val part = ViewPart.of(format)
+            assertEquals("$format", format.ratio, part.width / part.height, 1e-4f)
+            assertTrue("$format reste dans l'image", part.width <= 0.8f && part.height <= 0.6f + 1e-6f)
+        }
+    }
+
+    @Test
+    fun `sans mesure, la photo suit les focales annoncées`() {
+        val book = FrameBook()
+        assertEquals(ViewFrame(), book.frame("2", 1f))
+        assertEquals(ViewFrame(scale = 0.5f), book.frame("2", 2f))
+        assertEquals("un zoom arrière impossible ne sort pas de l'image", ViewFrame(), book.frame("4", 0.9f))
+        assertTrue("à mesurer dès que possible", book.due("2", 1f, 0))
+    }
+
+    @Test
+    fun `une mesure suit le zoom, et la courbure vient du champ entier`() {
+        val book = FrameBook()
+        val wide = ViewFrame(scale = 0.9f, x = 0.002f, bend = 0.12f, curl = -0.03f)
+        assertTrue(book.learn("4", 1f, wide, trust = 0.8f, nowMs = 1_000))
+        assertEquals(wide, book.frame("4", 1f))
+        assertEquals("deux fois plus près", 0.45f, book.frame("4", 2f).scale, 1e-4f)
+        assertTrue(book.learn("4", 1.4f, ViewFrame(scale = 0.64f, x = 0.01f, bend = 0.3f), trust = 0.8f, nowMs = 2_000))
+        val zoomed = book.frame("4", 1.4f)
+        assertEquals("le centre a bougé", 0.01f, zoomed.x)
+        assertEquals("la courbure du champ entier reste", 0.12f, zoomed.bend)
+        assertEquals("l'autre objectif n'en sait rien", ViewFrame(), book.frame("2", 1f))
+    }
+
+    @Test
+    fun `une mesure douteuse ne change rien`() {
+        val book = FrameBook()
+        assertFalse("trop peu de points", book.learn("2", 1f, ViewFrame(0.95f), trust = 0.1f, nowMs = 0))
+        assertFalse("bien trop loin de la focale", book.learn("2", 1f, ViewFrame(0.7f), trust = 0.9f, nowMs = 0))
+        assertFalse("une courbure impossible", book.learn("2", 1f, ViewFrame(bend = 0.6f), trust = 0.9f, nowMs = 0))
+        assertEquals(ViewFrame(), book.frame("2", 1f))
+    }
+
+    @Test
+    fun `presque l'image entière, c'est l'image entière, sans la relire`() {
+        val book = FrameBook()
+        book.learn("2", 1f, ViewFrame(scale = 0.985f, x = 0.003f, bend = 0.002f), trust = 0.9f, nowMs = 0)
+        assertEquals(ViewFrame(), book.frame("2", 1f))
+        assertEquals("au zoom, le cadre mesuré sert", 0.4925f, book.frame("2", 2f).scale, 1e-4f)
+    }
+
+    @Test
+    fun `l'app mesure souvent quand le cadrage change, rarement ensuite`() {
+        val book = FrameBook()
+        book.learn("2", 1f, ViewFrame(0.98f), trust = 0.9f, nowMs = 10_000)
+        assertFalse(book.due("2", 1f, 12_000))
+        assertTrue("après cinq secondes", book.due("2", 1f, 15_001))
+        assertTrue("le zoom a changé", book.due("2", 1.5f, 10_300))
+        assertTrue("un autre objectif", book.due("3", 1f, 10_300))
     }
 }

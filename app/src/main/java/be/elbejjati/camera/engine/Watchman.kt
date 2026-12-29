@@ -34,6 +34,14 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
 
     @Volatile
     var metering = Metering()
+
+    /** Garder aussi une image plus fine, pour la comparer à une image RAW. */
+    @Volatile
+    var viewing = false
+
+    @Volatile
+    var view: Glance? = null
+        private set
     private var nextFaces = 0L
     private var nextCodes = 0L
     private var nextScene = 0L
@@ -51,6 +59,7 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
 
     fun forget() = handler.post {
         glances.clear()
+        view = null
         contrast = ContrastWatch()
         shutter = ShutterRule()
         _sight.value = Sight()
@@ -100,6 +109,7 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
     /** Un mouvement se mesure entre deux images séparées d'un dixième de seconde : plus proches, il serait trop petit. */
     private fun scene(planes: YuvPlanes, time: Long, now: Long): Scene {
         nextScene = now + SCENE_MS
+        view = if (viewing) planes.glance(time, FINE) else null
         val glance = planes.glance(time)
         while (glances.size > 1 && time - glances[1].timeNs >= APART_NS) glances.removeFirst()
         val old = glances.firstOrNull()?.takeIf { time - it.timeNs in APART_NS..TOO_OLD_NS }
@@ -116,6 +126,7 @@ class Watchman(private val faces: FaceFinder, private val codes: CodeFinder) {
         const val KEEP_FACE_MS = 350L
         const val CODES_MS = 160L
         const val SCENE_MS = 90L
+        const val FINE = 320
         const val APART_NS = 90_000_000L
         const val TOO_OLD_NS = 400_000_000L
 

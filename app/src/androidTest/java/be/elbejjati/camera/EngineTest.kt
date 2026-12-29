@@ -23,6 +23,7 @@ import be.elbejjati.camera.engine.Darkroom
 import be.elbejjati.camera.engine.Fusion
 import be.elbejjati.camera.engine.Lookout
 import be.elbejjati.camera.engine.PhotoRequest
+import be.elbejjati.camera.engine.Surveyor
 import be.elbejjati.camera.engine.Watchman
 import be.elbejjati.camera.model.BurstSpeed
 import be.elbejjati.camera.model.ExifWriter
@@ -65,24 +66,22 @@ class EngineTest {
     private val scans = AtomicInteger()
     private val size = MutableStateFlow(0 to 0)
     private val app = InstrumentationRegistry.getInstrumentation().targetContext
-    private val engine = Camera2Engine(
-        manager = app.getSystemService(CameraManager::class.java),
-        watchman = Watchman(
-            faces = { planes, _ ->
-                size.value = planes.width to planes.height
-                SystemClock.sleep(slowness)
-                planes.light(ByteArray(planes.lightSize))
-                searches.incrementAndGet()
-                emptyList()
-            },
-            codes = {
-                scans.incrementAndGet()
-                null
-            },
-        ),
-        darkroom = Darkroom(Fusion(), ExifWriter("Test", "Test", "Test")),
-        exif = ExifWriter("Test", "Test", "Test"),
+    private val watchman = Watchman(
+        faces = { planes, _ ->
+            size.value = planes.width to planes.height
+            SystemClock.sleep(slowness)
+            planes.light(ByteArray(planes.lightSize))
+            searches.incrementAndGet()
+            emptyList()
+        },
+        codes = {
+            scans.incrementAndGet()
+            null
+        },
     )
+    private val exif = ExifWriter("Test", "Test", "Test")
+    private val fusion = Fusion()
+    private val engine = Camera2Engine(app.getSystemService(CameraManager::class.java), watchman, Surveyor(fusion, watchman), Darkroom(fusion, exif), exif)
     private val handler = Handler(HandlerThread("viseur").apply { start() }.looper)
     private lateinit var viewfinder: ImageReader
 

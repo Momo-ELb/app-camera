@@ -1,10 +1,13 @@
 package be.elbejjati.camera.engine
 
 import android.graphics.Bitmap
+import android.media.Image
+import be.elbejjati.camera.model.Glance
 import be.elbejjati.camera.model.HdrLevel
-import be.elbejjati.camera.model.RawCrop
 import be.elbejjati.camera.model.RawSensor
 import be.elbejjati.camera.model.Rendering
+import be.elbejjati.camera.model.ViewFrame
+import be.elbejjati.camera.model.ViewPart
 import java.nio.ByteBuffer
 
 /**
@@ -32,11 +35,24 @@ class Fusion {
             strides = IntArray(shots.size) { shots[it].stride },
             exposures = FloatArray(shots.size) { shots[it].exposure },
             preferences = FloatArray(shots.size) { shots[it].preference },
-            sensor = intArrayOf(sensor.size.width, sensor.size.height, *sensor.mosaic.toIntArray()),
+            sensor = sensor.numbers(),
             levels = floatArrayOf(sensor.black, sensor.white, noise.shot, noise.read),
             colors = colors,
         )
         return Negative(address)
+    }
+
+    private fun RawSensor.numbers() = intArrayOf(size.width, size.height, *mosaic.toIntArray())
+
+    /**
+     * Cherche dans une image RAW ce que montrait le viseur au même instant.
+     *
+     * @return le cadre trouvé, et la part de l'image sur laquelle il s'appuie.
+     */
+    fun survey(raw: Image, sensor: RawSensor, view: Glance, guess: ViewFrame): Pair<ViewFrame, Float> {
+        val plane = raw.planes[0]
+        val found = survey(plane.buffer, plane.rowStride, sensor.numbers(), floatArrayOf(sensor.black, sensor.white, 0f, 0f), view.light, view.width, view.height, guess.toArray())
+        return ViewFrame.of(found) to found.last()
     }
 
     /** Une rafale assemblée. Elle occupe de la mémoire que Kotlin ne voit pas : il faut la fermer. */
@@ -50,9 +66,9 @@ class Fusion {
         val limit: Float get() = facts[1]
 
         /** Tire une photo de la taille de [into]. */
-        fun develop(colors: FloatArray, hdr: HdrLevel, rendering: Rendering, crop: RawCrop, into: Bitmap) {
+        fun develop(colors: FloatArray, hdr: HdrLevel, rendering: Rendering, frame: ViewFrame, part: ViewPart, into: Bitmap) {
             check(address != 0L) { "Négatif déjà fermé" }
-            develop(address, colors, hdr.ordinal, rendering.ordinal, 0f, intArrayOf(crop.left, crop.top, crop.width, crop.height), into)
+            develop(address, colors, hdr.ordinal, rendering.ordinal, 0f, frame.toArray() + floatArrayOf(part.width, part.height), into)
         }
 
         override fun close() {
@@ -66,7 +82,10 @@ class Fusion {
     private external fun describe(negative: Long): FloatArray
 
     @Suppress("LongParameterList")
-    private external fun develop(negative: Long, colors: FloatArray, hdr: Int, look: Int, exposure: Float, crop: IntArray, bitmap: Bitmap)
+    private external fun develop(negative: Long, colors: FloatArray, hdr: Int, look: Int, exposure: Float, view: FloatArray, bitmap: Bitmap)
+
+    @Suppress("LongParameterList")
+    private external fun survey(image: ByteBuffer, stride: Int, sensor: IntArray, levels: FloatArray, view: ByteArray, width: Int, height: Int, guess: FloatArray): FloatArray
     private external fun close(negative: Long)
 
     private companion object {

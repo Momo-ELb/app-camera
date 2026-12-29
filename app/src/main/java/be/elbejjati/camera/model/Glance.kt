@@ -8,7 +8,7 @@ import kotlin.math.hypot
  *
  * @param timeNs instant de l'image, sur l'horloge de la caméra.
  */
-class Glance(val timeNs: Long, val width: Int, val height: Int, private val light: ByteArray) {
+class Glance(val timeNs: Long, val width: Int, val height: Int, val light: ByteArray) {
     init {
         require(light.size >= width * height) { "Image incomplète" }
     }

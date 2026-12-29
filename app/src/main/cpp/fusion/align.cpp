@@ -39,7 +39,7 @@ Motion refine(const Plane<uint16_t>& reference, const Plane<uint16_t>& other, co
             const int y = std::min(row * TILE, height - TILE);
             for (int column = 0; column < found.columns; ++column) {
                 const int x = std::min(column * TILE, width - TILE);
-                auto fit = [&](int& dx, int& dy) {
+                const auto fit = [&](int& dx, int& dy) {
                     dx = std::clamp(dx, -x, width - TILE - x);
                     dy = std::clamp(dy, -y, height - TILE - y);
                 };

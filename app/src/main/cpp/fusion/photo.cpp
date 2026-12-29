@@ -80,18 +80,93 @@ Negative assemble(const std::vector<Shot>& shots, const std::vector<float>& pref
     return keep(merger.finish(light.gains), merger, sensor, limit, best, crew);
 }
 
-void develop(const Negative& negative, const Light& light, const Style& style, const Crop& crop, uint8_t* out, int width, int height, int stride, const Crew& crew) {
+namespace {
+
+/** Les couleurs d'une partie de l'image, sans bruit. Un aperçu part d'une image réduite : il est prêt en un clin d'œil. */
+Picture colors(const Negative& negative, const Light& light, const Crop& crop, int step, const Crew& crew) {
     const Noise& noise = negative.grain.noise;
-    // Un aperçu part d'une image réduite : il est prêt en un clin d'œil, et ne montre pas moins.
-    const int step = crop.width / (2 * width);
     Picture picture = step > 0 ? reduce(negative, light, crop, step, crew) : demosaic(negative, light, crop, crew);
     const float share = step > 0 ? 1.5f / static_cast<float>(step * step) : 1;
     clean(picture, remains(negative, crop, std::max(2 * step, 1), crew), {noise.shot * share, noise.read * share}, crew);
+    return picture;
+}
+
+/** Poids des quatre pixels autour d'un point (courbe de Catmull-Rom). */
+std::array<float, 4> shares(float t) { return {t * (-.5f + t * (1 - .5f * t)), 1 + t * t * (-2.5f + 1.5f * t), t * (.5f + t * (2 - 1.5f * t)), t * t * (-.5f + .5f * t)}; }
+
+/** Relit une image là où [where] le dit, pour chaque pixel du résultat. */
+template <typename Where>
+void redraw(Picture& picture, int width, int height, const Where& where, const Crew& crew) {
+    /** Entre deux points calculés, la courbure est si faible qu'une droite suffit. */
+    constexpr int SPAN = 16;
+    Picture out{Plane<float>(width, height), Plane<float>(width, height), Plane<float>(width, height), picture.limit};
+    const auto from_ = picture.planes(), to_ = out.planes();
+    const int right = picture.width() - 1, bottom = picture.height() - 1;
+    crew.rows(height, [&](int from, int to) {
+        for (int y = from; y < to; ++y) {
+            for (int start = 0; start < width; start += SPAN) {
+                const auto a = where(start, y), b = where(start + SPAN, y);
+                for (int i = 0; i < std::min(SPAN, width - start); ++i) {
+                    const float k = static_cast<float>(i) / SPAN, sx = a[0] + (b[0] - a[0]) * k, sy = a[1] + (b[1] - a[1]) * k, left = std::floor(sx), top = std::floor(sy);
+                    const auto across = shares(sx - left), down = shares(sy - top);
+                    const int column = static_cast<int>(left), row = static_cast<int>(top);
+                    std::array<int, 4> at{};
+                    for (int n = 0; n < 4; ++n) at[n] = std::clamp(column + n - 1, 0, right);
+                    for (size_t c = 0; c < 3; ++c) {
+                        float total = 0;
+                        for (int n = 0; n < 4; ++n) {
+                            const float* p = from_[c]->row(std::clamp(row + n - 1, 0, bottom));
+                            total += down[n] * (p[at[0]] * across[0] + p[at[1]] * across[1] + p[at[2]] * across[2] + p[at[3]] * across[3]);
+                        }
+                        to_[c]->row(y)[start + i] = std::max(total, 0.f);
+                    }
+                }
+            }
+        }
+    });
+    picture = std::move(out);
+}
+
+}  // namespace
+
+void develop(const Negative& negative, const Light& light, const Style& style, const Crop& crop, uint8_t* out, int width, int height, int stride, const Crew& crew) {
+    const int step = crop.width / (2 * width);
+    Picture picture = colors(negative, light, crop, step, crew);
     const float side = static_cast<float>(std::max(2 * step, 1)), across = static_cast<float>(crop.width) / side / static_cast<float>(width), down = static_cast<float>(crop.height) / side / static_cast<float>(height);
     if (picture.width() != width || picture.height() != height) {
         for (Plane<float>* plane : picture.planes()) *plane = resize(*plane, width, height, across, down, crew);
     }
     render(picture, light, style, 1 / across, out, stride, crew);
+}
+
+void develop(const Negative& negative, const Light& light, const Style& style, const View& view, uint8_t* out, int width, int height, int stride, const Crew& crew) {
+    const float middleX = .5f * static_cast<float>(negative.width()), middleY = .5f * static_cast<float>(negative.height()), far = std::hypot(middleX, middleY);
+    // Où lire le pixel (x, y) de la photo, en pixels du capteur comptés depuis son bord.
+    const auto edge = [&](float x, float y) -> std::array<float, 2> {
+        const auto [a, b] = view.frame.at((2 * x / static_cast<float>(width) - 1) * view.width, (2 * y / static_cast<float>(height) - 1) * view.height);
+        return {a * far + middleX, b * far + middleY};
+    };
+    float left = middleX, right = middleX, top = middleY, bottom = middleY;
+    for (int i = 0; i <= 32; ++i) {
+        const float x = static_cast<float>(width) * static_cast<float>(i) / 32, y = static_cast<float>(height) * static_cast<float>(i) / 32;
+        for (const auto& [a, b] : {edge(x, 0), edge(x, static_cast<float>(height)), edge(0, y), edge(static_cast<float>(width), y)}) left = std::min(left, a), right = std::max(right, a), top = std::min(top, b), bottom = std::max(bottom, b);
+    }
+    const auto within = [](float x, int size) { return std::clamp(static_cast<int>(x), 0, size); };
+    const bool plain = view.frame.bend == 0 && view.frame.curl == 0;
+    // Quelques pixels de plus autour : la courbe qui relie les pixels en demande.
+    const int margin = plain ? 0 : 4;
+    Crop crop{within(left - static_cast<float>(margin) + .5f, negative.width() - 32), within(top - static_cast<float>(margin) + .5f, negative.height() - 32), 0, 0};
+    crop.width = within(right + static_cast<float>(margin) + .5f, negative.width()) - crop.left, crop.height = within(bottom + static_cast<float>(margin) + .5f, negative.height()) - crop.top;
+    if (plain) return develop(negative, light, style, crop, out, width, height, stride, crew);
+
+    const int step = crop.width / (2 * width);
+    Picture picture = colors(negative, light, crop, step, crew);
+    const float side = static_cast<float>(std::max(2 * step, 1));
+    redraw(picture, width, height, [&](int x, int y) -> std::array<float, 2> {
+        const auto [a, b] = edge(static_cast<float>(x) + .5f, static_cast<float>(y) + .5f);
+        return {(a - static_cast<float>(crop.left)) / side - .5f, (b - static_cast<float>(crop.top)) / side - .5f};
+    }, crew);
+    render(picture, light, style, static_cast<float>(width) * side / static_cast<float>(crop.width), out, stride, crew);
 }
 
 }  // namespace fusion

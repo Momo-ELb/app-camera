@@ -66,7 +66,7 @@ int main(int count, char** words) {
     const Negative negative = assemble(shots, prefer, sensor, light, crew);
     const double assembled = now();
     std::vector<uint8_t> out(static_cast<size_t>(sensor.width) * sensor.height * 4);
-    develop(negative, light, style, {0, 0, sensor.width, sensor.height}, out.data(), sensor.width, sensor.height, sensor.width * 4, crew);
+    develop(negative, light, style, Crop{0, 0, sensor.width, sensor.height}, out.data(), sensor.width, sensor.height, sensor.width * 4, crew);
     const double developed = now();
     const Grain& grain = negative.grain;
     std::printf("%zu images ; bruit shot %.1e read %.1e, coins ×%.2f ; assemblage %.0f ms, développement %.0f ms\n", images.size(), grain.noise.shot, grain.noise.read,

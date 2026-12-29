@@ -176,7 +176,7 @@ void does_not_depend_on_the_cores() {
         const Crew crew(hands);
         const Negative all = merge(images, {1, 1, .25f}, WIDTH, HEIGHT, {}, hands);
         std::vector<uint8_t> out(static_cast<size_t>(WIDTH) * HEIGHT * 4);
-        develop(all, PLAIN, {}, {0, 0, WIDTH, HEIGHT}, out.data(), WIDTH, HEIGHT, WIDTH * 4, crew);
+        develop(all, PLAIN, {}, Crop{0, 0, WIDTH, HEIGHT}, out.data(), WIDTH, HEIGHT, WIDTH * 4, crew);
         if (first.empty()) first = out;
         check(out == first, std::to_string(hands) + " cœur(s)");
     }
@@ -299,6 +299,83 @@ void enlarges_and_reduces() {
     check(wide < 20 && tiny < 20 && strange < 20, "points différents sur 1472 : agrandie " + std::to_string(wide) + ", réduite " + std::to_string(tiny) + ", taille quelconque " + std::to_string(strange));
 }
 
+/** Des taches au hasard, de deux tailles : aucun motif ne se répète, comme dans une vraie scène. */
+float patches(float x, float y) {
+    const auto layer = [&](float size, uint32_t salt) {
+        const float u = x / size, v = y / size, left = std::floor(u), top = std::floor(v), a = ramp(u - left, 0, 1), b = ramp(v - top, 0, 1);
+        const auto at = [&](float i, float j) {
+            uint32_t h = (static_cast<uint32_t>(static_cast<int>(i)) * 374761393u + static_cast<uint32_t>(static_cast<int>(j)) * 668265263u) ^ salt;
+            h = (h ^ (h >> 13)) * 1274126177u;
+            return static_cast<float>((h ^ (h >> 16)) & 0xFFFF) / 65535;
+        };
+        return (at(left, top) * (1 - a) + at(left + 1, top) * a) * (1 - b) + (at(left, top + 1) * (1 - a) + at(left + 1, top + 1) * a) * b;
+    };
+    return .08f + .5f * layer(41, 7) + .4f * layer(13, 91);
+}
+
+/** L'endroit du viseur que montre un point du capteur : le chemin inverse, par essais successifs. */
+std::array<float, 2> back(const Frame& frame, float a, float b) {
+    float u = a / frame.scale, v = b / frame.scale;
+    for (int i = 0; i < 12; ++i) {
+        const auto [x, y] = frame.at(u, v);
+        u += (a - x) / frame.scale, v += (b - y) / frame.scale;
+    }
+    return {u, v};
+}
+
+void follows_the_viewfinder() {
+    std::puts("L'app retrouve dans l'image RAW ce que montre le viseur");
+    const Crew crew(4);
+    constexpr int SEEN_WIDTH = 320, SEEN_HEIGHT = 240;
+    const float half = std::hypot(WIDTH * .5f, HEIGHT * .5f), small = std::hypot(SEEN_WIDTH * .5f, SEEN_HEIGHT * .5f);
+    // La scène, en demi-diagonales du viseur : des taches, plus sombres à gauche.
+    const auto scene = [](float u, float v) { return (.25f + .35f * ramp(u, -1, 1)) * patches(u * 420, v * 420); };
+    struct Case {
+        const char* name;
+        Frame truth, guess;
+    };
+    for (const auto& [name, truth, guess] : {Case{"un léger recadrage", {.975f, .004f, -.003f, 0, 0}, {}}, Case{"un ultra grand-angle qui courbe les lignes", {.9f, 0, .006f, .12f, -.03f}, {}}, Case{"un zoom", {.5f, .01f, .008f, .02f, 0}, {.52f, 0, 0, .02f, 0}}}) {
+        const auto light = [&, truth = truth](float x, float y, int) {
+            const auto [u, v] = back(truth, (x + .5f - WIDTH * .5f) / half, (y + .5f - HEIGHT * .5f) / half);
+            return scene(u, v);
+        };
+        const auto raw = shoot(light, 1, 150);
+        // Le viseur a ses propres tons, plus contrastés, et un sujet y a déjà bougé.
+        std::vector<uint8_t> view(static_cast<size_t>(SEEN_WIDTH) * SEEN_HEIGHT);
+        for (int y = 0; y < SEEN_HEIGHT; ++y) {
+            for (int x = 0; x < SEEN_WIDTH; ++x) {
+                const float tone = std::pow(scene((x + .5f - SEEN_WIDTH * .5f) / small, (y + .5f - SEEN_HEIGHT * .5f) / small), .4f);
+                view[static_cast<size_t>(y) * SEEN_WIDTH + x] = static_cast<uint8_t>(x > 200 && x < 250 && y > 60 && y < 130 ? 40 + (x * 7 + y * 13) % 90 : std::clamp(tone * 300 - 20, 0.f, 255.f));
+            }
+        }
+        const Survey found = survey({raw.data(), WIDTH, 1}, sensor(), view.data(), SEEN_WIDTH, SEEN_HEIGHT, guess, crew);
+        double worst = 0;
+        for (int j = -6; j <= 6; ++j) {
+            for (int i = -8; i <= 8; ++i) {
+                const float u = .1f * static_cast<float>(i), v = .1f * static_cast<float>(j);
+                const auto a = truth.at(u, v), b = found.frame.at(u, v);
+                worst = std::max(worst, static_cast<double>(std::hypot(a[0] - b[0], a[1] - b[1]) * half));
+            }
+        }
+        check(worst < 1.6 && found.trust > .3f, std::string(name) + " : au pire " + std::to_string(worst) + " pixel d'écart, confiance " + std::to_string(found.trust));
+
+        // Et la photo montre la même chose que le viseur, lignes redressées.
+        const Negative negative = merge({raw}, {1});
+        std::vector<uint8_t> out(static_cast<size_t>(WIDTH) * HEIGHT * 4), straight(out.size());
+        develop(negative, PLAIN, {Hdr::OFF, Look::NATURAL, 0}, View{found.frame, .8f, .6f}, out.data(), WIDTH, HEIGHT, WIDTH * 4, crew);
+        const auto wanted = shoot([&](float x, float y, int) { return scene((x + .5f - WIDTH * .5f) / half, (y + .5f - HEIGHT * .5f) / half); }, 1, 151);
+        develop(merge({wanted}, {1}), PLAIN, {Hdr::OFF, Look::NATURAL, 0}, Crop{0, 0, WIDTH, HEIGHT}, straight.data(), WIDTH, HEIGHT, WIDTH * 4, crew);
+        double gap = 0;
+        int count = 0;
+        for (int y = 12; y < HEIGHT - 12; y += 3) for (int x = 12; x < WIDTH - 12; x += 3, ++count) gap += std::abs(at(out, x, y)[1] - at(straight, x, y)[1]);
+        check(gap / count < 9, std::string(name) + " : écart moyen de la photo " + std::to_string(gap / count));
+    }
+    const std::vector<uint8_t> blank(static_cast<size_t>(SEEN_WIDTH) * SEEN_HEIGHT, 90);
+    const auto wall = shoot([](float, float, int) { return .2f; }, 1, 152);
+    const Survey nothing = survey({wall.data(), WIDTH, 1}, sensor(), blank.data(), SEEN_WIDTH, SEEN_HEIGHT, {.98f, 0, 0, .1f, 0}, crew);
+    check(nothing.trust == 0 && nothing.frame.bend == .1f, "devant un mur uni, l'app garde ce qu'elle savait");
+}
+
 void survives_anything() {
     std::puts("Aucune image ne fait tomber le moteur");
     for (const auto& [width, height] : {std::pair{130, 98}, std::pair{258, 166}, std::pair{66, 66}}) {
@@ -331,6 +408,7 @@ int main() {
     renders_faithful_tones();
     opens_a_backlit_scene();
     enlarges_and_reduces();
+    follows_the_viewfinder();
     survives_anything();
     std::printf(failures ? "\n%d échec(s)\n" : "\nTout est bon.\n", failures);
     return failures ? 1 : 0;

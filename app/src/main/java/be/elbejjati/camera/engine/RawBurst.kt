@@ -1,19 +1,24 @@
 package be.elbejjati.camera.engine
 
 import android.media.Image
-import be.elbejjati.camera.model.RawCrop
 import be.elbejjati.camera.model.RawSensor
 
 /** Une image RAW et ce que la caméra en dit. */
 class RawFrame(val image: Lent<Image>, val reading: Reading, val amount: Float)
 
+/** Une image RAW prise au même instant qu'une image du viseur, à rendre après s'en être servi. */
+class Sighted(val image: Lent<Image>, val sensor: RawSensor, val lens: String, val zoom: Float)
+
+/** L'objectif actif, et l'agrandissement par rapport à son champ entier. */
+data class LensAim(val lens: String, val zoom: Float)
+
 /**
  * Tout ce qu'il faut pour faire une photo sans la caméra : elle peut continuer, ou se fermer.
  *
  * @param frames de la plus ancienne à la plus récente, puis les poses courtes.
- * @param sensor celui de l'objectif actif. @param crop partie de l'image que montrait le viseur.
+ * @param sensor celui de l'objectif actif.
  */
-class RawBurst(val frames: List<RawFrame>, val sensor: RawSensor, val crop: RawCrop, private val streams: AutoCloseable) : AutoCloseable {
+class RawBurst(val frames: List<RawFrame>, val sensor: RawSensor, val aim: LensAim, private val streams: AutoCloseable) : AutoCloseable {
     override fun close() {
         frames.forEach { it.image.release() }
         // Le lecteur se ferme après ses images : dans l'autre ordre, elles disparaîtraient pendant qu'on les lit.

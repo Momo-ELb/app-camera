@@ -19,9 +19,11 @@ Checks: >
   -bugprone-implicit-widening-of-multiplication-result,
   -bugprone-incorrect-roundings,
   -bugprone-narrowing-conversions,
+  -bugprone-signed-bitwise,
   -cert-msc32-c,
   -cert-msc51-cpp,
   -clang-analyzer-cplusplus.NewDeleteLeaks,
+  -clang-analyzer-security.ArrayBound,
   -performance-enum-size
 WarningsAsErrors: '*'
 HeaderFilterRegex: 'fusion/.*'

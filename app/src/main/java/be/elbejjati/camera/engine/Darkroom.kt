@@ -8,6 +8,8 @@ import be.elbejjati.camera.model.ExifWriter
 import be.elbejjati.camera.model.Pixels
 import be.elbejjati.camera.model.Recipe
 import be.elbejjati.camera.model.ShotInfo
+import be.elbejjati.camera.model.ViewFrame
+import be.elbejjati.camera.model.ViewPart
 import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -25,16 +27,17 @@ class Darkroom(private val fusion: Fusion, private val exif: ExifWriter) {
     private fun thread(name: String, priority: Int) = Handler(HandlerThread(name, priority).apply { start() }.looper).asCoroutineDispatcher(name)
 
     /**
+     * @param frame où lire dans les images ce que montrait le viseur, et @param part ce qu'en garde le format de la photo.
      * @param size taille de la photo : celle que promet la caméra, même au zoom.
      * @param info ce qu'on sait de la photo, à part sa pose et sa taille.
      */
-    suspend fun photo(burst: RawBurst, recipe: Recipe, size: Pixels, info: ShotInfo): ByteArray {
+    suspend fun photo(burst: RawBurst, recipe: Recipe, frame: ViewFrame, part: ViewPart, size: Pixels, info: ShotInfo): ByteArray {
         val frames = burst.frames.map { it.reading }
         val negative = burst.use { withContext(assembling) { guarded { assemble(it) } } }
         return negative.use {
             withContext(developing) {
                 val reading = frames[negative.reference]
-                val jpeg = guarded { print(negative, reading, burst, recipe, size) }
+                val jpeg = guarded { print(size) { negative.develop(reading.colors ?: NEUTRAL, recipe.hdr, recipe.rendering, frame, part, it) } }
                 exif.insert(jpeg, info.copy(width = size.width, height = size.height, exposureNs = reading.exposureNs, iso = reading.iso, aperture = reading.aperture, focalMm = reading.focalMm))
             }
         }
@@ -50,10 +53,10 @@ class Darkroom(private val fusion: Fusion, private val exif: ExifWriter) {
         return fusion.assemble(shots, burst.sensor, noise(last.iso ?: BASE_ISO), last.colors ?: NEUTRAL)
     }
 
-    private fun print(negative: Fusion.Negative, reading: Reading, burst: RawBurst, recipe: Recipe, size: Pixels): ByteArray {
+    private inline fun print(size: Pixels, develop: (Bitmap) -> Unit): ByteArray {
         val bitmap = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
         try {
-            negative.develop(reading.colors ?: NEUTRAL, recipe.hdr, recipe.rendering, burst.crop, bitmap)
+            develop(bitmap)
             return ByteArrayOutputStream(USUAL_BYTES).also { bitmap.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }.toByteArray()
         } finally {
             bitmap.recycle()

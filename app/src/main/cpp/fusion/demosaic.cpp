@@ -59,6 +59,7 @@ Picture demosaic(const Negative& negative, const Light& light, const Crop& crop,
                 // Positif quand le vert est mesuré ici, négatif quand il est deviné.
                 const float sign = x & 1 ? -even : even;
                 h[x] = sign * (p[x] - .5f * (p[x - 1] + p[x + 1]) - .25f * (2 * p[x] - p[x - 2] - p[x + 2]));
+                // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult) : les marges sont remplies juste au-dessus.
                 v[x] = sign * (p[x] - .5f * (u1[x] + d1[x]) - .25f * (2 * p[x] - u2[x] - d2[x]));
             }
         }

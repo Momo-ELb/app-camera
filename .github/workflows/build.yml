@@ -142,11 +142,12 @@ jobs:
             ctest --test-dir "build-$check" --output-on-failure
           done
 
+      # Version fixée : chacune trouve des choses différentes, et la CI ne doit pas changer d'avis toute seule.
       - name: clang-tidy
         run: |
           cmake -S app/src/main/cpp -B build-tidy -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-          clang-tidy --version
-          clang-tidy --quiet -p build-tidy app/src/main/cpp/fusion/*.cpp app/src/main/cpp/tools/*.cpp app/src/test/cpp/*.cpp
+          pipx run --spec clang-tidy==23.1.8 clang-tidy --quiet -p build-tidy \
+            app/src/main/cpp/fusion/*.cpp app/src/main/cpp/tools/*.cpp app/src/test/cpp/*.cpp
 
   e2e:
     # Les vraies apps, sur les caméras de l'émulateur : de vraies photos pour l'une, le diagnostic complet pour l'autre.

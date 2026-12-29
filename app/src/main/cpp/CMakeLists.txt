@@ -18,6 +18,7 @@ add_library(fusion STATIC
     fusion/crew.cpp
     fusion/demosaic.cpp
     fusion/filters.cpp
+    fusion/frame.cpp
     fusion/grain.cpp
     fusion/merge.cpp
     fusion/photo.cpp
