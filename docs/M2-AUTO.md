@@ -26,8 +26,8 @@ attendent sans bloquer le déclencheur.
 Une caméra combinée à qui l'on demande du RAW ne change plus d'objectif. L'app ouvre donc elle-même celui qu'il faut, chacun par sa
 propre caméra (`CameraInfo.parts`). En changer arrête l'image pendant 0,7 s :
 
-- Une focale touchée ouvre tout de suite l'objectif qui la donne. Pendant que le zoom suit un doigt, celui qui est en place recadre, et
-  le bon prend la place quand le doigt s'arrête (0,3 s). Il n'attend pas quand l'objectif en place ne peut pas montrer ce cadrage.
+- Une focale touchée ouvre tout de suite l'objectif qui la donne, et le mouvement du zoom dure le temps qu'il arrive (0,6 s). Pendant que
+  le zoom suit un doigt, celui qui est en place recadre, et le bon prend la place quand le doigt s'arrête (0,3 s). Il n'attend pas quand l'objectif en place ne peut pas montrer ce cadrage.
 - La dernière image reste à l'écran, grandit ou rapetisse avec le zoom, puis s'efface sur la suivante (`Still`). Après trois secondes, ou
   en cas de panne, elle s'en va : une image figée ferait croire que tout marche.
 - Une photo demandée pendant ce temps vient du nouvel objectif. Une rafale garde le sien jusqu'au bout.

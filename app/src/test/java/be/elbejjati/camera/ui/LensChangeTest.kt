@@ -53,12 +53,25 @@ class LensChangeTest {
         touch(70f)
         settle()
         assertEquals("avant la fin du mouvement", "3", engine.aim?.camera?.id)
-        elapse(500)
+        elapse(700)
         opened("3", zoom = 1f)
         touch(16f)
-        elapse(500)
+        elapse(700)
         opened("4", zoom = 1f)
         assertEquals("jamais le principal au passage", listOf("2", "3", "4"), engine.visited)
+    }
+
+    @Test
+    fun `le mouvement dure le temps qu'un autre objectif s'ouvre, et va plus vite quand il n'y a rien à ouvrir`() = onBench {
+        open()
+        touch(35f)
+        elapse(200)
+        assertEquals(35f, state.zoom.mm, 0f)
+        touch(70f)
+        elapse(400)
+        assertTrue("${state.zoom.mm}", state.zoom.mm in 50f..69f)
+        elapse(300)
+        assertEquals(70f, state.zoom.mm, 0f)
     }
 
     @Test
@@ -247,7 +260,7 @@ class LensChangeTest {
     fun `revenir du selfie retrouve l'objectif et le cadrage`() = onBench {
         open()
         touch(140f)
-        elapse(500)
+        elapse(700)
         model.flip()
         settle()
         model.flip()

@@ -94,7 +94,7 @@ class AppLifeTest {
         open().model.timer(Timer(3, 3))
         model.exposure(2)
         model.zoom.touch(1f)
-        elapse(500)
+        elapse(700)
         model.stopped()
         elapse(60_000)
         open()

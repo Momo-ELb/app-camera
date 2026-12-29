@@ -97,11 +97,13 @@ class ZoomHandler(
         val scale = scale ?: return
         glide?.cancel()
         settling?.cancel()
+        // Vers un autre objectif, le mouvement dure le temps qu'il s'ouvre : l'image ne paraît pas s'arrêter.
+        val steps = if (screen.now.run { at(target).aimed?.id == aimed?.id }) GLIDE_STEPS else LENS_STEPS
         glide = scope.launch {
             val start = scale.position(screen.now.zoom.mm)
             val end = scale.position(target)
-            for (step in 1 until GLIDE_STEPS) {
-                val part = step / GLIDE_STEPS.toFloat()
+            for (step in 1 until steps) {
+                val part = step / steps.toFloat()
                 change(scale.focalAt(start + (end - start) * part * (2 - part)), target)
                 delay(GLIDE_STEP_MS)
             }
@@ -112,11 +114,13 @@ class ZoomHandler(
 
     /** @param goal focale où va le zoom, ou null quand il suit un doigt. */
     private fun change(mm: Float, goal: Float? = null) {
-        screen.edit {
-            val macro = zoom.macro && abs(mm - (camera?.focal ?: 0)) < SAME_FRAMING_MM
-            zoomed(zoom.copy(mm = mm, single = zoom.single?.takeIf { it.shows(mm) }, macro = macro), goal ?: mm, moving = goal == null).copy(panel = null)
-        }
+        screen.edit { at(mm, goal).copy(panel = null) }
         if (goal == null) settleLater()
+    }
+
+    private fun ScreenState.at(mm: Float, goal: Float? = mm): ScreenState {
+        val macro = zoom.macro && abs(mm - (camera?.focal ?: 0)) < SAME_FRAMING_MM
+        return zoomed(zoom.copy(mm = mm, single = zoom.single?.takeIf { it.shows(mm) }, macro = macro), goal ?: mm, moving = goal == null)
     }
 
     /** Le doigt s'arrête : l'objectif qui convient le mieux prend la place. */
@@ -220,6 +224,7 @@ class ZoomHandler(
         /** Zone d'arrêt autour d'une focale gravée, en part de la réglette : 4 dp sur le Xperia. */
         const val DETENT = 0.012f
         const val GLIDE_STEPS = 12
+        const val LENS_STEPS = 38
         const val GLIDE_STEP_MS = 16L
 
         /** Le doigt n'a plus bougé : il a trouvé son cadrage, ou il hésite. */

@@ -13,8 +13,8 @@ aucun test ne le voyait ; `EngineTest` compte maintenant les images analysées.
 | Touche photo, premier cran puis à fond | Le premier cran fait le focus et le verrouille ; à fond, la photo part. Gardée enfoncée, c'est une rafale |
 | Glisser le déclencheur et tenir deux secondes | 10, 20 puis 30 images par seconde. Le compteur et le nombre de photos dans la galerie sont égaux |
 | Approcher un petit objet du principal | Sous 10 cm environ, « Macro » s'affiche et l'image redevient nette sans changer de cadrage |
-| Glisser la réglette d'un bout à l'autre | L'image suit le doigt sans s'arrêter, changements d'objectif compris |
-| Zoomer à 70 mm dans une pièce sombre | L'app dit que le principal remplace le téléobjectif, et propose de l'imposer |
+| Glisser la réglette d'un bout à l'autre | L'image suit le doigt sans s'arrêter, changements d'objectif compris (0.1.x ; depuis M2, voir `M2-AUTO.md`) |
+| Zoomer à 70 mm dans une pièce sombre | L'app dit que le principal remplace le téléobjectif, et propose de l'imposer (0.1.x : l'app choisit désormais elle-même) |
 | Viser un visage, puis plusieurs (0.1.2) | Un cadre suit le visage le plus proche du centre, et le focus vise les yeux |
 | Viser un QR code (0.1.2) | Son contenu s'affiche en bas de l'image, avec de quoi l'ouvrir ou le copier |
 | Selfie dans le noir | L'écran éclaire le visage, puis la photo part |

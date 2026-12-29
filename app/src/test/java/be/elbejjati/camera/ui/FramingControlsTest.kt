@@ -161,7 +161,7 @@ class FramingControlsTest {
         open().model.zoom.touch(1f)
         settle()
         assertTrue("en route", state.zoom.mm < 400f)
-        elapse(400)
+        elapse(700)
         assertEquals(420f, state.zoom.mm, 0.1f)
         model.zoom.step(up = false)
         elapse(400)
@@ -178,7 +178,7 @@ class FramingControlsTest {
         assertEquals("2", engine.aim?.camera?.id)
         assertEquals(1f, engine.controls.zoom, 0.001f)
         model.zoom.touch(1f)
-        elapse(500)
+        elapse(700)
         assertNull(state.zoom.single)
         assertEquals("0", engine.aim?.camera?.id)
         model.zoom.toggleLens()
@@ -247,7 +247,7 @@ class FramingControlsTest {
     @Test
     fun `changer de caméra garde le cadrage de chacune`() = onBench {
         open().model.zoom.touch(1f)
-        elapse(500)
+        elapse(700)
         model.flip()
         settle()
         assertEquals(Facing.FRONT, engine.aim?.camera?.facing)

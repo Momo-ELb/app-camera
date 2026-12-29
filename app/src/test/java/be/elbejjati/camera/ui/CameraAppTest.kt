@@ -313,7 +313,7 @@ class CameraAppTest {
         after(50)
         assertTrue("${fakeEngine.controls.zoom}", fakeEngine.controls.zoom > 3f)
         tag(TestTags.ZOOM).performTouchInput { click(Offset(width * 0.93f, height * 0.7f)) }
-        after(400)
+        after(700)
         assertEquals("le téléobjectif, au bout de son zoom", "3" to 6f, fakeEngine.controls.run { camera to zoom })
         tag(TestTags.ZOOM).performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
         after(400)
