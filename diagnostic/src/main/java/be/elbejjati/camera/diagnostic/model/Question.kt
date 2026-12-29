@@ -19,7 +19,7 @@ enum class Question(val group: Group, vararg val tests: String) {
     ULTRA_HDR(Group.PHOTO, "formats"),
     HEIF(Group.PHOTO, "formats"),
     MACRO(Group.PHOTO, "manual"),
-    LENS_CHOICE(Group.PHOTO, "open"),
+    LENS_CHOICE(Group.PHOTO, "open", "zoomcameras", "zoomalone", "zoomshutter", "zoompart", "zoomsessions", "zoompair", "zoomall", "zoomraw"),
     LENS_CORRECTION(Group.PHOTO, "correction"),
     FACE_AND_EYE(Group.PHOTO, "hand.face"),
 
