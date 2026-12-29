@@ -14,8 +14,10 @@ import be.elbejjati.camera.model.Facing
 import be.elbejjati.camera.model.Flash
 import be.elbejjati.camera.model.GeoPoint
 import be.elbejjati.camera.model.Recipe
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -85,13 +87,21 @@ class ShutterHandler(
         release()
     }
 
-    private suspend fun series(count: Int) = repeat(count) { index ->
-        if (index > 0) delay(BETWEEN_MS)
-        // L'écran s'est fermé pendant la série : la suite n'aurait pas de caméra.
-        if (index == 0 || screen.now.live) take()
+    private suspend fun series(count: Int) = coroutineScope {
+        repeat(count) { index ->
+            if (index > 0) delay(BETWEEN_MS)
+            // L'écran s'est fermé pendant la série : la suite n'aurait pas de caméra.
+            if (index == 0 || screen.now.live) {
+                // La suivante part dès que celle-ci est prise : son développement n'a pas besoin de la caméra.
+                val shot = CompletableDeferred<Unit>()
+                launch { take { shot.complete(Unit) } }
+                shot.await()
+            }
+        }
     }
 
-    private suspend fun take() {
+    /** @param onShot appelé dès que la photo est prise, ou ratée : elle n'est pas encore développée. */
+    private suspend fun take(onShot: () -> Unit = {}) {
         val now = screen.now
         val lit = now.camera?.facing == Facing.FRONT && now.camera.hasFlash.not() && wantsLight(now)
         if (lit) {
@@ -100,14 +110,22 @@ class ShutterHandler(
             delay(LIGHT_MS)
         }
         try {
-            val taken = engine.photo(PhotoRequest(now.photoRotation, place, fresh = lit, recipe = Recipe()), screen::shot)
-            screen.edit { copy(light = null) }
+            val taken = engine.photo(PhotoRequest(now.photoRotation, place, fresh = lit, recipe = Recipe())) {
+                screen.shot()
+                onShot()
+                if (lit) keeping.launch {
+                    // Le temps des poses courtes. Le développement, lui, n'a pas besoin de lumière.
+                    delay(LIGHT_LEFT_MS)
+                    screen.edit { copy(light = null) }
+                }
+            }
             keeping.launch { keep(taken) }
         } catch (failed: CameraFailure) {
             Log.w(TAG, "Photo ratée", failed)
+            if (lit) screen.edit { copy(light = null) }
             notes.show(Note(NoteKind.PHOTO_FAILED))
         } finally {
-            screen.edit { copy(light = null) }
+            onShot()
         }
     }
 
@@ -206,6 +224,7 @@ class ShutterHandler(
         const val BETWEEN_MS = 150L
         const val HOLD_MS = 500L
         const val LIGHT_MS = 700L
+        const val LIGHT_LEFT_MS = 400L
 
         /** Vibration toutes les cinq photos : on sent la rafale sans la regarder. */
         const val PULSE = 5

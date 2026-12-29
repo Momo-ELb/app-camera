@@ -202,6 +202,39 @@ class ShootingTest {
     }
 
     @Test
+    fun `l'écran s'éteint dès que le selfie est pris, sans attendre son développement`() = onBench(WELCOMED.copy(selfieFlash = Flash.ON)) {
+        open().model.flip()
+        settle()
+        engine.developing = 1_000
+        model.shutter.press()
+        elapse(1_600)
+        assertEquals(1, state.shots)
+        assertNull(state.light)
+        assertEquals(0, photos.saved.size)
+        model.shutter.press()
+        settle()
+        assertNotNull(state.light)
+        // Le premier finit de se développer pendant que l'écran éclaire le suivant.
+        elapse(500)
+        assertNotNull(state.light)
+        elapse(10_000)
+        assertEquals(2, photos.saved.size)
+        assertNull(state.light)
+    }
+
+    @Test
+    fun `une série n'attend pas que ses photos soient développées`() = onBench {
+        engine.developing = 5_000
+        open().model.timer(Timer(photos = 5))
+        model.shutter.press()
+        elapse(3_000)
+        assertEquals(5, state.shots)
+        assertEquals(0, photos.saved.size)
+        elapse(6_000)
+        assertEquals("toutes finissent par arriver", 5, photos.saved.size)
+    }
+
+    @Test
     fun `sans rien régler, l'écran éclaire les selfies dans le noir et seulement là`() = onBench {
         open().model.flip()
         model.shutter.press()

@@ -67,6 +67,9 @@ class FakeEngine(found: Cameras? = Cameras(BACK_CAMERA, FRONT_CAMERA), private v
     var sharp = true
     var failing = false
 
+    /** Temps que prend le développement, après la prise de vue. */
+    var developing = 0L
+
     override fun alone(lens: Lens): CameraInfo? = SINGLES[lens.id]
 
     override fun open() {
@@ -121,6 +124,7 @@ class FakeEngine(found: Cameras? = Cameras(BACK_CAMERA, FRONT_CAMERA), private v
         delay(PHOTO_MS)
         if (failing) throw CameraFailure(Trouble.FAILED, "essai")
         onShutter()
+        delay(developing)
         return Taken(JPEG, now())
     }
 
